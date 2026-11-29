@@ -501,18 +501,22 @@ function renderDialog({ title, body, footer = '', onClose, wide }){
 const dlgPrimary = (label, onclick, attrs = '') => `<button type="button" onclick="${onclick}" ${attrs} class="flex-1 py-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-black transition-all disabled:opacity-50">${label}</button>`;
 const dlgSecondary = (label, onclick, attrs = '') => `<button type="button" onclick="${onclick}" ${attrs} class="px-6 py-3 bg-slate-900 hover:bg-slate-800 text-slate-400 rounded-xl text-xs font-black transition-all">${label}</button>`;
 
-// copy a text for pasting elsewhere (خلاصهٔ هفته); older Android WebViews copy through a selected textarea
+/* copy a text for pasting elsewhere (ایده، پرامپت، خلاصهٔ هفته); older Android WebViews
+   copy through a selected textarea. true on success; a failure shows its own error toast */
 async function copyText(text, toast){
   try{
     await navigator.clipboard.writeText(text);
   }catch(_e){
     const ta = document.createElement('textarea');
-    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
     document.body.appendChild(ta); ta.select();
-    try{ document.execCommand('copy'); }catch(_e2){}
+    let ok = false;
+    try{ ok = document.execCommand('copy'); }catch(_e2){}
     ta.remove();
+    if(!ok){ showSaveError('کپی نشد — متن رو دستی انتخاب و کپی کن.'); return false; }
   }
   if(toast) showInfoToast(toast);
+  return true;
 }
 
 /* ---------- toasts ---------- */

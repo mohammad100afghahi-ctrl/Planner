@@ -170,7 +170,7 @@ function englishSessionCard(mob){
         <button type="button" onclick="enStartSession()" class="w-full py-3 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-[11px] font-black transition-all">${fa('play', 'ml-1')} شروع جلسه (${fd(Math.min(180, enTimerTarget()))} دقیقه)</button>
         <div class="flex gap-2">
           <button type="button" onclick="state.enManualOpen=!state.enManualOpen; render(); if(state.enManualOpen) focusEl('en-manual-min')" class="${btn2}">ثبت دستی</button>
-          <button type="button" onclick="state.enMinOpen=!minOpen; render()" class="${btn2}">روز بد: نسخهٔ حداقل</button>
+          <button type="button" onclick="state.enMinOpen=!${minOpen}; render()" class="${btn2}">روز بد: نسخهٔ حداقل</button>
         </div>`}
       ${state.enManualOpen && !run ? `
         <div class="flex items-center gap-2">

@@ -24,7 +24,11 @@ function setSkin(id){
     render();
   };
   const calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if(document.startViewTransition && !calm) document.startViewTransition(swap); else swap();
+  if(document.startViewTransition && !calm){
+    // tapping another skin mid-animation skips this one; that rejection is expected
+    const vt = document.startViewTransition(swap);
+    vt.ready.catch(() => {}); vt.finished.catch(() => {});
+  } else swap();
 }
 // a tiny phone screen in that skin: heading, two task rows, one picked row, the main button
 function skinMini(id, mob){

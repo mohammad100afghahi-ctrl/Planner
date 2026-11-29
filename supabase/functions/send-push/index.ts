@@ -511,9 +511,10 @@ async function taskReminderRun(sb: SupabaseClient) {
   const {data: annual,error: annualError}=await sb.from("tasks").select("id,date")
     .eq("done",true).eq("reminder_kind","yearly").eq("annual_renewed",false).not("date","is",null);
   if(annualError) throw annualError;
+  // one row that fails here must not hold up every reminder after it — log it and go on
   for(const task of annual || []) {
     const {error}=await sb.rpc("renew_annual_task",{p_task_id:task.id,p_next_date:nextAnniversary(task.date,today)});
-    if(error) throw error;
+    if(error) console.error("renew annual task",task.id,error);
   }
   // Create a recurring occurrence when its alarm becomes due, even with the app closed.
   const {data: templates,error: tplError}=await sb.from("recurring_templates").select("id,weekdays,reminder_time,reminder_days_before")
@@ -525,7 +526,7 @@ async function taskReminderRun(sb: SupabaseClient) {
     const at=new Date(today+"T"+tpl.reminder_time.slice(0,5)+":00+03:00").toISOString();
     if(Date.parse(at)>Date.now()) continue;
     const {error}=await sb.rpc("create_reminded_recurring_task",{p_template_id:tpl.id,p_day:day,p_at:at});
-    if(error) throw error;
+    if(error) console.error("recurring reminder occurrence",tpl.id,error);
   }
   const {data: devices,error}=await sb.from("push_subscriptions").select("user_id");
   if(error) throw error;
@@ -577,7 +578,9 @@ Deno.serve(async (req: Request) => {
       const { data: rows, error } = await sb.from("push_subscriptions").select("user_id");
       if (error) throw error;
       if (action === "tasks") {
-        const tasks = await taskReminderRun(sb);
+        // the two halves stand alone: task reminders failing must not leave a practice timer open
+        let tasks: any;
+        try { tasks = await taskReminderRun(sb); } catch (e) { console.error(e); tasks = { error: String((e as any)?.message ?? e) }; }
         let englishTimers: any;
         try { englishTimers = await englishTimerRun(sb); } catch (e) { console.error(e); englishTimers = { error: String((e as any)?.message ?? e) }; }
         return json({ ...tasks, englishTimers });

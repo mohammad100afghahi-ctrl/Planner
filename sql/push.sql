@@ -51,9 +51,17 @@ select cron.schedule('daily-push-digest', '0 5 * * *', $cron$
       'Authorization', 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ5cW93bHZ5dXBjdXNqanl4d2FmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc4MzAwMDUsImV4cCI6MjEwMzQwNjAwNX0.T2miyC7NU5u0bkyxA4JKtXML9RSiqeTzk-OAqvx59QM',
       'x-cron-secret', (select value from private.cron_secrets where name = 'ai_report')
     ),
-    body := '{"action":"digest"}'::jsonb
+    body := '{"action":"digest"}'::jsonb,
+    timeout_milliseconds := 30000
   );
 $cron$);
+
+-- 2026-11-30: pg_net waits 5 s by default, and about 1 in 50 calls (DNS or a slow
+-- answer) timed out — a lost morning digest for the day. All three send-push crons
+-- (daily-push-digest, english-push, task-reminders) were given 30 s in place:
+--   select cron.alter_job(jobid, command := replace(command, '::jsonb' || chr(10) || '  );',
+--     '::jsonb,' || chr(10) || '    timeout_milliseconds := 30000' || chr(10) || '  );'))
+--   from cron.job where jobid in (3,6,7) and command not like '%timeout_milliseconds%';
 
 create or replace function public.init_vapid_keys(pub text, priv text)
 returns table (public_key text, private_key text)

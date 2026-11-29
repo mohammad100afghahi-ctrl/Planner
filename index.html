@@ -507,7 +507,8 @@ async function offlineFetch(input, init){
     return res;
   }
   try{
-    return await fetch(input, init);
+    // a delete is often sent as the app goes to the background (flushDeferredDeletes): keepalive lets it finish if the page is closed
+    return await fetch(input, method === 'DELETE' ? { ...init, keepalive:true } : init);
   } catch(e){
     if(e && e.name === 'AbortError') throw e;
     lastSyncNetworkFailed = true;
@@ -851,6 +852,18 @@ function applyEmptyDefaults(){
    If something was saved while the answers were on their way, they may predate
    that save, so they're thrown away and asked for again rather than painted
    over the edit. */
+/* The server answers at most 1000 rows a query. Tasks pile up over the years
+   (finished ones stay for the archive and the streak), and so do English
+   sessions — so these are read page by page, or the oldest would silently drop. */
+async function selectAllRows(build){
+  const rows = [];
+  for(let from = 0; ; from += 1000){
+    const { data, error } = await build().range(from, from + 999);
+    if(error) return { data:null, error };
+    rows.push(...(data || []));
+    if(!data || data.length < 1000) return { data:rows, error:null };
+  }
+}
 async function loadAll(attempt){
   loadError = false;
   await flushOutbox();
@@ -861,10 +874,10 @@ async function loadAll(attempt){
   const [core, remindersRes, promptsRes, winsRes, motherRes, homeRes, healthRes, englishRes] = await Promise.all([
     Promise.all([
       sb.from('tags').select('*').order('created_at'),
-      sb.from('tasks')
+      selectAllRows(() => sb.from('tasks')
         .select('*, subtasks(*), task_tags(tag_id)')
-        .order('created_at', { ascending:false })
-        .order('position', { foreignTable:'subtasks', ascending:true }),
+        .order('created_at', { ascending:false }).order('id', { ascending:true })
+        .order('position', { foreignTable:'subtasks', ascending:true })),
       sb.from('recurring_templates').select('*, recurring_template_tags(tag_id)').order('created_at'),
       sb.from('tag_goals').select('*'),
       sb.from('ai_reports').select('*').order('period_end', { ascending:false }),
@@ -891,9 +904,9 @@ async function loadAll(attempt){
     Promise.all([
       sb.from('english_settings').select('*').maybeSingle(),
       sb.from('english_homework').select('*').order('created_at', { ascending:true }),
-      sb.from('english_chunks').select('*').order('created_at', { ascending:true }),
-      sb.from('english_practice').select('day, created_at, spoke, listened').order('day', { ascending:true }),
-      sb.from('english_sessions').select('*').order('created_at', { ascending:true }),
+      selectAllRows(() => sb.from('english_chunks').select('*').order('created_at', { ascending:true }).order('id', { ascending:true })),
+      selectAllRows(() => sb.from('english_practice').select('day, created_at, spoke, listened').order('day', { ascending:true })),
+      selectAllRows(() => sb.from('english_sessions').select('*').order('created_at', { ascending:true }).order('id', { ascending:true })),
       sb.from('english_misses').select('*').order('day', { ascending:true }),
     ].map(ask)),
   ]);
@@ -1095,6 +1108,18 @@ function wakeRealtimeSync(){
 }
 document.addEventListener('visibilitychange', wakeRealtimeSync);
 window.addEventListener('online', wakeRealtimeSync);
+
+/* A phone keeps the PWA open for days, so «امروز» (state.today, the day on
+   screen) has to move on by itself after midnight — and the new day's
+   recurring tasks come from one fresh load, since generating them needs the
+   server's copy (generateRecurringInstances). */
+function checkDayChange(){
+  if(!appStarted || document.hidden || dateKey(new Date()) === dateKey(state.today)) return;
+  state.today = new Date();
+  if(dataLoaded) loadAll(); else render();
+}
+document.addEventListener('visibilitychange', checkDayChange);
+setInterval(checkDayChange, 60000);
 
 function startRealtimeSync(){
   // a fresh topic each time — sb.channel() hands back the old object for a topic it still knows
@@ -1611,11 +1636,11 @@ function deleteTag(tagId){
     render();
   });
   render();
-  pendingTagDeleteTimers[tagId] = setTimeout(async () => {
+  deferDelete(pendingTagDeleteTimers, tagId, async () => {
     delete pendingTagDeleteTimers[tagId];
     const { error } = await sb.from('tags').delete().eq('id', tagId);
     if(error) writeFailed('deleteTag', error);
-  }, 5000);
+  });
 }
 function toggleTagManager(){ state.tagManagerOpen = !state.tagManagerOpen; render(); }
 function toggleRecurringManager(){ state.recurringManagerOpen = !state.recurringManagerOpen; render(); }
@@ -1668,11 +1693,11 @@ async function deletePurchase(id){
     render();
   });
   render();
-  pendingPurchaseDeleteTimers[id] = setTimeout(async () => {
+  deferDelete(pendingPurchaseDeleteTimers, id, async () => {
     delete pendingPurchaseDeleteTimers[id];
     const { error } = await sb.from('purchases').delete().eq('id', id);
     if(error) writeFailed('deletePurchase', error);
-  }, 5000);
+  });
 }
 const pendingPurchaseDeleteTimers = {};
 function openPurchaseEditor(id){
@@ -1922,11 +1947,11 @@ async function deleteIdea(id){
     render();
   });
   render();
-  pendingIdeaDeleteTimers[id] = setTimeout(async () => {
+  deferDelete(pendingIdeaDeleteTimers, id, async () => {
     delete pendingIdeaDeleteTimers[id];
     const { error } = await sb.from('ideas').delete().eq('id', id);
     if(error) writeFailed('deleteIdea', error);
-  }, 5000);
+  });
 }
 
 function getCurrentWeekRange(){
@@ -2129,6 +2154,29 @@ function dismissUndoToast(){
   if(undoToastTimer) clearTimeout(undoToastTimer);
   render();
 }
+/* A delete waits out the undo window (5 s) before it reaches the server. If the
+   app goes to the background or is closed meanwhile, that timer dies with the
+   page and the item comes back on the next open — so whatever is still waiting
+   goes out the moment the page is hidden, and the undo offer closes with it.
+   Every undo clears its timer and deletes its key, which is how a flush tells
+   an undone delete from a waiting one. */
+const deferredDeletes = new Map(); // timeout id -> { timers, key, run }
+function deferDelete(timers, key, run){
+  const id = setTimeout(() => { deferredDeletes.delete(id); run(); }, 5000);
+  deferredDeletes.set(id, { timers, key, run });
+  timers[key] = id;
+}
+function flushDeferredDeletes(){
+  let ran = 0;
+  for(const [id, d] of [...deferredDeletes]){
+    deferredDeletes.delete(id);
+    clearTimeout(id);
+    if(d.timers[d.key] === id){ d.run(); ran++; }
+  }
+  if(ran && state.undoToast){ state.undoToast = null; clearTimeout(undoToastTimer); render(); }
+}
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'hidden') flushDeferredDeletes(); });
+window.addEventListener('pagehide', flushDeferredDeletes);
 
 /* ---------- write guard ----------
    Every write here is optimistic: local state changes and the screen repaints
@@ -2222,11 +2270,11 @@ async function deleteTask(taskId, evt){
   render();
   /* the actual DB delete waits out the undo window — so undo never needs to
      re-insert anything server-side, it just cancels this timer */
-  pendingTaskDeleteTimers[taskId] = setTimeout(async () => {
+  deferDelete(pendingTaskDeleteTimers, taskId, async () => {
     delete pendingTaskDeleteTimers[taskId];
     const { error } = await sb.from('tasks').delete().eq('id', taskId);
     if(error) writeFailed('deleteTask', error);
-  }, 5000);
+  });
 }
 async function toggleTaskDone(taskId, evt){
   if(evt) evt.stopPropagation();
@@ -2350,11 +2398,11 @@ function deleteSubtask(taskId, subId){
     render();
   });
   render();
-  pendingSubtaskDeleteTimers[subId] = setTimeout(async () => {
+  deferDelete(pendingSubtaskDeleteTimers, subId, async () => {
     delete pendingSubtaskDeleteTimers[subId];
     const { error } = await sb.from('subtasks').delete().eq('id', subId);
     if(error) writeFailed('deleteSubtask', error);
-  }, 5000);
+  });
 }
 function subtaskKeydown(e, taskId){ if(e.key === 'Enter') addSubtask(taskId); }
 function toggleTodayExpand(taskId){ state.todayExpanded[taskId] = !state.todayExpanded[taskId]; render(); }
@@ -2923,11 +2971,11 @@ function deleteRecurringTemplate(templateId){
     render();
   });
   render();
-  pendingRecurringDeleteTimers[templateId] = setTimeout(async () => {
+  deferDelete(pendingRecurringDeleteTimers, templateId, async () => {
     delete pendingRecurringDeleteTimers[templateId];
     const { error } = await sb.from('recurring_templates').delete().eq('id', templateId);
     if(error) writeFailed('deleteRecurringTemplate', error);
-  }, 5000);
+  });
 }
 /* Stops a series from generating any FUTURE occurrences. Past instances and
    today's (already-generated) one are real tasks and stay untouched — deleting
@@ -3119,11 +3167,11 @@ function cancelRitual(){
     render();
   });
   render();
-  pendingRitualDeleteTimers[r.id] = setTimeout(async () => {
+  deferDelete(pendingRitualDeleteTimers, r.id, async () => {
     delete pendingRitualDeleteTimers[r.id];
     const { error } = await sb.from('ai_reports').delete().eq('id', r.id);
     if(error) writeFailed('cancelRitual', error);
-  }, 5000);
+  });
 }
 /* The commitment from the latest finished ritual, pinned on امروز until the
    next one is done (or a week and a bit has passed). */
@@ -3566,13 +3614,13 @@ function deleteSubscription(subId){
     render();
   });
   render();
-  pendingSubDeleteTimers[subId] = setTimeout(async () => {
+  deferDelete(pendingSubDeleteTimers, subId, async () => {
     delete pendingSubDeleteTimers[subId];
     await persist(sb.from('subscriptions').delete().eq('id', subId), {
       message: `حذف «${removed.name}» ذخیره نشد — اینترنتت رو چک کن.`,
       rollback: () => { state.subscriptions.splice(Math.min(idx, state.subscriptions.length), 0, removed); },
     });
-  }, 5000);
+  });
 }
 
 /* ---------- prompts ----------
@@ -3604,21 +3652,6 @@ function setPromptSearch(v){
   if(el) el.innerHTML = renderPromptList();
 }
 function setPromptFilter(v){ state.promptFilter = v; render(); }
-/* true on success; shows the error toast itself on failure */
-async function copyText(text){
-  try{
-    await navigator.clipboard.writeText(text);
-  } catch(e){
-    // older iOS Safari / non-secure origins: fall back to a hidden textarea
-    const ta = document.createElement('textarea');
-    ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
-    document.body.appendChild(ta); ta.select();
-    const ok = document.execCommand('copy');
-    ta.remove();
-    if(!ok){ showSaveError('کپی نشد — متن رو دستی انتخاب و کپی کن.'); render(); return false; }
-  }
-  return true;
-}
 async function copyIdea(id, btn){
   const idea = state.ideas.find(x => x.id === id);
   if(!idea || !idea.body) return;
@@ -3705,11 +3738,11 @@ function deletePrompt(id){
     render();
   });
   render();
-  pendingPromptDeleteTimers[id] = setTimeout(async () => {
+  deferDelete(pendingPromptDeleteTimers, id, async () => {
     delete pendingPromptDeleteTimers[id];
     const { error } = await sb.from('prompts').delete().eq('id', id);
     if(error) writeFailed('deletePrompt', error);
-  }, 5000);
+  });
 }
 
 /* ---------- wins («تونستم») ----------
@@ -3837,11 +3870,11 @@ function deleteWin(id){
     render();
   });
   render();
-  pendingWinDeleteTimers[id] = setTimeout(async () => {
+  deferDelete(pendingWinDeleteTimers, id, async () => {
     delete pendingWinDeleteTimers[id];
     const { error } = await sb.from('wins').delete().eq('id', id);
     if(error) writeFailed('deleteWin', error);
-  }, 5000);
+  });
 }
 
 /* ---------- wins: one at a time ---------- */
@@ -4037,11 +4070,11 @@ async function deleteReminder(id){
     render();
   });
   render();
-  pendingReminderDeleteTimers[id] = setTimeout(async () => {
+  deferDelete(pendingReminderDeleteTimers, id, async () => {
     delete pendingReminderDeleteTimers[id];
     const { error } = await sb.from('reminders').delete().eq('id', id);
     if(error) writeFailed('delete reminder', error);
-  }, 5000);
+  });
 }
 /* A birthday you never ticked shouldn't sit there red forever — once it's a
    month past, it quietly books itself for next year. */
@@ -4227,11 +4260,11 @@ function deleteMotherItem(id){
     render();
   });
   render();
-  pendingMotherDeleteTimers[id] = setTimeout(async () => {
+  deferDelete(pendingMotherDeleteTimers, id, async () => {
     delete pendingMotherDeleteTimers[id];
     const { error } = await sb.from('mother_care_items').delete().eq('id', id);
     if(error) writeFailed('deleteMotherItem', error);
-  }, 5000);
+  });
 }
 
 /* ---------- تعمیرات خونه ----------
@@ -4413,11 +4446,11 @@ function deleteRepair(id){
     render();
   });
   render();
-  pendingRepairDeleteTimers[id] = setTimeout(async () => {
+  deferDelete(pendingRepairDeleteTimers, id, async () => {
     delete pendingRepairDeleteTimers[id];
     const { error } = await sb.from('home_repairs').delete().eq('id', id); // its parts go with it (on delete cascade)
     if(error) writeFailed('deleteRepair', error);
-  }, 5000);
+  });
 }
 
 async function addRepairPart(){
@@ -4457,11 +4490,11 @@ function deleteRepairPart(id){
     render();
   });
   render();
-  pendingPartDeleteTimers[id] = setTimeout(async () => {
+  deferDelete(pendingPartDeleteTimers, id, async () => {
     delete pendingPartDeleteTimers[id];
     const { error } = await sb.from('home_repair_parts').delete().eq('id', id);
     if(error) writeFailed('deleteRepairPart', error);
-  }, 5000);
+  });
 }
 
 /* «بفرست به امروز»: a task for today, linked back through task_id so the row
@@ -4543,11 +4576,11 @@ function deleteMaint(id){
     render();
   });
   render();
-  pendingMaintDeleteTimers[id] = setTimeout(async () => {
+  deferDelete(pendingMaintDeleteTimers, id, async () => {
     delete pendingMaintDeleteTimers[id];
     const { error } = await sb.from('home_maintenance').delete().eq('id', id);
     if(error) writeFailed('deleteMaint', error);
-  }, 5000);
+  });
 }
 
 /* ---------- تعمیرات: editors ---------- */
@@ -5176,11 +5209,11 @@ function enDeleteSession(id){
     delete pendingEnSessionDeletes[id];
     state.englishSessions.splice(idx, 0, removed);
   });
-  pendingEnSessionDeletes[id] = setTimeout(async () => {
+  deferDelete(pendingEnSessionDeletes, id, async () => {
     delete pendingEnSessionDeletes[id];
     const { error } = await sb.from('english_sessions').delete().eq('id', id);
     if(error) writeFailed('enDeleteSession', error);
-  }, 5000);
+  });
 }
 /* «روز بد: نسخهٔ حداقل» — two ticks on today's english_practice row; both = the day counts.
    Unticking both removes the row. */
@@ -5351,11 +5384,11 @@ function deleteEnglishHomework(id){
     state.englishHomework.splice(idx, 0, removed);
     state.englishChunks.push(...chunks);
   });
-  pendingEnglishDeleteTimers[id] = setTimeout(async () => {
+  deferDelete(pendingEnglishDeleteTimers, id, async () => {
     delete pendingEnglishDeleteTimers[id];
     const { error } = await sb.from('english_homework').delete().eq('id', id); // its chunks go with it (on delete cascade)
     if(error) writeFailed('deleteEnglishHomework', error);
-  }, 5000);
+  });
 }
 function deleteEnglishChunk(id){
   const idx = state.englishChunks.findIndex(x => x.id === id);
@@ -5366,11 +5399,11 @@ function deleteEnglishChunk(id){
     delete pendingEnglishDeleteTimers[id];
     state.englishChunks.splice(idx, 0, removed);
   });
-  pendingEnglishDeleteTimers[id] = setTimeout(async () => {
+  deferDelete(pendingEnglishDeleteTimers, id, async () => {
     delete pendingEnglishDeleteTimers[id];
     const { error } = await sb.from('english_chunks').delete().eq('id', id);
     if(error) writeFailed('deleteEnglishChunk', error);
-  }, 5000);
+  });
 }
 
 
@@ -5968,7 +6001,9 @@ if('serviceWorker' in navigator){
     if(!editing()) location.reload();
   });
   document.addEventListener('visibilitychange', () => {
-    if(document.visibilityState === 'hidden' && updatePending) location.reload();
+    /* not on the spot: going to the background also sends the deletes still in their
+       undo window (flushDeferredDeletes), and a reload would cut them off mid-request */
+    if(document.visibilityState === 'hidden' && updatePending) setTimeout(() => { if(document.hidden) location.reload(); }, 3000);
     // a PWA can sit open for days; look for a new release whenever it comes back
     if(document.visibilityState === 'visible') navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {});
   });

@@ -9,3 +9,4 @@ begin
   end if;
   perform cron.schedule('task-reminders','* * * * *',replace(cmd,'english','tasks'));
 end $$;
+-- 2026-11-30: english-push and this job now carry timeout_milliseconds := 30000 (see push.sql).
