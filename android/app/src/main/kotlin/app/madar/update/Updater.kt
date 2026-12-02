@@ -42,7 +42,8 @@ class Updater(private val context: Context) {
       return
     }
     // Already handed this version to the installer recently: don't download it
-    // again on every launch (a dismissed notification comes back after a while).
+    // again on every launch. If the user says no or swipes the "tap to install"
+    // notification away, InstallResultReceiver forgets it and the next open asks again.
     val now = System.currentTimeMillis()
     if (prefs.getInt(KEY_PENDING_CODE, 0) == release.versionCode &&
       now - prefs.getLong(KEY_PENDING_AT, 0) < RETRY_AFTER_MS
@@ -75,6 +76,7 @@ class Updater(private val context: Context) {
       prefs.edit {
         putInt(KEY_PENDING_CODE, release.versionCode)
         putLong(KEY_PENDING_AT, now)
+        putInt(KEY_PENDING_SESSION, sessionId)
       }
       Log.i(TAG, "handed v${release.versionCode} to the installer (session $sessionId)")
     } catch (e: Exception) {
@@ -127,10 +129,21 @@ class Updater(private val context: Context) {
   }
 
   companion object {
+    /** The user turned down (or swiped away) this install: offer it again on the next check. */
+    fun forgetPending(context: Context, sessionId: Int) {
+      val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+      if (prefs.getInt(KEY_PENDING_SESSION, -1) == sessionId) prefs.edit { clear() }
+    }
+
+    /** Only the session waiting now counts (not an older one this abandoned). */
+    fun isPending(context: Context, sessionId: Int) =
+      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_PENDING_SESSION, -1) == sessionId
+
     private const val TAG = "MadarUpdater"
     private const val PREFS = "updater"
     private const val KEY_PENDING_CODE = "pending_code"
     private const val KEY_PENDING_AT = "pending_at"
+    private const val KEY_PENDING_SESSION = "pending_session"
     private const val RETRY_AFTER_MS = 6 * 60 * 60 * 1000L
     private val TAG_PATTERN = Regex("android-v(\\d+)")
     private val lock = Mutex()

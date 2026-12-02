@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -26,15 +27,23 @@ object UpdateNotifier {
   }
 
   /** Android wants a tap before installing: the notification is that tap. */
-  fun showReady(context: Context, confirm: Intent) {
+  fun showReady(context: Context, confirm: Intent, sessionId: Int) {
     val tap = PendingIntent.getActivity(
       context, ID_READY, confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+      PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+    val dismissed = PendingIntent.getBroadcast(
+      context, ID_READY,
+      Intent(context, InstallResultReceiver::class.java)
+        .setAction(InstallResultReceiver.ACTION_DISMISSED)
+        .putExtra(PackageInstaller.EXTRA_SESSION_ID, sessionId),
       PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
     notify(context, ID_READY, base(context)
       .setContentTitle(context.getString(R.string.update_ready_title))
       .setContentText(context.getString(R.string.update_ready_text))
       .setContentIntent(tap)
+      .setDeleteIntent(dismissed)
       .setOnlyAlertOnce(true))
   }
 
