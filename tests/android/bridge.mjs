@@ -1,4 +1,4 @@
-// The «قفل» channel from outside: reloads the site's page inside the app (so the port that Chrome hands
+// The «قفل» channel from outside (listens next to the site's own ui-lock.js): reloads the site's page inside the app (so the port that Chrome hands
 // over on load is caught), then runs each argument as JS with tAsk(op, args) and tOpen(path) defined.
 //   adb forward tcp:19333 localabstract:chrome_devtools_remote
 //   node tests/android/bridge.mjs 'tAsk("state")' 'tAsk("site", { text:"youtube.com" })'
@@ -13,7 +13,7 @@ ws.onmessage = m => { const d = JSON.parse(m.data); if(waits[d.id]){ waits[d.id]
 const call = (method, params = {}) => new Promise(r => { const id = ++n; waits[id] = r; ws.send(JSON.stringify({ id, method, params })); });
 await call('Page.enable');
 await call('Page.addScriptToEvaluateOnNewDocument', { source: `
-  addEventListener('message', e => { if(e.ports && e.ports[0]){ window.__bp = e.ports[0]; window.__bp.onmessage = m => { const d = JSON.parse(m.data); const w = window.__bw[d.id]; if(w){ delete window.__bw[d.id]; w(d); } }; } }, true);
+  addEventListener('message', e => { if(e.ports && e.ports[0]){ window.__bp = e.ports[0]; window.__bp.addEventListener('message', m => { const d = JSON.parse(m.data); const w = window.__bw[d.id]; if(w){ delete window.__bw[d.id]; w(d); } }); window.__bp.start(); } }, true);
   window.__bw = {}; window.__bn = 1000;
   window.tAsk = (op, args = {}) => new Promise(r => { const id = ++window.__bn; window.__bw[id] = r; window.__bp.postMessage(JSON.stringify({ id, op, args })); setTimeout(() => r('timeout'), 8000); });
   window.tOpen = path => { location.href = 'intent://lock/' + path + '#Intent;scheme=madar;package=app.madar;end'; return path; };` });

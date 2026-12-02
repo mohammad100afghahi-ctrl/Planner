@@ -24,14 +24,13 @@ object LockBridge {
 
   val origin: Uri get() = Uri.parse(BuildConfig.SITE_URL).buildUpon().path("").build()
 
-  /** The new page is on its way: whatever the old one had opened with the password ends here. */
-  fun navigating() {
-    LockSession.end()
-    LockOps.pending = null
-  }
-
-  /** A page finished loading in the app's tab: offer it a channel. */
+  /**
+   * A page finished loading in the app's tab: offer it a channel. A request of the old page still
+   * waiting for the password goes with it (not on NAVIGATION_STARTED: opening madar://lock/password
+   * starts a navigation too, and the sheet would find nothing to ask for).
+   */
   fun loaded(context: Context, s: CustomTabsSession?) {
+    LockOps.pending = null
     app = context.applicationContext
     session = s ?: return
     request(s, 5)

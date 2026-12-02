@@ -3,6 +3,7 @@ package app.madar.lock
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.SystemClock
 import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
@@ -15,9 +16,18 @@ import java.util.concurrent.ConcurrentHashMap
  * the page gets {needPassword} and opens LockLinkActivity, which asks and then runs it.
  */
 object LockOps {
-  class Pending(val op: String, val action: () -> Unit)
+  /**
+   * A loosening waiting for the password. [what] is written here, never taken from the page, and
+   * the password sheet shows it: whoever holds the password sees exactly what they let through.
+   */
+  class Pending(val op: String, val what: String, val action: () -> Unit) {
+    val at = SystemClock.elapsedRealtime()
+  }
 
   @Volatile var pending: Pending? = null
+
+  /** Only a request from the last couple of minutes can be let through. */
+  fun waiting(): Pending? = pending?.takeIf { SystemClock.elapsedRealtime() - it.at < 2 * 60_000 }
 
   fun run(c: Context, op: String, a: JSONObject): JSONObject = when (op) {
     "state" -> state(c)
@@ -26,7 +36,7 @@ object LockOps {
     "rule.put" -> putRule(c, a)
     "rule.remove" -> {
       val old = LockStore.rules(c).firstOrNull { it.key == a.getString("key") } ?: return state(c)
-      gate(c, op, true) { LockStore.remove(c, old) }
+      gate(c, op, true, "«${old.label}» از فهرست بسته‌ها برداشته بشه") { LockStore.remove(c, old) }
     }
     "open.close" -> { LockStore.setOpenUntil(c, 0); state(c) }
     "phone.lock" -> {
@@ -35,27 +45,26 @@ object LockOps {
       LockStore.setLockUntil(c, LockClock.now(c) + minutes * 60_000L)
       state(c)
     }
-    "phone.unlock" -> gate(c, op, true) { LockStore.setLockUntil(c, 0) }
+    "phone.unlock" -> gate(c, op, true, "قفل کل گوشی همین الان باز بشه") { LockStore.setLockUntil(c, 0) }
     "always.add" -> {
       val pkg = a.getString("pkg")
-      gate(c, op, phoneLocked(c)) { LockStore.setAlwaysOpen(c, LockStore.alwaysOpen(c) + pkg) }
+      gate(c, op, phoneLocked(c), "«${appLabel(c, pkg)}» موقع قفل کل گوشی باز بمونه") { LockStore.setAlwaysOpen(c, LockStore.alwaysOpen(c) + pkg) }
     }
     "always.remove" -> { LockStore.setAlwaysOpen(c, LockStore.alwaysOpen(c) - a.getString("pkg")); state(c) }
     "open.for" -> {
       val minutes = a.getInt("minutes").takeIf { it in setOf(15, 60, 180) } ?: fail("bad minutes")
-      gate(c, op, true, always = true) {
+      gate(c, op, true, "همه‌چیز ${Fa.span(minutes * 60_000L)} باز بشه") {
         LockStore.setOpenUntil(c, LockClock.now(c) + minutes * 60_000L)
-        LockSession.end() // open for a while is not leave to change the rules
       }
     }
-    "off" -> gate(c, op, true, always = true) {
+    "off" -> gate(c, op, true, "قفل کامل خاموش بشه و رمز برداشته بشه") {
       if (Guard.adminOn(c)) Guard.dropAdmin(c)
       LockStore.clearPassword(c)
     }
-    "reset.start" -> { if (LockStore.hasPassword(c) && LockStore.resetAt(c) == 0L) LockStore.startReset(c); state(c) }
+    // starting the lost-password week is not here: it takes a tap on the phone's own sheet (madar://lock/reset)
     "reset.cancel" -> { LockStore.cancelReset(c); state(c) }
-    // the page left the view: the sitting the password opened ends with it
-    "leave" -> { LockSession.end(); pending = null; state(c) }
+    // the page left the view: a request still waiting for the password goes with it
+    "leave" -> { pending = null; state(c) }
     else -> fail("unknown op $op")
   }
 
@@ -66,7 +75,6 @@ object LockOps {
       .put("service", Phone.serviceOn(c))
       .put("admin", Guard.adminOn(c))
       .put("password", LockStore.hasPassword(c))
-      .put("editing", LockSession.editing)
       .put("now", now)
       .put("openUntil", LockStore.openUntil(c))
       .put("lockUntil", LockStore.lockUntil(c))
@@ -85,7 +93,12 @@ object LockOps {
     val kind = Kind.valueOf(r.getString("kind"))
     val mode = Mode.valueOf(r.getString("mode"))
     val target = if (kind == Kind.SITE) siteHost(c, r.getString("target"), allowListed = true) else r.getString("target")
-    val label = if (kind == Kind.SITE) target else r.optString("label").ifBlank { target }
+    // the label also matches renamed and cloned copies of the app (Families.sameApp): it comes from
+    // the phone, never from the page, or renaming a rule would quietly let a copy through
+    val label = when {
+      kind == Kind.SITE -> target
+      else -> LockStore.rules(c).firstOrNull { it.kind == Kind.APP && it.target == target }?.label ?: appLabel(c, target)
+    }
     val minutes = if (mode == Mode.LIMIT) minutes(r) else 0
     val from = if (mode == Mode.HOURS) clock(r.getInt("from")) else 0
     val to = if (mode == Mode.HOURS) clock(r.getInt("to")) else 0
@@ -94,7 +107,8 @@ object LockOps {
     if (old == null && LockStore.rules(c).any { it.key == new.key }) {
       fail(if (kind == Kind.APP) "این اپ توی فهرست هست" else "این سایت توی فهرست هست")
     }
-    return gate(c, "rule.put", loosens(old, new)) {
+    val what = if (old == null) "" else "«${old.label}» بشه ${describe(new)} (الان: ${describe(old)})"
+    return gate(c, "rule.put", loosens(old, new), what) {
       LockStore.put(c, new)
       // the site is the first way around a closed app: it goes on the list with it, as rows of their own
       if (old == null && new.kind == Kind.APP) {
@@ -118,24 +132,36 @@ object LockOps {
 
   private fun phoneLocked(c: Context) = LockClock.now(c) < LockStore.lockUntil(c)
 
+  private fun appLabel(c: Context, pkg: String) = runCatching {
+    c.packageManager.getApplicationLabel(c.packageManager.getApplicationInfo(pkg, 0)).toString()
+  }.getOrDefault(pkg)
+
+  private fun describe(r: Rule) = when (r.mode) {
+    Mode.ALWAYS -> "همیشه بسته"
+    Mode.LIMIT -> "روزی ${Fa.digits(r.minutes)} دقیقه"
+    Mode.HOURS -> "بسته از ${Fa.clock(r.from)} تا ${Fa.clock(r.to)}"
+  }
+
   // ---- password
 
-  /** [always]: even inside an editing sitting. */
-  private fun gate(c: Context, op: String, needed: Boolean, always: Boolean = false, action: () -> Unit): JSONObject {
-    if (!needed || !LockStore.guarded(c) || (LockSession.editing && !always)) {
+  /**
+   * Every loosening asks for the password, each on its own: one right password lets through the
+   * one change it was shown, not a while of free changes (and not the pages that switch the lock off).
+   */
+  private fun gate(c: Context, op: String, needed: Boolean, what: String, action: () -> Unit): JSONObject {
+    if (!needed || !LockStore.guarded(c)) {
       pending = null
       action()
       return state(c)
     }
-    pending = Pending(op, action)
+    pending = Pending(op, what, action)
     return JSONObject().put("needPassword", true).put("waitMs", LockStore.waitMs(c))
   }
 
-  /** The password was right: the change that waited for it. */
+  /** The password was right: the one change that waited for it. */
   fun runPending(): String? {
-    val p = pending ?: return null
+    val p = waiting() ?: return null
     pending = null
-    LockSession.start()
     p.action()
     return p.op
   }
@@ -148,12 +174,8 @@ object LockOps {
     .put("usedMin", LockStore.used(c, r.key) / 60_000)
     .apply { if (r.kind == Kind.APP) put("icon", icon(c, r.target)) }
 
-  private fun app(c: Context, pkg: String, label: String?): JSONObject {
-    val name = label ?: runCatching {
-      c.packageManager.getApplicationLabel(c.packageManager.getApplicationInfo(pkg, 0)).toString()
-    }.getOrDefault(pkg)
-    return JSONObject().put("pkg", pkg).put("label", name).put("icon", icon(c, pkg))
-  }
+  private fun app(c: Context, pkg: String, label: String?) =
+    JSONObject().put("pkg", pkg).put("label", label ?: appLabel(c, pkg)).put("icon", icon(c, pkg))
 
   private val icons = ConcurrentHashMap<String, String>()
 

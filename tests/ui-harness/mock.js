@@ -20,17 +20,18 @@
       .map(([pkg, label, c]) => ({ pkg, label, icon:svg(c, label[0]) }));
     const app = pkg => apps.find(a => a.pkg === pkg) || { pkg, label:pkg, icon:'' };
     const rule = (kind, target, mode, minutes = 0, from = 0, to = 0, usedMin = 0) => ({ key:kind + ':' + target, kind, target, label: kind === 'APP' ? app(target).label : target, mode, minutes, from, to, usedMin });
-    const st = { service: opts.lockservice !== '0', admin: opts.lockadmin === '1', password: opts.lockpw !== '0', editing:false,
+    const st = { service: opts.lockservice !== '0', admin: opts.lockadmin === '1', password: opts.lockpw !== '0',
       openUntil: opts.lockopen === '1' ? Date.now() + 40 * 60000 : 0, lockUntil: opts.lockphone === '1' ? Date.now() + 25 * 60000 : 0,
       resetAt: opts.lockreset === '1' ? Date.now() + 6.5 * 86400000 : 0, stops:7, always:['com.spotify.music'],
       rules:[rule('APP','com.instagram.android','ALWAYS'), rule('APP','com.google.android.youtube','LIMIT',30,0,0,12),
         rule('SITE','instagram.com','ALWAYS'), rule('SITE','youtube.com','LIMIT',30,0,0,31), rule('SITE','youtu.be','HOURS',0,22 * 60,7 * 60)] };
-    const snap = () => ({ service:st.service, admin:st.admin, password:st.password, editing:st.editing, now:Date.now(), openUntil:st.openUntil, lockUntil:st.lockUntil,
+    const snap = () => ({ service:st.service, admin:st.admin, password:st.password, now:Date.now(), openUntil:st.openUntil, lockUntil:st.lockUntil,
       resetAt:st.resetAt, waitMs:0, stops:st.stops, minPassword:6, rules:st.rules.map(r => ({ ...r, icon: r.kind === 'APP' ? app(r.target).icon : undefined })),
       alwaysOpen:st.always.map(app) });
     let pending = null;
-    const gate = (op, needed, always, fn) => {
-      if(!needed || !st.password || (st.editing && !always)){ pending = null; fn(); return snap(); }
+    // every loosening asks for the password on its own (LockOps.gate)
+    const gate = (op, needed, _always, fn) => {
+      if(!needed || !st.password){ pending = null; fn(); return snap(); }
       pending = { op, fn };
       return { needPassword:true, waitMs:0 };
     };
@@ -44,6 +45,7 @@
       if(op === 'site'){ const h = host(a.text); if(st.rules.some(r => r.key === 'SITE:' + h)) fail('این سایت توی فهرست هست'); return { host:h }; }
       if(op === 'rule.put'){
         const n = { ...a.rule, target: a.rule.kind === 'SITE' ? host(a.rule.target) : a.rule.target };
+        // the label comes from the phone, not the page
         const nr = rule(n.kind, n.target, n.mode, n.mode === 'LIMIT' ? n.minutes : 0, n.mode === 'HOURS' ? n.from : 0, n.mode === 'HOURS' ? n.to : 0);
         const old = a.isNew ? null : st.rules.find(r => r.key === nr.key);
         if(!old && st.rules.some(r => r.key === nr.key)) fail(n.kind === 'APP' ? 'این اپ توی فهرست هست' : 'این سایت توی فهرست هست');
@@ -55,11 +57,10 @@
       if(op === 'phone.unlock') return gate(op, true, false, () => { st.lockUntil = 0; });
       if(op === 'always.add') return gate(op, Date.now() < st.lockUntil, false, () => { if(!st.always.includes(a.pkg)) st.always.push(a.pkg); });
       if(op === 'always.remove'){ st.always = st.always.filter(p => p !== a.pkg); return snap(); }
-      if(op === 'open.for') return gate(op, true, true, () => { st.openUntil = Date.now() + a.minutes * 60000; st.editing = false; });
+      if(op === 'open.for') return gate(op, true, true, () => { st.openUntil = Date.now() + a.minutes * 60000; });
       if(op === 'off') return gate(op, true, true, () => { st.admin = false; st.password = false; st.lockUntil = 0; st.resetAt = 0; });
-      if(op === 'reset.start'){ if(st.password && !st.resetAt) st.resetAt = Date.now() + 7 * 86400000; return snap(); }
       if(op === 'reset.cancel'){ st.resetAt = 0; return snap(); }
-      if(op === 'leave'){ st.editing = false; pending = null; return snap(); }
+      if(op === 'leave'){ pending = null; return snap(); }
       fail('unknown op ' + op);
     }
     const ch = new MessageChannel();
@@ -74,7 +75,8 @@
     // madar://lock/<path>: the phone's own pages; the password one says yes straight away
     window.__lockOpen = path => {
       window.__lockOpened = (window.__lockOpened || []).concat(path);
-      if(path === 'password' && pending){ const p = pending; pending = null; st.editing = true; p.fn(); push(p.op); }
+      if(path === 'password' && pending){ const p = pending; pending = null; p.fn(); push(p.op); }
+      if(path === 'reset' && st.password && !st.resetAt){ st.resetAt = Date.now() + 7 * 86400000; push(); }
       if(path === 'new-password'){ st.password = true; push(); }
       if(path === 'a11y'){ st.service = true; push(); }
       if(path === 'admin'){ st.admin = true; push(); }

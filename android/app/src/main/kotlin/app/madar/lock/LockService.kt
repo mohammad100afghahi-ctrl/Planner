@@ -138,7 +138,7 @@ class LockService : AccessibilityService() {
 
   private fun check(w: AccessibilityWindowInfo, root: AccessibilityNodeInfo, pkg: String, limited: MutableSet<String>): Hit? {
     if (pkg == packageName) return null
-    if (Guard.watches(pkg) && LockStore.guarded(this) && !LockSession.editing && Guard.tampering(this, root)) return Hit.Tampering
+    if (Guard.watches(pkg) && LockStore.guarded(this) && Guard.tampering(this, root)) return Hit.Tampering
     val now = LockClock.now(this)
     if (now < LockStore.openUntil(this)) return null
 

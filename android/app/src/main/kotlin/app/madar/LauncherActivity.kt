@@ -89,7 +89,6 @@ class LauncherActivity : com.google.androidbrowserhelper.trusted.LauncherActivit
     return object : CustomTabsCallback() {
       override fun onNavigationEvent(navigationEvent: Int, extras: Bundle?) {
         base.onNavigationEvent(navigationEvent, extras)
-        if (navigationEvent == NAVIGATION_STARTED) LockBridge.navigating()
         if (navigationEvent == NAVIGATION_FINISHED) LockBridge.loaded(this@LauncherActivity, session())
       }
       override fun extraCallback(callbackName: String, args: Bundle?) = base.extraCallback(callbackName, args)

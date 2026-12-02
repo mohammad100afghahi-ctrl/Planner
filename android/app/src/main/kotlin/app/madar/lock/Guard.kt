@@ -44,8 +44,11 @@ object Guard {
 
   fun tampering(context: Context, root: AccessibilityNodeInfo): Boolean {
     val name = context.getString(R.string.app_name)
-    val mine = listOf(context.getString(R.string.lock_service_description), context.getString(R.string.lock_admin_description))
-      .map { it.take(24) }
+    // the admin page while admin is off is the one that turns it on (setup step 2, in any order)
+    val mine = listOfNotNull(
+      context.getString(R.string.lock_service_description),
+      context.getString(R.string.lock_admin_description).takeIf { adminOn(context) },
+    ).map { it.take(24) }
     var named = false
     var offWord = false
     val queue = ArrayDeque(listOf(root))
@@ -74,12 +77,4 @@ object Guard {
 /** Holds no policy at all: while it is on, Android itself greys out Uninstall and Force stop. */
 class LockAdmin : DeviceAdminReceiver() {
   override fun onDisableRequested(context: Context, intent: Intent): CharSequence = context.getString(R.string.lock_tamper_text)
-}
-
-/** Password given in this sitting: rules can be loosened until it ends. */
-object LockSession {
-  @Volatile private var until = 0L
-  val editing get() = android.os.SystemClock.elapsedRealtime() < until
-  fun start(ms: Long = 10 * 60_000L) { until = android.os.SystemClock.elapsedRealtime() + ms }
-  fun end() { until = 0 }
 }

@@ -47,8 +47,9 @@ class LockLinkActivity : Activity() {
           .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, getString(R.string.lock_admin_description)),
       )
       "appinfo" -> open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
-      "password" -> if (LockOps.pending != null) return askPassword()
+      "password" -> LockOps.waiting()?.let { return askPassword(it) }
       "new-password" -> if (!LockStore.hasPassword(this)) return newPassword()
+      "reset" -> if (LockStore.hasPassword(this) && LockStore.resetAt(this) == 0L) return askReset()
       else -> openPage()
     }
     finish()
@@ -80,10 +81,12 @@ class LockLinkActivity : Activity() {
 
   // ---- password
 
-  private fun askPassword() {
+  /** Shows what will be let through, written on the phone (LockOps), so nobody types the password blind. */
+  private fun askPassword(waiting: LockOps.Pending) {
+    val what = ui.text(waiting.what, 13f, Ui.MUTED)
     val input = field("رمز")
     val error = note()
-    sheet("رمز قفل", listOf(input, error), "باز کن", onCancel = { LockOps.pending = null }) { ok ->
+    sheet("رمز قفل", listOf(what, input, error), "باز کن", onCancel = { LockOps.pending = null }) { ok ->
       val wait = LockStore.waitMs(this)
       if (wait > 0) {
         error.show("چند بار اشتباه زدی؛ ${Fa.span(wait)} دیگه دوباره امتحان کن")
@@ -93,7 +96,8 @@ class LockLinkActivity : Activity() {
       val typed = input.text.toString()
       thread {
         val right = LockStore.check(this, typed)
-        val op = if (right) LockOps.runPending() else null
+        // only the change this sheet showed: if another took its place meanwhile, nothing runs
+        val op = if (right && LockOps.pending === waiting) LockOps.runPending() else null
         runOnUiThread {
           if (right) {
             LockBridge.pushState(this, op)
@@ -124,10 +128,21 @@ class LockLinkActivity : Activity() {
           ok.isEnabled = false
           thread {
             LockStore.setPassword(this, pw)
-            LockSession.end()
             runOnUiThread { LockBridge.pushState(this); finish() }
           }
         }
+      }
+    }
+  }
+
+  /** The way out when the password is lost: a week, started only by a tap here, never by the page. */
+  private fun askReset() {
+    val text = ui.text("رمز ۷ روز دیگه برداشته می‌شه. تا اون موقع همه‌چیز بسته می‌مونه.", 13f, Ui.MUTED)
+    sheet("رمز گم شده", listOf(text), "شروع کن", onCancel = {}) { ok ->
+      ok.isEnabled = false
+      thread {
+        if (LockStore.resetAt(this) == 0L) LockStore.startReset(this)
+        runOnUiThread { LockBridge.pushState(this); finish() }
       }
     }
   }

@@ -5,7 +5,10 @@
    {id, op, args} → {id, ok, data | error}. Loosening is decided on the phone, never here:
    when it needs the password the reply says so, the page opens madar://lock/password (the
    phone's own sheet, so Chrome never sees the password) and the change comes back as a
-   pushed state. Nothing of the lock is stored, synced or backed up by the site. */
+   pushed state. Nothing of the lock is stored, synced or backed up by the site.
+   The page is not trusted with anything that loosens the lock: each loosening waits on the phone
+   for the password (typed on the phone's sheet, which says what it lets through), labels come from
+   the phone, and the lost-password week starts only from the phone's own sheet (lockOpen('reset')). */
 
 const lockLink = { port:null, seq:0, waits:new Map(), state:null, at:0, apps:null, after:null, gaveUp:false, timer:null };
 
@@ -179,10 +182,6 @@ async function lockOpenFor(minutes){
   state.lockDlg = null;
   await lockDo('open.for', { minutes });
 }
-async function lockStartReset(){
-  state.lockDlg = null;
-  await lockDo('reset.start');
-}
 
 /* ---------- pieces ---------- */
 function lockAppIcon(src, size = 'w-9 h-9'){
@@ -271,7 +270,7 @@ function lockPasswordCard(st, mob){
       ${lockBtn('باز کردن موقت', "lockOpenDlg({ kind:'openFor' })")}
       ${lockBtn('خاموش کردن قفل', "lockDo('off')")}
       ${resetting ? `<p class="text-[11px] font-black text-rose-400 pt-1">رمز ${lockSpan(st.resetAt - lockNow())} دیگه برداشته می‌شه</p>${lockBtn('پشیمون شدم، رمز بمونه', "lockDo('reset.cancel')")}`
-        : lockBtn('رمز گم شده', "lockOpenDlg({ kind:'reset' })")}
+        : lockBtn('رمز گم شده', "lockOpen('reset')")}
     </div>`, mob);
 }
 
@@ -354,8 +353,5 @@ function lockOverlays(){
     footer: dlgPrimary('قفل کن', 'lockPhoneNow()') + dlgSecondary('بی‌خیال', close) });
   if(dlg.kind === 'openFor') return renderDialog({ title:'چقدر باز باشه؟', onClose:close, body:`
       <div class="grid grid-cols-3 gap-2">${[[15, '۱۵ دقیقه'], [60, '۱ ساعت'], [180, '۳ ساعت']].map(([m, l]) => `<button type="button" onclick="lockOpenFor(${m})" class="py-4 bg-slate-900 border border-slate-800 hover:border-indigo-500/40 rounded-2xl text-xs font-black text-slate-200">${l}</button>`).join('')}</div>` });
-  if(dlg.kind === 'reset') return renderDialog({ title:'رمز گم شده', onClose:close, body:`
-      <p class="text-xs text-slate-300 leading-relaxed">رمز ۷ روز دیگه برداشته می‌شه. تا اون موقع همه‌چیز بسته می‌مونه.</p>`,
-    footer: dlgPrimary('شروع کن', 'lockStartReset()') + dlgSecondary('بی‌خیال', close) });
   return '';
 }
