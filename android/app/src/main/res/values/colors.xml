@@ -4,4 +4,9 @@
   <color name="background">#131316</color>
   <!-- background of icon-maskable-512.png -->
   <color name="icon_background">#12161C</color>
+  <!-- themes.css: slate-900, slate-800, indigo-600, indigo-400 -->
+  <color name="card">#1B1B1F</color>
+  <color name="line">#26262B</color>
+  <color name="crimson">#8E101C</color>
+  <color name="crimson_text">#F06868</color>
 </resources>

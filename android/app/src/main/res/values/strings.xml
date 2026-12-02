@@ -17,4 +17,20 @@
   <string name="update_done_text">نسخهٔ %1$s</string>
   <string name="update_failed_title">به‌روزرسانی مدار نصب نشد</string>
   <string name="update_failed_blocked">احتمالاً Auto Blocker سامسونگ جلوش رو گرفته؛ برای نصب خاموشش کن.</string>
+
+  <string name="lock_name">قفل مدار</string>
+  <string name="lock_service_description">مدار با این دسترسی اپ‌ها و سایت‌هایی رو که خودت انتخاب کردی می‌بنده. فقط اسم پنجره‌های روی صفحه، آدرس مرورگر و عنوان صفحه‌ها رو می‌خونه؛ چیزی ذخیره یا فرستاده نمی‌شه.</string>
+  <string name="lock_admin_description">نمی‌ذاره قفل مدار بدون رمز حذف یا متوقف بشه. هیچ دسترسی دیگه‌ای به گوشی نداره.</string>
+  <string name="lock_closed_title">%1$s بسته‌ست</string>
+  <string name="lock_until">تا ساعت %1$s</string>
+  <string name="lock_limit_done">%1$s دقیقهٔ امروزت تموم شد</string>
+  <string name="lock_browser_text">آدرس سایت توی این مرورگر خونده نمی‌شه؛ از Chrome یا مرورگر سامسونگ استفاده کن.</string>
+  <string name="lock_phone">گوشی</string>
+  <string name="lock_tamper_title">این صفحه بسته‌ست</string>
+  <string name="lock_tamper_text">برای خاموش کردن قفل، رمزش رو از صفحهٔ «قفل» مدار بزن.</string>
+  <string name="lock_to_madar">برو به مدار</string>
+  <string name="lock_ok">باشه</string>
+  <string name="lock_channel">قفل مدار</string>
+  <string name="lock_off_title">قفل مدار خاموش شده</string>
+  <string name="lock_off_text">بزن تا دوباره روشنش کنی</string>
 </resources>

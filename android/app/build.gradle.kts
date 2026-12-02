@@ -65,4 +65,5 @@ dependencies {
   implementation(libs.androidx.core.ktx)
   implementation(libs.androidbrowserhelper)
   implementation(libs.androidx.work.runtime.ktx)
+  testImplementation(libs.junit)
 }

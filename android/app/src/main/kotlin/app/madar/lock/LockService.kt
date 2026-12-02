@@ -1,0 +1,269 @@
+package app.madar.lock
+
+import android.accessibilityservice.AccessibilityService
+import android.content.Intent
+import android.graphics.Rect
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.provider.Browser
+import android.util.Log
+
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import androidx.core.net.toUri
+import app.madar.R
+
+/**
+ * Closes what the user chose to close. The point of it: every window on screen is checked,
+ * not just the focused one, so split screen, pop-up view and picture-in-picture are no way
+ * around. Reads window names, browser address bars and page titles, on the phone only.
+ */
+class LockService : AccessibilityService() {
+
+  private val main = Handler(Looper.getMainLooper())
+  private val scanRun = Runnable { scanNow() }
+  private var scanAt = Long.MAX_VALUE
+  private lateinit var screen: BlockScreen
+
+  private var browsers = emptySet<String>()
+  private var essentials = emptySet<String>()
+  private var labels = emptyMap<String, String>()
+  private var installedAt = 0L
+
+  /** The site a browser window was last seen on: its address bar hides while scrolling. */
+  private val lastHost = HashMap<Int, String>()
+  private val tries = HashMap<Int, Int>()
+  private var lastScan = 0L
+  private var lastLimited = emptyList<String>()
+  private var lastStop: Pair<String, Long> = "" to 0L
+
+  override fun onServiceConnected() {
+    instance = this
+    screen = BlockScreen(this)
+    reloadInstalled()
+    tick()
+  }
+
+  override fun onDestroy() {
+    if (instance === this) instance = null
+    main.removeCallbacksAndMessages(null)
+    if (::screen.isInitialized) screen.clear()
+    super.onDestroy()
+  }
+
+  override fun onInterrupt() = Unit
+
+  override fun onAccessibilityEvent(event: AccessibilityEvent) {
+    when (event.eventType) {
+      AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg in browsers || Guard.watches(pkg)) scan(250) else scan(1200)
+      }
+      else -> scan(30)
+    }
+  }
+
+  private fun scan(delay: Long) {
+    val at = SystemClock.uptimeMillis() + delay
+    if (at >= scanAt) return
+    main.removeCallbacks(scanRun)
+    scanAt = at
+    main.postAtTime(scanRun, at)
+  }
+
+  /** Limits run out and hours begin with nothing happening on screen. */
+  private fun tick() {
+    if (getSystemService(PowerManager::class.java).isInteractive) scan(0)
+    main.postDelayed({ tick() }, if (lastLimited.isEmpty()) 15_000 else 5_000)
+  }
+
+  private fun reloadInstalled() {
+    browsers = Phone.browsers(this)
+    essentials = Phone.essentials(this)
+    labels = Phone.launchable(this).associate { it.pkg to it.label }
+    installedAt = SystemClock.elapsedRealtime()
+  }
+
+  private sealed interface Hit {
+    data class Closed(val rule: Rule) : Hit
+    data class Site(val rule: Rule, val browser: Boolean) : Hit
+    data class UnreadableBrowser(val label: String) : Hit
+    data object PhoneLocked : Hit
+    data object Tampering : Hit
+  }
+
+  private fun scanNow() {
+    scanAt = Long.MAX_VALUE
+    if (SystemClock.elapsedRealtime() - installedAt > 5 * 60_000) reloadInstalled()
+    val nowUp = SystemClock.elapsedRealtime()
+    val sinceLast = (nowUp - lastScan).coerceIn(0, 20_000)
+    if (lastLimited.isNotEmpty()) LockStore.addUse(this, lastLimited, sinceLast)
+    lastScan = nowUp
+
+    val seen = HashSet<Int>()
+    val limited = LinkedHashSet<String>()
+    var again = false
+    val covers = ArrayList<Rect>()
+    for (w in appWindows()) {
+      val root = runCatching { w.root }.getOrNull() ?: continue
+      val pkg = root.packageName?.toString() ?: continue
+      seen += w.id
+      val hit = check(w, root, pkg, limited)
+      if (hit == null) {
+        tries.remove(w.id)
+        continue
+      }
+      again = true
+      stop(w, root, pkg, hit, covers)
+    }
+    lastHost.keys.retainAll(seen)
+    tries.keys.retainAll(seen)
+    lastLimited = limited.toList()
+    screen.cover(covers)
+    if (again) scan(700)
+  }
+
+  private fun appWindows(): List<AccessibilityWindowInfo> {
+    val all = if (Build.VERSION.SDK_INT >= 30) {
+      windowsOnAllDisplays.let { map -> (0 until map.size()).flatMap { map.valueAt(it) } }
+    } else {
+      windows
+    }
+    return all.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+  }
+
+  private fun check(w: AccessibilityWindowInfo, root: AccessibilityNodeInfo, pkg: String, limited: MutableSet<String>): Hit? {
+    if (pkg == packageName) return null
+    if (Guard.watches(pkg) && LockStore.guarded(this) && !LockSession.editing && Guard.tampering(this, root)) return Hit.Tampering
+    val now = LockClock.now(this)
+    if (now < LockStore.openUntil(this)) return null
+
+    val isBrowser = pkg in browsers
+    val host = if (isBrowser) browserHost(w, root, pkg) else null
+    if (now < LockStore.lockUntil(this) && !openInPhoneLock(w, root, pkg, isBrowser, host)) return Hit.PhoneLocked
+
+    val minute = LockClock.minuteOfDay(this, now)
+    fun closed(rule: Rule): Boolean {
+      if (rule.mode == Mode.LIMIT) limited += rule.key
+      return rule.closed(minute, if (rule.mode == Mode.LIMIT) LockStore.used(this, rule.key) else 0)
+    }
+    val rules = LockStore.rules(this)
+    rules.firstOrNull { Families.sameApp(it, pkg, labels[pkg]) && closed(it) }?.let { return Hit.Closed(it) }
+
+    val sites = rules.filter { it.kind == Kind.SITE }
+    if (sites.isEmpty()) return null
+    if (host != null) return sites.firstOrNull { Sites.matches(host, it.target) && closed(it) }?.let { Hit.Site(it, true) }
+    if (isBrowser && pkg !in Phone.addressBars) {
+      return if (sites.any { it.closed(minute, LockStore.used(this, it.key)) }) Hit.UnreadableBrowser(labels[pkg] ?: pkg) else null
+    }
+    // no address to read: an installed web app, or a browser inside another app
+    val title = pageTitle(w, root) ?: return null
+    return sites.firstOrNull { Sites.titleMatches(title, it.target) && closed(it) }?.let { Hit.Site(it, isBrowser) }
+  }
+
+  private fun openInPhoneLock(w: AccessibilityWindowInfo, root: AccessibilityNodeInfo, pkg: String, isBrowser: Boolean, host: String?): Boolean {
+    if (isBrowser) return (host == null && pageTitle(w, root) == getString(R.string.app_name)) || pkg in LockStore.alwaysOpen(this)
+    // parts of the system with no icon of their own (permission questions, file pickers…) stay
+    return pkg in essentials || pkg in LockStore.alwaysOpen(this) || pkg !in labels
+  }
+
+  private fun browserHost(w: AccessibilityWindowInfo, root: AccessibilityNodeInfo, pkg: String): String? {
+    var bar = false
+    for (id in Phone.addressBars[pkg].orEmpty()) {
+      val node = root.findAccessibilityNodeInfosByViewId("$pkg:id/$id").firstOrNull() ?: continue
+      bar = true
+      if (node.isFocused) return null // an address being typed is not a page yet
+      Sites.host(node.text?.toString().orEmpty())?.let {
+        lastHost[w.id] = it
+        return it
+      }
+    }
+    if (bar) lastHost.remove(w.id) // a new tab, or a search
+    return lastHost[w.id]
+  }
+
+  /** The title of the page filling this window, if it is one. */
+  private fun pageTitle(w: AccessibilityWindowInfo, root: AccessibilityNodeInfo): String? {
+    val frame = Rect().also { w.getBoundsInScreen(it) }
+    val queue = ArrayDeque(listOf(root))
+    var left = 160
+    while (queue.isNotEmpty() && left-- > 0) {
+      val node = queue.removeFirst()
+      if (node.className == "android.webkit.WebView") {
+        val r = Rect().also { node.getBoundsInScreen(it) }
+        val big = r.width().toLong() * r.height() * 2 > frame.width().toLong() * frame.height()
+        val title = node.text?.toString()?.trim().orEmpty().ifEmpty { node.contentDescription?.toString()?.trim().orEmpty() }
+        if (big && title.isNotEmpty()) return title
+      }
+      for (i in 0 until node.childCount) node.getChild(i)?.let { queue.addLast(it) }
+    }
+    return null
+  }
+
+  private fun stop(w: AccessibilityWindowInfo, root: AccessibilityNodeInfo, pkg: String, hit: Hit, covers: MutableList<Rect>) {
+    val n = (tries[w.id] ?: 0) + 1
+    tries[w.id] = n
+    val pip = w.isInPictureInPictureMode
+    if (pip) root.performAction(AccessibilityNodeInfo.ACTION_DISMISS)
+
+    // Going home didn't take it away: a floating window. From here on only that window is
+    // blacked out (its top edge stays, to close it by) and the rest of the phone is free.
+    if (n > 2 && floating(w)) {
+      covers += Rect().also { w.getBoundsInScreen(it) }
+      return screen.hideMessage()
+    }
+    if (hit is Hit.Site && hit.browser && !pip && n <= 4) {
+      // leave the page, not the browser; a tab left on the page would close the browser for good
+      if (n == 1 && w.isActive && w.isFocused) performGlobalAction(GLOBAL_ACTION_BACK) else blankPage(pkg)
+    } else if (!pip || n > 1) {
+      performGlobalAction(GLOBAL_ACTION_HOME)
+    }
+    if (n > 1) return
+
+    Log.i(TAG, "stop $n ${hit.javaClass.simpleName} pkg=$pkg pip=$pip")
+    if (hit is Hit.Tampering) return screen.show(getString(R.string.lock_tamper_title), getString(R.string.lock_tamper_text))
+    val (name, text) = when (hit) {
+      is Hit.Closed -> hit.rule.label to why(hit.rule)
+      is Hit.Site -> hit.rule.label to why(hit.rule)
+      is Hit.UnreadableBrowser -> hit.label to getString(R.string.lock_browser_text)
+      else -> getString(R.string.lock_phone) to getString(R.string.lock_until, Fa.time(this, LockStore.lockUntil(this)))
+    }
+    screen.show(getString(R.string.lock_closed_title, name), text)
+    val t = SystemClock.elapsedRealtime()
+    if (lastStop.first != name || t - lastStop.second > 10_000) LockStore.countStop(this)
+    lastStop = name to t
+  }
+
+  private fun floating(w: AccessibilityWindowInfo): Boolean {
+    val r = Rect().also { w.getBoundsInScreen(it) }
+    val d = resources.displayMetrics
+    return r.width().toLong() * r.height() * 10 < d.widthPixels.toLong() * d.heightPixels * 8
+  }
+
+  private fun why(rule: Rule): String = when (rule.mode) {
+    Mode.ALWAYS -> ""
+    Mode.LIMIT -> getString(R.string.lock_limit_done, Fa.digits(rule.minutes))
+    Mode.HOURS -> getString(R.string.lock_until, Fa.clock(rule.to))
+  }
+
+  private fun blankPage(pkg: String) {
+    val open = Intent(Intent.ACTION_VIEW, "https://www.google.com/".toUri()).setPackage(pkg)
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(Browser.EXTRA_APPLICATION_ID, packageName)
+    runCatching { startActivity(open) }.onFailure { performGlobalAction(GLOBAL_ACTION_HOME) }
+  }
+
+  companion object {
+    private const val TAG = "MadarLock"
+
+    @Volatile private var instance: LockService? = null
+
+    /** The rules changed: look again now. */
+    fun poke() {
+      instance?.let { s -> s.main.post { s.scan(0) } }
+    }
+  }
+}

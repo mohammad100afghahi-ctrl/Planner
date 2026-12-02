@@ -101,6 +101,12 @@ function newTagRow(){
       <button type="button" onclick="addTag()" class="col-span-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl text-xs font-black transition-all">افزودن تگ</button>
     </div>`;
 }
+/* «قفل» is a page of the Android app itself (android/…/lock), so the row only shows there.
+   An app too old to have it goes to the download of the new one. */
+function lockHref(){
+  if(!/android/i.test(navigator.userAgent) || !isStandalone()) return '';
+  return 'intent://lock#Intent;scheme=madar;package=app.madar;S.browser_fallback_url=' + encodeURIComponent('https://github.com/mohammad100afghahi-ctrl/Planner/releases/latest/download/madar.apk') + ';end';
+}
 function pushInfo(){
   const s = state.pushStatus;
   if(s === 'ios-install') return { canToggle:false, text:'روی آیفون، اعلان فقط برای نسخهٔ نصب‌شده کار می‌کنه: توی Safari دکمهٔ اشتراک‌گذاری ← «Add to Home Screen» رو بزن، مدار رو از صفحهٔ اصلی باز کن و دوباره همین‌جا بیا.', status:'نیاز به نصب', tone:'text-amber-400' };
@@ -214,6 +220,15 @@ function renderSettingsDesktop(){
           </div>
         </div>
       </section>
+      ${lockHref() ? `<section id="lock" class="space-y-6">
+        <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('lock', 'text-rose-500')} قفل</h3>
+        <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6">
+          <div class="flex items-center justify-between gap-6">
+            <p class="text-sm font-black text-slate-200">بستن اپ‌ها و سایت‌ها</p>
+            <a href="${lockHref()}" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl text-[10px] font-black shrink-0">باز کن</a>
+          </div>
+        </div>
+      </section>` : ''}
       <section id="ai-connections" class="space-y-6">
         <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('robot', 'text-indigo-500')} هوش مصنوعی‌های وصل</h3>
         <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6">
@@ -322,6 +337,16 @@ function renderSettingsMobile(){
             </div>
           </div>
         </section>
+        ${lockHref() ? `<section id="lock-settings">
+          <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">قفل</h3>
+          <a href="${lockHref()}" class="w-full bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-10 h-10 shrink-0 bg-indigo-600/10 text-indigo-400 rounded-xl flex items-center justify-center">${fa('lock', 'text-sm')}</div>
+              <p class="text-xs font-black text-slate-200">بستن اپ‌ها و سایت‌ها</p>
+            </div>
+            ${fa('chevron-left', 'text-[10px] text-slate-500 shrink-0')}
+          </a>
+        </section>` : ''}
         <section id="ai-settings">
           <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">هوش مصنوعی‌های وصل</h3>
           <a href="./oauth-consent.html" class="w-full bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center justify-between gap-3">
