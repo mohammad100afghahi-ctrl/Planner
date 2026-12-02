@@ -1,7 +1,10 @@
 # Helpers for driving an Android emulator. Use from bash (not zsh): source tests/android/h.sh
 # Screenshots go to $OUT (default: a temp folder), never into the repo.
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-OUT="${OUT:-${TMPDIR:-/tmp}/madar-android}"; mkdir -p "$OUT"
+OUT="${OUT:-${TMPDIR:-/tmp}/madar-android}"
+# a program is built and run from here, so the folder must be ours alone
+mkdir -p -m 700 "$OUT" 2>/dev/null
+if [ -L "$OUT" ] || [ ! -O "$OUT" ] || ! chmod 700 "$OUT"; then echo "not a private folder: $OUT" >&2; unset OUT; return 1; fi
 export OUT
 
 # shot name [long side]: $OUT/name.png, and a small $OUT/name_s.png to look at
