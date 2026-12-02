@@ -1,0 +1,50 @@
+# تست اپ اندروید روی شبیه‌ساز
+
+ابزارهایی که ۲۰۲۶-۱۲-۰۲ باهاشون تست شد. مختصات‌ها و متن‌های انگلیسی مال شبیه‌ساز `medium_phone`
+(۱۰۸۰×۲۴۰۰، اندروید ۱۶، انگلیسی، Pixel launcher) هستن. **هیچ‌وقت با حساب کاربر وارد سایت نشو.**
+
+    android emulator start medium_phone      # تموم شد: android emulator stop medium_phone
+    bash                                     # h.sh توی zsh کار نمی‌کنه
+    source tests/android/h.sh
+    (cd android && ./gradlew -q testDebugUnitTest assembleRelease)
+    adb install -r android/app/build/outputs/apk/release/app-release.apk
+
+## «قفل»
+
+    adb shell am start -a android.intent.action.VIEW -d madar://lock    # صفحه‌ش؛ قانون‌ها رو با t و texts اضافه کن
+    lock_on                                                             # سرویس، بدون رفتن به تنظیمات
+    adb shell dpm set-active-admin app.madar/.lock.LockAdmin            # محافظت از حذف
+    adb logcat -c; open_app com.google.android.youtube; sleep 4; top; locklog
+    # دو‌صفحه‌ای: lock_off، دو تا اپ رو باز کن، split_with com.google.android.youtube، بعد lock_on
+    # پنجرهٔ شناور:
+    adb shell settings put global enable_freeform_support 1
+    adb shell am start --windowingMode 5 -n "'com.google.android.youtube/.app.honeycomb.Shell\$HomeActivity'"
+    # سایت:
+    adb shell am start -a android.intent.action.VIEW -d https://m.youtube.com/ -p com.android.chrome
+    # همون با  --esn android.support.customtabs.extra.SESSION  = مرورگر داخل اپ‌های دیگه
+    # جلو کشیدن ساعت: settings put global auto_time 0 و cmd alarm set-time <ms> (بعدش برگردون)
+    # زنگ: adb emu gsm call 5551234 / gsm cancel 5551234
+
+صفحه‌هایی که باید با رمز فعال بسته بشن: اطلاعات اپ مدار، حذف، صفحهٔ سرویس دسترسی، مدیر دستگاه. باید باز بمونن:
+خود تنظیمات، فهرست اپ‌ها، فهرست دسترسی، Wi-Fi، اطلاعات بقیهٔ اپ‌ها، **و پنجره‌های نصب آپدیت خود مدار**.
+آخر تست قفل رو با رمز از صفحهٔ خودش خاموش کن، وگرنه `adb uninstall` نمی‌تونه.
+
+## آپدیت خودکار
+
+یه ساخت با `-PmadarVersionCode=<کمتر از آخرین release>` نصب کن (قبلش uninstall)، باز کن، `updlog`.
+
+## اعلان push
+
+`adb forward tcp:19333 localabstract:chrome_devtools_remote`، بعد `cdp.mjs` (اجرای JS توی صفحهٔ داخل اپ) و
+`push.mjs` (اعلان واقعی با کلید یه‌بارمصرف). آخرش `adb forward --remove tcp:19333`.
+
+## تله‌ها
+
+- `uiautomator dump` (یعنی `t` و `texts`) سرویس‌های دسترسی رو لحظه‌ای قطع می‌کنه؛ وسط تست بستن صداش نزن.
+- `t "باشه"` روی عنوانی که «باشه» داره هم می‌زنه؛ `t 'text="باشه"'` بنویس.
+- کیبورد که بالا بیاد پنجره جابه‌جا می‌شه؛ بین فیلدها با `input keyevent 61` (Tab) برو.
+- بعد از بیدار شدن شبیه‌ساز از snapshot، اتصال اعلان گوگل مرده‌ست: یه بار
+  `cmd connectivity airplane-mode enable` و `disable`.
+- پورت ۹۲۲۲ روی این مک شاید مال یه ابزار دیگه باشه. `adb` گاهی لحظه‌ای «device offline» می‌شه؛ نتیجهٔ اون لحظه
+  رو قبول نکن و دوباره اجرا کن.
+- انیمیشن‌ها: `adb shell screenrecord`، بعد `frames.swift` (فریم‌ها) و `sheet` (کنار هم).
