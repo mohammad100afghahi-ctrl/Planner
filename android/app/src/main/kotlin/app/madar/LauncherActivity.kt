@@ -17,6 +17,7 @@ import app.madar.update.UpdateWorker
 import com.google.androidbrowserhelper.trusted.SessionStore
 import com.google.androidbrowserhelper.trusted.SharedPreferencesTokenStore
 import com.google.androidbrowserhelper.trusted.TwaLauncher
+import kotlin.random.Random
 
 /**
  * Opens the live site full-screen in Chrome (Trusted Web Activity), so every
@@ -81,13 +82,16 @@ class LauncherActivity : com.google.androidbrowserhelper.trusted.LauncherActivit
   }
 
   /**
-   * Never an id an earlier process used either: after an update (or the system killing this process)
+   * Not an id an earlier process used either: after an update (or the system killing this process)
    * the page stays in the same task, and on the dead process's id Chrome kept its dead callback — the
-   * page got a port, but nothing it sent reached the app. (makeSessionId is just the task id, and the
-   * library's own launcher, up to app 1.4, used exactly that.)
+   * page got a port, but nothing it sent reached the app. makeSessionId is just the task id; the
+   * library's own launcher (up to app 1.4) used exactly that, 1.5–1.7 counted 0, 1, 2… in memory and
+   * 1.8 counted 1, 2… in prefs. So: random, away from those small numbers, never the last one again.
    */
   private fun nextGeneration(): Int {
-    val next = prefs().getInt(KEY_GENERATION, 0) % 1000 + 1
+    val last = prefs().getInt(KEY_GENERATION, 0)
+    var next: Int
+    do next = Random.nextInt(100, 2000) while (next == last)
     prefs().edit { putInt(KEY_GENERATION, next) }
     return next
   }

@@ -50,6 +50,8 @@ class LockLinkActivity : Activity() {
       "password" -> LockOps.waiting()?.let { return askPassword(it) }
       "new-password" -> if (!LockStore.hasPassword(this)) return newPassword()
       "reset" -> if (LockStore.hasPassword(this) && LockStore.resetAt(this) == 0L) return askReset()
+      // the page itself says it has no line to the phone: always from scratch
+      "reconnect" -> openPage(fresh = true)
       else -> openPage()
     }
     finish()
@@ -70,9 +72,9 @@ class LockLinkActivity : Activity() {
    * switches to «قفل». Otherwise from scratch, the way the icon does after Chrome was gone: a fresh
    * page has a fresh line to the phone.
    */
-  private fun openPage() {
+  private fun openPage(fresh: Boolean = false) {
     // alone in the task (a launcher shortcut clears it): there's no page behind this one any more
-    if (!isTaskRoot && LockBridge.show("lock")) return
+    if (!fresh && !isTaskRoot && LockBridge.show("lock")) return
     startActivity(
       Intent(Intent.ACTION_VIEW, (BuildConfig.SITE_URL + "?view=lock").toUri(), this, LauncherActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK).putExtra(LauncherActivity.EXTRA_FRESH, true),

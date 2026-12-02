@@ -90,9 +90,13 @@ object LockBridge {
     }
   }
 
-  /** The page is up with a live channel: switch it to a view. false when there's no such page. */
+  /**
+   * The page is up with a live channel: switch it to a view. false when there's no such page. Only a
+   * channel that reported ready in this process counts: a session on a dead process's id still
+   * delivers to the page, but nothing comes back.
+   */
   fun show(view: String): Boolean {
-    val r = (channel ?: session)?.postMessage(JSONObject().put("type", "open").put("view", view).toString(), null)
+    val r = channel?.postMessage(JSONObject().put("type", "open").put("view", view).toString(), null)
     Log.i(TAG, "show $view: $r")
     return r == 0
   }
