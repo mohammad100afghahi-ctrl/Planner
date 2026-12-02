@@ -5,6 +5,12 @@
   const writes = window.__writes = [];
   const session = { access_token:'mock-token', user:{ id:'mock-user', email:'user@example.com' } };
   const signedIn = opts.login !== '1';
+  // app=android: look like the installed Android app (Chrome UA + standalone display), so app-only rows like «قفل» show
+  if(opts.app === 'android'){
+    Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (Linux; Android 16; SM-S938B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Mobile Safari/537.36' });
+    const mm = window.matchMedia.bind(window);
+    window.matchMedia = q => /display-mode:\s*standalone/.test(q) ? { matches:true, media:q, onchange:null, addEventListener(){}, removeEventListener(){}, addListener(){}, removeListener(){} } : mm(q);
+  }
   function table(name){ return (window.FIXTURE.tables[name] || []); }
   function chain(name){
     let op = 'select', payload = null, single = null; const filters = [];
