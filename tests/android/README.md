@@ -37,7 +37,8 @@
     adb logcat -d -s MadarBridge          # channel requested / ready
     # رمز: tAsk("…") که needPassword داد، بعد tOpen("password") و توی برگه رمز رو تایپ کن
 
-`bridge.mjs` صفحه رو دوباره لود می‌کنه تا پورت رو بگیره (برای همین جای «ورود» مهم نیست). تازه که assetlinks عوض شده، Google تا
+`bridge.mjs` صفحه رو دوباره لود می‌کنه تا پورت رو بگیره (برای همین جای «ورود» مهم نیست) و جواب‌های تکه‌تکه رو سرهم می‌کنه.
+فهرست اپ‌های زیاد رو با یه ساخت موقت امتحان کن: توی `LockOps` شاخهٔ `"apps"`، `Phone.launchable(c).let { l -> List(12) { l }.flatten() }` (برگردون!). تازه که assetlinks عوض شده، Google تا
 یه ساعت نسخهٔ قدیمی رو نگه می‌داره و کانال باز نمی‌شه (`channel requested: true` ولی `ready` نه). روی شبیه‌ساز می‌شه منتظر نموند:
 توی Chrome `chrome://flags` ← «Enable command line on non-rooted devices» روشن، بعد
 `adb shell "echo '_ --disable-digital-asset-link-verification-for-url=https://mohammad100afghahi-ctrl.github.io' > /data/local/tmp/chrome-command-line"`

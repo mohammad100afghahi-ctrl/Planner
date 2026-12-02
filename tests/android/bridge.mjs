@@ -13,9 +13,9 @@ ws.onmessage = m => { const d = JSON.parse(m.data); if(waits[d.id]){ waits[d.id]
 const call = (method, params = {}) => new Promise(r => { const id = ++n; waits[id] = r; ws.send(JSON.stringify({ id, method, params })); });
 await call('Page.enable');
 await call('Page.addScriptToEvaluateOnNewDocument', { source: `
-  addEventListener('message', e => { if(e.ports && e.ports[0]){ window.__bp = e.ports[0]; window.__bp.addEventListener('message', m => { const d = JSON.parse(m.data); const w = window.__bw[d.id]; if(w){ delete window.__bw[d.id]; w(d); } }); window.__bp.start(); } }, true);
-  window.__bw = {}; window.__bn = 1000;
-  window.tAsk = (op, args = {}) => new Promise(r => { const id = ++window.__bn; window.__bw[id] = r; window.__bp.postMessage(JSON.stringify({ id, op, args })); setTimeout(() => r('timeout'), 8000); });
+  addEventListener('message', e => { if(e.ports && e.ports[0]){ window.__bp = e.ports[0]; window.__bp.addEventListener('message', m => { let d = JSON.parse(m.data); if(d.type === 'part'){ const p = window.__bparts[d.part] = window.__bparts[d.part] || []; p[d.i] = d.data; if(p.filter(x => x !== undefined).length < d.n) return; delete window.__bparts[d.part]; d = JSON.parse(p.join('')); } const w = window.__bw[d.id]; if(w){ delete window.__bw[d.id]; w(d); } }); window.__bp.start(); } }, true);
+  window.__bw = {}; window.__bn = 1000; window.__bparts = {};
+  window.tAsk = (op, args = {}) => new Promise(r => { const id = ++window.__bn; window.__bw[id] = r; window.__bp.postMessage(JSON.stringify({ id, op, args })); setTimeout(() => r('timeout'), op === 'apps' ? 30000 : 8000); });
   window.tOpen = path => { location.href = 'intent://lock/' + path + '#Intent;scheme=madar;package=app.madar;end'; return path; };` });
 await call('Page.reload', { ignoreCache: true });
 await new Promise(r => setTimeout(r, 7000));

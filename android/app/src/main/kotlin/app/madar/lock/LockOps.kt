@@ -3,6 +3,7 @@ package app.madar.lock
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Build
 import android.os.SystemClock
 import android.util.Base64
 import org.json.JSONArray
@@ -179,7 +180,10 @@ object LockOps {
 
   private val icons = ConcurrentHashMap<String, String>()
 
-  /** The app's launcher icon as a small PNG for an <img>; "" when it has none. */
+  /**
+   * The app's launcher icon as a small WebP for an <img>; "" when it has none. Lossy: a few hundred
+   * of them go to the page in one list (PNG was ~5 KB each, and LockBridge sends it all in pieces).
+   */
   private fun icon(c: Context, pkg: String): String = icons.getOrPut(pkg) {
     runCatching {
       val d = c.packageManager.getApplicationIcon(pkg)
@@ -188,8 +192,9 @@ object LockOps {
       d.setBounds(0, 0, size, size)
       d.draw(Canvas(bmp))
       val out = ByteArrayOutputStream()
-      bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-      "data:image/png;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+      val webp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Bitmap.CompressFormat.WEBP_LOSSY else @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP
+      bmp.compress(webp, 80, out)
+      "data:image/webp;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }.getOrDefault("")
   }
 

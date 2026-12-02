@@ -29,9 +29,18 @@ window.addEventListener('message', e => {
   lockLink.gaveUp = false;
   if(state.view === 'lock') lockRefresh();
 });
+// a long message (the app list with its icons) comes in pieces: one Android message carries about 1 MB
+const lockParts = new Map();
 function lockOnMessage(data){
   let m = null;
   try{ m = JSON.parse(data); }catch(_e){ return; }
+  if(m.type === 'part'){
+    const p = lockParts.get(m.part) || { got:0, data:[] };
+    if(p.data[m.i] === undefined){ p.data[m.i] = m.data; p.got++; }
+    if(p.got < m.n){ lockParts.set(m.part, p); return; }
+    lockParts.delete(m.part);
+    return lockOnMessage(p.data.join(''));
+  }
   // remembered on this device: an app that has connected before is new enough (see lockConnectCard)
   if(m.type === 'hello'){ try{ localStorage.setItem(LOCK_APP_KEY, String(m.version || 1)); }catch(_e){} return; }
   // madar://lock while the page is up (the icon's shortcut, the warning notification)

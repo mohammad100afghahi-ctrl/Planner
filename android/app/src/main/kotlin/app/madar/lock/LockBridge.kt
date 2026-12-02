@@ -101,8 +101,46 @@ object LockBridge {
     return r == 0
   }
 
+  /**
+   * One Binder call carries at most about 1 MB and a String goes over as UTF-16, so a long message
+   * (the app list with its icons, on a phone with hundreds of apps) goes in pieces that the page puts
+   * back together: {type:"part", part, i, n, data}. JSON escaping («/» → «\/») can double a piece.
+   */
+  private const val PIECE = 50_000
+  private var parts = 0
+
   fun send(o: JSONObject) {
-    val r = (channel ?: session)?.postMessage(o.toString(), null)
-    if (r != 0) Log.w(TAG, "postMessage result $r")
+    val s = o.toString()
+    if (s.length <= PIECE) {
+      if (post(s)) return
+    } else {
+      val id = ++parts
+      val cut = pieces(s)
+      val sent = cut.withIndex().all { (i, p) ->
+        post(JSONObject().put("type", "part").put("part", id).put("i", i).put("n", cut.size).put("data", p).toString())
+      }
+      if (sent) return
+    }
+    // didn't get through: an answer still says so, or the page would take the line for dead
+    if (o.has("id") && o.optBoolean("ok")) send(JSONObject().put("id", o.getInt("id")).put("ok", false).put("error", "جواب گوشی به صفحه نرسید"))
+  }
+
+  private fun post(s: String): Boolean {
+    val r = (channel ?: session)?.postMessage(s, null)
+    if (r != 0) Log.w(TAG, "postMessage result $r (${s.length} chars)")
+    return r == 0
+  }
+
+  /** Never between the two halves of a surrogate pair (an emoji in an app's name). */
+  private fun pieces(s: String): List<String> {
+    val out = ArrayList<String>()
+    var at = 0
+    while (at < s.length) {
+      var end = minOf(s.length, at + PIECE)
+      if (end < s.length && Character.isHighSurrogate(s[end - 1])) end--
+      out += s.substring(at, end)
+      at = end
+    }
+    return out
   }
 }

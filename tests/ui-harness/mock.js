@@ -70,8 +70,15 @@
       let reply;
       try{ reply = { id, ok:true, data:run(op, args || {}) }; }catch(err){ reply = { id, ok:false, error:err.message }; }
       window.__lockOps = (window.__lockOps || []).concat(op);
-      setTimeout(() => ch.port1.postMessage(JSON.stringify(reply)), 30);
+      // like LockBridge.send: a long answer (the app list) in pieces, here last piece first
+      const s = JSON.stringify(reply), PIECE = 2000;
+      const cut = [];
+      for(let at = 0; at < s.length; at += PIECE) cut.push(s.slice(at, at + PIECE));
+      const part = ++parts;
+      setTimeout(() => cut.length < 2 ? ch.port1.postMessage(s)
+        : cut.map((data, i) => ({ type:'part', part, i, n:cut.length, data })).reverse().forEach(m => ch.port1.postMessage(JSON.stringify(m))), 30);
     };
+    let parts = 0;
     // madar://lock/<path>: the phone's own pages; the password one says yes straight away
     window.__lockOpen = path => {
       window.__lockOpened = (window.__lockOpened || []).concat(path);
