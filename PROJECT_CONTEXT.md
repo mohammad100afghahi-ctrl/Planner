@@ -37,6 +37,7 @@
 | `hooshavar-prompt-guide.md` | راهنمای نوشتن درخواست تمرین هوشاور |
 | `counsellor-reviews/` | فقط محلی (exclude)، هیچ‌وقت commit نشه |
 | `.claude/launch.json` | فقط محلی؛ `planner-harness` برای پیش‌نمایش |
+| `android/` | اپ اندروید (Kotlin، Gradle): خود سایت داخل Chrome (TWA) + آپدیت خودکار از GitHub Releases؛ `release.sh` انتشار، `version.properties` نسخه، `assetlinks.json` منبع فایل تأیید |
 
 ## راهنمای کار («چطور»ِ قانون‌های CLAUDE.md)
 
@@ -106,6 +107,24 @@ gate?, card, overlay?, summary?})` + `sql/hooshavar_<اسم>.sql` (خط‌های
 - ظرفیت روزانه: `dailyCapacity()` در index.html و `proposeWeek` در generate-ai-report.
 - ردیف‌های «بریف»: `briefSections` در ui-today.js و `digestFor` در send-push (اعلان صبح ردیف‌ها رو می‌شمره).
 - تمام شدن تسک → `syncHomeJobsFromTask` (تعمیر/نگهداری وصل‌شده).
+
+**اپ اندروید (`android/`، از ۲۰۲۶-۱۲-۰۲).**
+- اپ = همون سایت داخل Chrome، تمام‌صفحه (TWA با `androidbrowserhelper`). صفحه‌ها و اعلان‌های push
+  از سایت میان، پس **تغییر سایت نسخهٔ تازهٔ اپ نمی‌خواد.** فقط کد بومی (`android/`) با انتشار به گوشی می‌رسه.
+- انتشار: versionCode (و versionName) در `android/version.properties` بالا → commit و پوش → `android/release.sh
+  "یادداشت"`. اسکریپت امضا رو با assetlinks مقایسه می‌کنه و release `android-v<code>` با `madar.apk` می‌سازه.
+  اپ موقع باز شدن و هر ۱۲ ساعت `releases/latest` رو چک می‌کنه (`update/Updater.kt`) و با PackageInstaller
+  نصب می‌کنه؛ اگه اندروید تپ بخواد، اعلان «نسخهٔ تازهٔ مدار آماده‌ست» میاد. لینک نصب اول/دستی:
+  `https://github.com/mohammad100afghahi-ctrl/Planner/releases/latest/download/madar.apk`.
+- کلید امضا **بیرون از مخزن**: `~/Projects/Madar-signing/` (یا `$MADAR_SIGNING_DIR`). گم بشه = آپدیت‌ها
+  نصب نمی‌شن و اپ باید پاک و از نو نصب بشه. هیچ‌وقت توی مخزن یا GitHub Secrets نره.
+- فایل تأیید (Digital Asset Links): چون سایت زیر `github.io/Planner` هست، فایل باید ریشهٔ دامنه باشه →
+  مخزن جدای `mohammad100afghahi-ctrl.github.io` (`.well-known/assetlinks.json` + `.nojekyll`). منبعش
+  `android/assetlinks.json`؛ اگه کلید یا package عوض شد هر دو. بدون این فایل اپ نوار آدرس نشون می‌ده.
+- ساخت روی این مک: Android Studio و SDK در `~/Library/Android/sdk`، `android` CLI، Gradle از wrapper،
+  `android/local.properties` (محلی). `./gradlew assembleRelease`. شبیه‌ساز: `android emulator start medium_phone`
+  (Chrome داره). تست آپدیت: یه ساخت با `-PmadarVersionCode=<کمتر از آخرین release>` نصب کن و اپ رو باز کن.
+- اجازهٔ اعلان: اندروید ۱۳+ اعلان‌های push سایت رو به اسم اپ نشون می‌ده، پس اپ بار اول خودش اجازهٔ اعلان می‌گیره.
 
 **مرور هفته (پنهان از ۲۰۲۶-۱۱-۰۵).** برگردوندن: `WEEKLY_REVIEW_VISIBLE = true` در
 ui-shell.js و `cron.alter_job(2, active := true)`. پرس‌وجوهای تازهٔ سرور روی تسک‌های باز
@@ -363,3 +382,15 @@ ui-shell.js و `cron.alter_job(2, active := true)`. پرس‌وجوهای تاز
 - **سرور:** حدود ۲٪ تماس‌های cron با send-push بعد از ۵ ثانیه (پیش‌فرض pg_net) قطع می‌شدن — یعنی گاهی اعلان صبح یه روز گم می‌شد. هر سه cron (۳، ۶، ۷) با `cron.alter_job` گرفتن `timeout_milliseconds := 30000` (sql/push.sql). send-push v26: یه تسک سالانه یا الگوی تکراری خراب دیگه کل یادآورها و تایمر انگلیسی رو نمی‌خوابونه (هر کدوم جدا catch).
 - دیده شد و دست نخورد: توابع deploy‌شدهٔ بی‌استفاده (`ai-shape-test`، `english-plan`، `daily-encouragement`، و یه تابع دیگه که مال این اپ نیست و verify_jwt خاموشه — اسمش در CLAUDE.local.md) — فقط از داشبورد پاک می‌شن. advisor: «Leaked password protection» خاموشه (تنظیم Auth در داشبورد)، `private.backup_tables` search_path نداره (خطر عملی نداره).
 - تست: harness با دادهٔ نمونه، گوشی ۳۷۵×۸۱۲ و دسکتاپ ۱۲۸۰×۸۰۰: کلیک خودکار ۷۰۰ دکمه بدون هیچ خطا؛ «نسخهٔ حداقل» باز و بسته می‌شه؛ «خلاصه کپی شد» با کلیک واقعی میاد؛ حذف با pagehide فرستاده می‌شه، حذف واگردشده نه، و حذف عادی بعد از ۵ ثانیه یه بار؛ عوض شدن روز سرتیتر رو عوض می‌کنه و یه بار loadAll می‌زنه. سرور: cron تسک‌ها بعد از deploy و تغییر cron جواب ۲۰۰. روی گوشی واقعی و دیتابیس واقعی (جز cron) تست نشده؛ ظاهر عوض نشد پس پوسته‌ها مقایسه نشدن. sw.js v108.
+
+## 2026-12-02 — اپ اندروید: پوسته و آپدیت خودکار (Claude)
+- قدم ۱ از برنامهٔ اپ (بعدی‌ها: ویجت‌ها، بعد بلاکر/لاکر). `android/` تازه: TWA که سایت رو تمام‌صفحه در Chrome
+  باز می‌کنه (Chrome رو به مرورگر پیش‌فرض ترجیح می‌ده، چون ورود و اشتراک push سایت اونجاست)، اعلان‌های سایت با
+  DelegationService به اسم اپ، اجازهٔ اعلان بار اول، آیکون از icon-maskable، رنگ #131316.
+- آپدیت: WorkManager (باز شدن اپ + هر ۱۲ ساعت) → GitHub `releases/latest` → اگه `android-v<code>` بالاتره، APK
+  مستقیم توی PackageInstaller session (اندروید ۱۲+ با USER_ACTION_NOT_REQUIRED، وگرنه اعلان «بزن تا نصب بشه»).
+  همون نسخه تا ۶ ساعت دوباره دانلود نمی‌شه. بعد از نصب یه اعلان بی‌صدا «مدار به‌روز شد». Auto Blocker سامسونگ
+  (STATUS_FAILURE_BLOCKED) پیام جدا داره.
+- مخزن تازهٔ `mohammad100afghahi-ctrl.github.io` فقط برای assetlinks.json. package `app.madar`، minSdk 26،
+  target 36، AGP 9.0.1. اولین release: versionCode 2 (۱ برای ساخت تستی شبیه‌ساز مصرف شد).
+- چیزی توی سایت عوض نشد (sw.js دست نخورد).

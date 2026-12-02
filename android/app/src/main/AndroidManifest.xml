@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <!-- self-update from GitHub Releases (see update/) -->
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+  <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+
+  <queries>
+    <package android:name="com.android.chrome" />
+  </queries>
+
+  <application
+    android:name=".MadarApp"
+    android:allowBackup="false"
+    android:icon="@mipmap/ic_launcher"
+    android:roundIcon="@mipmap/ic_launcher"
+    android:label="@string/app_name"
+    android:manageSpaceActivity="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity"
+    android:supportsRtl="true"
+    android:theme="@style/Theme.Madar">
+
+    <!-- Digital Asset Links: the site proves it trusts this app at
+         https://mohammad100afghahi-ctrl.github.io/.well-known/assetlinks.json -->
+    <meta-data
+      android:name="asset_statements"
+      android:resource="@string/asset_statements" />
+
+    <activity
+      android:name=".LauncherActivity"
+      android:alwaysRetainTaskState="true"
+      android:exported="true"
+      android:label="@string/app_name">
+      <meta-data
+        android:name="android.support.customtabs.trusted.DEFAULT_URL"
+        android:value="@string/launch_url" />
+      <meta-data
+        android:name="android.support.customtabs.trusted.STATUS_BAR_COLOR"
+        android:resource="@color/background" />
+      <meta-data
+        android:name="android.support.customtabs.trusted.STATUS_BAR_COLOR_DARK"
+        android:resource="@color/background" />
+      <meta-data
+        android:name="android.support.customtabs.trusted.NAVIGATION_BAR_COLOR"
+        android:resource="@color/background" />
+      <meta-data
+        android:name="android.support.customtabs.trusted.NAVIGATION_BAR_COLOR_DARK"
+        android:resource="@color/background" />
+      <meta-data
+        android:name="android.support.customtabs.trusted.SPLASH_IMAGE_DRAWABLE"
+        android:resource="@drawable/splash" />
+      <meta-data
+        android:name="android.support.customtabs.trusted.SPLASH_SCREEN_BACKGROUND_COLOR"
+        android:resource="@color/background" />
+      <meta-data
+        android:name="android.support.customtabs.trusted.SPLASH_SCREEN_FADE_OUT_DURATION"
+        android:value="300" />
+      <meta-data
+        android:name="android.support.customtabs.trusted.FILE_PROVIDER_AUTHORITY"
+        android:value="@string/file_provider_authority" />
+      <meta-data
+        android:name="android.support.customtabs.trusted.FALLBACK_STRATEGY"
+        android:value="customtabs" />
+      <meta-data
+        android:name="android.support.customtabs.trusted.SCREEN_ORIENTATION"
+        android:value="portrait" />
+
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+
+      <!-- links to the site open in the app (only /Planner — the rest of
+           github.io belongs to other projects) -->
+      <intent-filter android:autoVerify="true">
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+        <data
+          android:scheme="https"
+          android:host="mohammad100afghahi-ctrl.github.io"
+          android:pathPrefix="/Planner" />
+      </intent-filter>
+    </activity>
+
+    <!-- launchTwa() needs it; also "Manage storage" in app settings opens the site's data -->
+    <activity android:name="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity">
+      <meta-data
+        android:name="android.support.customtabs.trusted.MANAGE_SPACE_URL"
+        android:value="@string/launch_url" />
+    </activity>
+    <activity android:name="com.google.androidbrowserhelper.trusted.FocusActivity" />
+    <activity android:name="com.google.androidbrowserhelper.trusted.NotificationPermissionRequestActivity" />
+
+    <!-- the site's push notifications show as this app's notifications -->
+    <service
+      android:name="com.google.androidbrowserhelper.trusted.DelegationService"
+      android:enabled="true"
+      android:exported="true">
+      <meta-data
+        android:name="android.support.customtabs.trusted.SMALL_ICON"
+        android:resource="@drawable/ic_notification" />
+      <intent-filter>
+        <action android:name="android.support.customtabs.trusted.TRUSTED_WEB_ACTIVITY_SERVICE" />
+        <category android:name="android.intent.category.DEFAULT" />
+      </intent-filter>
+    </service>
+
+    <!-- hands the splash image to Chrome -->
+    <provider
+      android:name="androidx.core.content.FileProvider"
+      android:authorities="@string/file_provider_authority"
+      android:exported="false"
+      android:grantUriPermissions="true">
+      <meta-data
+        android:name="android.support.FILE_PROVIDER_PATHS"
+        android:resource="@xml/filepaths" />
+    </provider>
+
+    <receiver
+      android:name=".update.InstallResultReceiver"
+      android:exported="false" />
+    <receiver
+      android:name=".update.PackageReplacedReceiver"
+      android:exported="false">
+      <intent-filter>
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+      </intent-filter>
+    </receiver>
+  </application>
+</manifest>

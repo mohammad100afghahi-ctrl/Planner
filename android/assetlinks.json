@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "app.madar",
+    "sha256_cert_fingerprints": ["94:DA:62:B6:8B:86:69:4B:85:01:B5:41:38:6E:8D:2C:4D:45:F5:74:73:69:77:9A:8E:4C:B6:9B:58:41:D8:05"]
+  }
+}]

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_name">مدار</string>
+  <string name="launch_url" translatable="false">https://mohammad100afghahi-ctrl.github.io/Planner/</string>
+  <string name="file_provider_authority" translatable="false">app.madar.fileprovider</string>
+  <string name="asset_statements" translatable="false">
+    [{
+      \"relation\": [\"delegate_permission/common.handle_all_urls\"],
+      \"target\": {\"namespace\": \"web\", \"site\": \"https://mohammad100afghahi-ctrl.github.io\"}
+    }]
+  </string>
+
+  <string name="update_channel">به‌روزرسانی اپ</string>
+  <string name="update_ready_title">نسخهٔ تازهٔ مدار آماده‌ست</string>
+  <string name="update_ready_text">بزن تا نصب بشه</string>
+  <string name="update_done_title">مدار به‌روز شد</string>
+  <string name="update_done_text">نسخهٔ %1$s</string>
+  <string name="update_failed_title">به‌روزرسانی مدار نصب نشد</string>
+  <string name="update_failed_blocked">احتمالاً Auto Blocker سامسونگ جلوش رو گرفته؛ برای نصب خاموشش کن.</string>
+</resources>
