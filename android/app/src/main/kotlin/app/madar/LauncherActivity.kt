@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.View
 import androidx.browser.customtabs.CustomTabsCallback
 import androidx.browser.customtabs.CustomTabsSession
@@ -90,6 +91,11 @@ class LauncherActivity : com.google.androidbrowserhelper.trusted.LauncherActivit
       override fun onNavigationEvent(navigationEvent: Int, extras: Bundle?) {
         base.onNavigationEvent(navigationEvent, extras)
         if (navigationEvent == NAVIGATION_FINISHED) LockBridge.loaded(this@LauncherActivity, session())
+        // a page load, or back to the app over a live task: a newer version, if any, starts installing
+        if (navigationEvent == NAVIGATION_FINISHED || navigationEvent == TAB_SHOWN) {
+          Log.i("MadarUpdater", "page event $navigationEvent")
+          UpdateWorker.checkSoon(this@LauncherActivity)
+        }
       }
       override fun extraCallback(callbackName: String, args: Bundle?) = base.extraCallback(callbackName, args)
       override fun extraCallbackWithResult(callbackName: String, args: Bundle?): Bundle? = base.extraCallbackWithResult(callbackName, args)

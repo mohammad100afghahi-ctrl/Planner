@@ -11,6 +11,8 @@
    the phone, and the lost-password week starts only from the phone's own sheet (lockOpen('reset')). */
 
 const lockLink = { port:null, seq:0, waits:new Map(), state:null, at:0, apps:null, after:null, gaveUp:false, timer:null };
+const LOCK_APP_KEY = 'medar-lock-app';
+const LOCK_APK = 'https://github.com/mohammad100afghahi-ctrl/Planner/releases/latest/download/madar.apk';
 
 // Chrome hands the page its end of the channel in an empty message from android-app://…/app.madar;
 // everything after that (first a hello) comes over the port
@@ -26,7 +28,8 @@ window.addEventListener('message', e => {
 function lockOnMessage(data){
   let m = null;
   try{ m = JSON.parse(data); }catch(_e){ return; }
-  if(m.type === 'hello') return;
+  // remembered on this device: an app that has connected before is new enough (see lockConnectCard)
+  if(m.type === 'hello'){ try{ localStorage.setItem(LOCK_APP_KEY, String(m.version || 1)); }catch(_e){} return; }
   // madar://lock while the page is up (the icon's shortcut, the warning notification)
   if(m.type === 'open'){ if(m.view === 'lock') navigateTo('lock'); return; }
   if(m.type === 'state'){
@@ -55,7 +58,7 @@ async function lockRefresh(){
   try{ lockSetState(await lockAsk('state')); }catch(_e){ return; }
   if(state.view === 'lock') render();
 }
-const lockIntent = path => 'intent://lock' + (path ? '/' + path : '') + '#Intent;scheme=madar;package=app.madar;S.browser_fallback_url=' + encodeURIComponent('https://github.com/mohammad100afghahi-ctrl/Planner/releases/latest/download/madar.apk') + ';end';
+const lockIntent = path => 'intent://lock' + (path ? '/' + path : '') + '#Intent;scheme=madar;package=app.madar;S.browser_fallback_url=' + encodeURIComponent(LOCK_APK) + ';end';
 // the harness stands in for the phone here (tests/ui-harness/mock.js)
 const lockOpen = path => window.__lockOpen ? window.__lockOpen(path) : (location.href = lockIntent(path));
 
@@ -206,10 +209,17 @@ function lockRow({ icon, title, sub, subCls = 'text-slate-500', onclick, end }){
     : `<div class="flex items-center gap-3 py-3 border-b border-slate-800/50 last:border-0">${inner}${end || ''}</div>`;
 }
 
+// No channel. An app from before the channel (≤ 1.4, its own page instead of this view) never says hello,
+// so on a device where none ever came the app is most likely too old: offer the newest one first.
 function lockConnectCard(mob){
-  const inner = lockLink.gaveUp
-    ? `<p class="text-[11px] text-slate-400 leading-relaxed mb-4">اگه مدار تازه آپدیت شده یا مدتی بسته بوده، یه بار دوباره وصلش کن.</p>${lockBtn('دوباره وصل شو', "lockOpen('')", true)}`
-    : `<p class="text-[11px] font-bold text-slate-500 flex items-center gap-2">${fa('circle-notch', 'fa-spin')} در حال وصل شدن به گوشی…</p>`;
+  let known = false;
+  try{ known = !!localStorage.getItem(LOCK_APP_KEY); }catch(_e){}
+  const inner = !lockLink.gaveUp
+    ? `<p class="text-[11px] font-bold text-slate-500 flex items-center gap-2">${fa('circle-notch', 'fa-spin')} در حال وصل شدن به گوشی…</p>`
+    : known
+      ? `<p class="text-[11px] text-slate-400 leading-relaxed mb-4">اگه مدار تازه آپدیت شده یا مدتی بسته بوده، یه بار دوباره وصلش کن.</p>${lockBtn('دوباره وصل شو', "lockOpen('')", true)}`
+      : `<p class="text-[11px] text-slate-400 leading-relaxed mb-4">اپ مدار روی گوشیت قدیمیه. نسخهٔ تازه رو نصب کن، بعد «دوباره وصل شو» رو بزن.</p>
+        <div class="space-y-3">${lockBtn('نصب نسخهٔ تازه', "location.href=LOCK_APK", true)}${lockBtn('دوباره وصل شو', "lockOpen('')")}</div>`;
   return lockCard(lockLink.gaveUp ? 'به گوشی وصل نشد' : 'قفل', lockLink.gaveUp ? 'plug-circle-xmark' : 'lock', inner, mob);
 }
 function lockSetupCard(st, mob){
@@ -226,7 +236,7 @@ function lockSetupCard(st, mob){
     ${step(2, 'جلوگیری از حذف', st.admin, 'admin')}
     ${step(3, 'رمز، دست یه نفر دیگه', st.password, 'new-password')}
     ${st.service ? '' : `
-      <p class="text-[10px] text-slate-500 leading-relaxed mt-3">اگه «اجازهٔ دیدن پنجره‌ها» خاکستری بود: یه بار بزنش، بعد از اطلاعات اپ ← ⋮ ← «Allow restricted settings» رو بزن و برگرد.</p>
+      <p class="text-[10px] text-slate-500 leading-relaxed mt-3">اگه اندروید نوشت <bdi dir="ltr">App was denied access</bdi>: «اطلاعات اپ» رو بزن، از ⋮ بالای صفحه <bdi dir="ltr">Allow restricted settings</bdi> رو بزن، برگرد و دوباره «روشن کن». فقط یه باره.</p>
       <div class="mt-3">${lockBtn('اطلاعات اپ', "lockOpen('appinfo')")}</div>`}`, mob, 'border-indigo-500/30');
 }
 function lockOpenNowCard(st, mob){
