@@ -14,13 +14,16 @@ const lockLink = { port:null, seq:0, waits:new Map(), state:null, at:0, apps:nul
 const LOCK_APP_KEY = 'medar-lock-app';
 const LOCK_APK = 'https://github.com/mohammad100afghahi-ctrl/Planner/releases/latest/download/madar.apk';
 
-// Chrome hands the page its end of the channel in an empty message from android-app://…/app.madar;
-// everything after that (first a hello) comes over the port
+// Chrome hands the page its end of the channel in an empty message; everything after that (first a
+// hello) comes over the port. The message's origin is Chrome's, which no web page can send: up to
+// Chrome 133 or so android-app://app.madar, by Chrome 158 android-app:// + this site's host (the
+// origin the app asked for, which Digital Asset Links tie to app.madar alone)
+const LOCK_ORIGIN = new RegExp('^android-app://(app\\.madar|' + location.host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')/?$', 'i');
 window.addEventListener('message', e => {
   const port = e.ports && e.ports[0];
   if(!port || !IN_ANDROID_APP) return;
   lockLink.ports++;
-  if(!/^android-app:\/\/app\.madar\/?$/i.test(e.origin) && e.origin !== location.origin){ lockLink.badOrigin = String(e.origin).slice(0, 60); return; }
+  if(!LOCK_ORIGIN.test(e.origin) && e.origin !== location.origin){ lockLink.badOrigin = String(e.origin).slice(0, 60); return; }
   lockLink.port = port;
   port.onmessage = ev => lockOnMessage(ev.data);
   lockLink.gaveUp = false;
