@@ -49,9 +49,20 @@ function lockAsk(op, args = {}){
   if(!lockLink.port) return Promise.reject(new Error('به گوشی وصل نیست'));
   return new Promise((resolve, reject) => {
     const id = ++lockLink.seq;
-    lockLink.waits.set(id, { resolve, reject });
+    // a port whose app side is gone (the app was updated or killed under the page) never answers
+    const timer = setTimeout(() => { if(lockLink.waits.has(id)) lockLost(); }, op === 'apps' ? 30000 : 8000);
+    lockLink.waits.set(id, { resolve:v => { clearTimeout(timer); resolve(v); }, reject:e => { clearTimeout(timer); reject(e); } });
     lockLink.port.postMessage(JSON.stringify({ id, op, args }));
   });
+}
+// the channel went dead: forget it and offer to reconnect (lockConnectCard)
+function lockLost(){
+  const waits = [...lockLink.waits.values()];
+  Object.assign(lockLink, { port:null, state:null, after:null, gaveUp:true });
+  lockLink.waits.clear();
+  waits.forEach(w => w.reject(new Error('گوشی جواب نداد')));
+  state.lockDlg = null;
+  if(state.view === 'lock') render();
 }
 function lockSetState(s){ lockLink.state = s; lockLink.at = Date.now(); }
 async function lockRefresh(){

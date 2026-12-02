@@ -76,8 +76,20 @@ class LauncherActivity : com.google.androidbrowserhelper.trusted.LauncherActivit
    * would keep the «قفل» channel and every reload after that would leave the page without one.
    */
   private fun sessionId(): Int {
-    if (intent?.getBooleanExtra(EXTRA_FRESH, false) == true || session == null) session = SessionStore.makeSessionId(taskId) + generation++ * (1 shl 20)
+    if (intent?.getBooleanExtra(EXTRA_FRESH, false) == true || session == null) session = SessionStore.makeSessionId(taskId) + nextGeneration() * (1 shl 20)
     return session!!
+  }
+
+  /**
+   * Never an id an earlier process used either: after an update (or the system killing this process)
+   * the page stays in the same task, and on the dead process's id Chrome kept its dead callback — the
+   * page got a port, but nothing it sent reached the app. (makeSessionId is just the task id, and the
+   * library's own launcher, up to app 1.4, used exactly that.)
+   */
+  private fun nextGeneration(): Int {
+    val next = prefs().getInt(KEY_GENERATION, 0) % 1000 + 1
+    prefs().edit { putInt(KEY_GENERATION, next) }
+    return next
   }
 
   // the library makes the session that opens the page; the «قفل» view talks to the phone over it
@@ -179,7 +191,7 @@ class LauncherActivity : com.google.androidbrowserhelper.trusted.LauncherActivit
     /** Start from scratch: a new tab with its own session (see sessionId). */
     const val EXTRA_FRESH = "app.madar.FRESH"
     private var session: Int? = null
-    private var generation = 0
+    private const val KEY_GENERATION = "session_generation"
     private const val CHROME = "com.android.chrome"
     private const val REQ_NOTIFICATIONS = 1
     private const val KEY_ASKED_NOTIFICATIONS = "asked_notifications"
