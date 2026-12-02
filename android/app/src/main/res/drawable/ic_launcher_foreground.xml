@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- icon-maskable-512.png drawn at 75% of the icon layer, the size Chrome gave the
+     installed web app's icon (the orbit looked too big at full size). Its background
+     colour is @color/icon_background, so the inset edge doesn't show. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+  android:drawable="@drawable/ic_launcher_fg"
+  android:inset="12.5%" />

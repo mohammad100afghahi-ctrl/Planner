@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.View
+import androidx.browser.trusted.TrustedWebActivityIntent
 import androidx.core.content.edit
 import app.madar.update.UpdateWorker
 import com.google.androidbrowserhelper.trusted.SessionStore
@@ -46,10 +48,38 @@ class LauncherActivity : com.google.androidbrowserhelper.trusted.LauncherActivit
 
   /** Prefer Chrome: that's where the site's login and push subscription already live. */
   override fun createTwaLauncher(): TwaLauncher {
-    if (isEnabledApp(CHROME)) {
-      return TwaLauncher(this, CHROME, SessionStore.makeSessionId(taskId), SharedPreferencesTokenStore(this))
+    val provider = if (isEnabledApp(CHROME)) CHROME else null // null: the library picks a browser
+    return object : TwaLauncher(this, provider, SessionStore.makeSessionId(taskId), SharedPreferencesTokenStore(this)) {
+      override fun onPrepareIntent(intent: TrustedWebActivityIntent): TrustedWebActivityIntent {
+        browserStarting = true // the library finishes us right after this: see finish()
+        return intent
+      }
     }
-    return super.createTwaLauncher()
+  }
+
+  // The library finishes this activity as soon as Chrome shows the page, which leaves
+  // Chrome's page alone in the task: Android then takes the task for Chrome, and going
+  // home flies into Chrome's icon. So stay (invisible) under the page, as the task's root.
+  private var browserStarting = false
+  private var underBrowser = false
+
+  override fun finish() {
+    if (browserStarting && isTaskRoot) {
+      browserStarting = false
+      underBrowser = true
+      return
+    }
+    browserStarting = false
+    super.finish() // the page was closed (the library finishes us in onRestart), or not our case
+  }
+
+  override fun onStop() {
+    super.onStop()
+    if (underBrowser) {
+      // nothing of ours (the splash) may show when the page closes over us
+      window.setBackgroundDrawableResource(android.R.color.transparent)
+      setContentView(View(this))
+    }
   }
 
   private fun shouldAskNotificationPermission(): Boolean =
