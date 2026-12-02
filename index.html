@@ -5631,26 +5631,66 @@ async function savePushSubscription(sub){
   }, { onConflict:'endpoint' });
   if(error) throw error;
 }
-/* On every boot: work out the state, and re-save an existing subscription so a
-   row the server pruned (or a browser that rotated its endpoint) heals itself. */
+/* Does the server still have this device? It deletes the row as soon as the push
+   service says the address is dead (404/410), so a missing row = a dead address:
+   saving the same one again would only look «on» and never ring. */
+async function isPushSaved(sub){
+  const { data, error } = await sb.from('push_subscriptions').select('id').eq('endpoint', sub.endpoint).maybeSingle();
+  if(error) throw error;
+  return !!data;
+}
+/* The choice made on this device. With none made yet, the installed Android app
+   counts as «on» once Android allows it: that permission dialog is the question. */
+const PUSH_PREF_KEY = 'medar-push';
+function setPushPref(v){ try{ localStorage.setItem(PUSH_PREF_KEY, v); }catch(_e){} }
+function pushWanted(){
+  let pref = null;
+  try{ pref = localStorage.getItem(PUSH_PREF_KEY); }catch(_e){}
+  return pref === 'on' || (pref !== 'off' && /android/i.test(navigator.userAgent) && isStandalone());
+}
+/* Subscribe this device and save it. `renew` throws the current address away first. */
+async function subscribePush(renew){
+  const { publicKey } = await callSendPush('publicKey');
+  const want = b64urlToBytes(publicKey);
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  // a subscription made with another key can't be reused either
+  const key = sub && sub.options && sub.options.applicationServerKey;
+  const cur = key && new Uint8Array(key);
+  if(sub && (renew || (cur && (cur.length !== want.length || cur.some((x, i) => x !== want[i]))))){ await sub.unsubscribe(); sub = null; }
+  if(!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey: want });
+  await savePushSubscription(sub);
+  setPushPref('on');
+}
+/* On every boot and whenever the app comes back: work out the state and heal it.
+   Addresses die without the page hearing of it (the old home-screen icon removed,
+   the app reinstalled, permission taken away and given back). */
+let pushCheckRunning = false, pushCheckedAt = 0;
 async function refreshPushStatus(){
-  if(!pushSupported()){
-    state.pushStatus = isIOS() && !isStandalone() ? 'ios-install' : 'unsupported';
-    render();
-    return;
-  }
-  if(Notification.permission === 'denied'){ state.pushStatus = 'denied'; render(); return; }
+  if(pushCheckRunning || state.pushStatus === 'busy') return;
+  pushCheckRunning = true; pushCheckedAt = Date.now();
+  const show = s => { if(state.pushStatus !== s && state.pushStatus !== 'busy'){ state.pushStatus = s; render(); } };
   try{
+    if(!pushSupported()) return show(isIOS() && !isStandalone() ? 'ios-install' : 'unsupported');
+    if(Notification.permission === 'denied') return show('denied');
     const reg = await navigator.serviceWorker.ready;
     const sub = await reg.pushManager.getSubscription();
-    state.pushStatus = sub && Notification.permission === 'granted' ? 'on' : 'off';
-    render();
-    if(state.pushStatus === 'on') await savePushSubscription(sub);
+    const granted = Notification.permission === 'granted';
+    show(sub && granted ? 'on' : 'off');
+    if(!granted) return;
+    if(sub && await isPushSaved(sub)) return setPushPref('on');
+    if(!sub && !pushWanted()) return;
+    if(state.pushStatus === 'busy') return; // the switch was tapped meanwhile
+    await subscribePush(!!sub);
+    show('on');
   }catch(e){
     console.error('push status check failed', e);
-    if(state.pushStatus === 'checking'){ state.pushStatus = 'off'; render(); }
-  }
+    if(state.pushStatus === 'checking') show('off');
+  }finally{ pushCheckRunning = false; }
 }
+document.addEventListener('visibilitychange', () => {
+  if(document.visibilityState === 'visible' && appBooted && Date.now() - pushCheckedAt > 60000) refreshPushStatus();
+});
 function togglePushMenu(){
   state.pushMenuOpen = !state.pushMenuOpen;
   if(state.pushMenuOpen) state.backupMenuOpen = false;
@@ -5666,17 +5706,8 @@ async function enablePush(){
       render();
       return;
     }
-    const { publicKey } = await callSendPush('publicKey');
-    const reg = await navigator.serviceWorker.ready;
-    let sub = await reg.pushManager.getSubscription();
-    // a subscription made with another key can't be reused — replace it
-    if(sub && sub.options && sub.options.applicationServerKey){
-      const cur = new Uint8Array(sub.options.applicationServerKey);
-      const want = b64urlToBytes(publicKey);
-      if(cur.length !== want.length || cur.some((b, i) => b !== want[i])){ await sub.unsubscribe(); sub = null; }
-    }
-    if(!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey: b64urlToBytes(publicKey) });
-    await savePushSubscription(sub);
+    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    await subscribePush(!!sub && !(await isPushSaved(sub)));
     state.pushStatus = 'on';
     showInfoToast('اعلان‌ها روشن شد — هر روز ساعت ۸ صبح خبرت می‌کنم.');
   }catch(e){
@@ -5696,6 +5727,7 @@ async function disablePush(){
       if(error) throw error;
       await sub.unsubscribe();
     }
+    setPushPref('off');
     state.pushStatus = 'off';
     showInfoToast('اعلان‌ها روی این دستگاه خاموش شد.');
   }catch(e){
@@ -5705,13 +5737,24 @@ async function disablePush(){
   }
 }
 async function sendTestPush(){
+  if(Notification.permission !== 'granted'){
+    await refreshPushStatus();
+    showSaveError('اجازهٔ اعلان این دستگاه برداشته شده — کلید اعلان رو دوباره روشن کن.');
+    return;
+  }
   state.pushStatus = 'busy';
   render();
   try{
-    const r = await callSendPush('test');
+    let r = await callSendPush('test');
+    // the address was dead (the send just pruned it): take a new one and try again
+    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    if(!r.sent || !sub || !(await isPushSaved(sub))){
+      await subscribePush(true);
+      r = await callSendPush('test');
+    }
     state.pushStatus = 'on';
     if(r.sent) showInfoToast('اعلان آزمایشی فرستاده شد — تا چند ثانیه دیگه می‌رسه.');
-    else showSaveError('اعلان به این دستگاه نرسید — یک بار خاموش و دوباره روشنش کن.');
+    else showSaveError('اعلان به این دستگاه نرسید — چند دقیقهٔ دیگه دوباره امتحان کن.');
   }catch(e){
     console.error('test push failed', e);
     state.pushStatus = 'on';

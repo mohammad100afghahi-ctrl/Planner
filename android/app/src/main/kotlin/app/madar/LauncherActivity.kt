@@ -1,12 +1,14 @@
 package app.madar
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.View
 import androidx.browser.trusted.TrustedWebActivityIntent
 import androidx.core.content.edit
+import androidx.core.net.toUri
 import app.madar.update.UpdateWorker
 import com.google.androidbrowserhelper.trusted.SessionStore
 import com.google.androidbrowserhelper.trusted.SharedPreferencesTokenStore
@@ -25,8 +27,10 @@ class LauncherActivity : com.google.androidbrowserhelper.trusted.LauncherActivit
     // Android 13+: the site's push notifications are shown by this app, so the
     // app itself needs the notification permission. Ask once, before the site opens.
     waitForPermission = savedInstanceState == null && shouldAskNotificationPermission()
+    uncovering = savedInstanceState != null // this process was gone while the page was open
     super.onCreate(savedInstanceState)
-    if (isFinishing) return
+    uncovering = false
+    if (isFinishing || closeOnResume) return
     UpdateWorker.checkNow(this)
     if (waitForPermission) {
       // the window is see-through (for the splash); keep the question on Madar's own background
@@ -63,6 +67,13 @@ class LauncherActivity : com.google.androidbrowserhelper.trusted.LauncherActivit
   private var browserStarting = false
   private var underBrowser = false
 
+  // Back on top of the task, the library wants to finish: right when the user closed the
+  // page, wrong when the page vanished in the background (Chrome was updated or killed)
+  // and the icon was tapped. Only the tap brings a new intent (launchMode singleTop), and
+  // it comes after the library's finish(), so the decision waits for onResume.
+  private var uncovering = false
+  private var closeOnResume = false
+
   override fun finish() {
     if (browserStarting && isTaskRoot) {
       browserStarting = false
@@ -70,7 +81,32 @@ class LauncherActivity : com.google.androidbrowserhelper.trusted.LauncherActivit
       return
     }
     browserStarting = false
-    super.finish() // the page was closed (the library finishes us in onRestart), or not our case
+    if (uncovering) closeOnResume = true else super.finish()
+  }
+
+  override fun onRestart() {
+    uncovering = true
+    super.onRestart()
+    uncovering = false
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    if (!closeOnResume) return
+    closeOnResume = false
+    // from scratch; the address is what tells the library this isn't a duplicate launch
+    startActivity(
+      Intent(Intent.ACTION_VIEW, intent.data ?: BuildConfig.SITE_URL.toUri(), this, LauncherActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+    )
+  }
+
+  override fun onResume() {
+    super.onResume()
+    if (closeOnResume) {
+      closeOnResume = false
+      super.finish()
+    }
   }
 
   override fun onStop() {
