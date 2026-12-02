@@ -10,6 +10,78 @@
     Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (Linux; Android 16; SM-S938B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Mobile Safari/537.36' });
     const mm = window.matchMedia.bind(window);
     window.matchMedia = q => /display-mode:\s*standalone/.test(q) ? { matches:true, media:q, onchange:null, addEventListener(){}, removeEventListener(){}, addListener(){}, removeListener(){} } : mm(q);
+    // the phone's side of «قفل» (android/…/lock/LockOps.kt), in memory; phone=0 = an app that never connects
+    if(opts.phone !== '0') window.addEventListener('load', () => setTimeout(fakePhone, 300));
+  }
+  function fakePhone(){
+    const svg = (c, t) => 'data:image/svg+xml;base64,' + btoa(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="12" fill="${c}"/><text x="24" y="31" font-size="20" text-anchor="middle" fill="#fff" font-family="sans-serif">${t}</text></svg>`);
+    const apps = [['com.anthropic.claude','Claude','#D97757'], ['com.android.chrome','Chrome','#4285F4'], ['com.instagram.android','Instagram','#C13584'],
+      ['com.spotify.music','Spotify','#1DB954'], ['org.telegram.messenger','Telegram','#2AABEE'], ['com.google.android.youtube','YouTube','#FF0000']]
+      .map(([pkg, label, c]) => ({ pkg, label, icon:svg(c, label[0]) }));
+    const app = pkg => apps.find(a => a.pkg === pkg) || { pkg, label:pkg, icon:'' };
+    const rule = (kind, target, mode, minutes = 0, from = 0, to = 0, usedMin = 0) => ({ key:kind + ':' + target, kind, target, label: kind === 'APP' ? app(target).label : target, mode, minutes, from, to, usedMin });
+    const st = { service: opts.lockservice !== '0', admin: opts.lockadmin === '1', password: opts.lockpw !== '0', editing:false,
+      openUntil: opts.lockopen === '1' ? Date.now() + 40 * 60000 : 0, lockUntil: opts.lockphone === '1' ? Date.now() + 25 * 60000 : 0,
+      resetAt: opts.lockreset === '1' ? Date.now() + 6.5 * 86400000 : 0, stops:7, always:['com.spotify.music'],
+      rules:[rule('APP','com.instagram.android','ALWAYS'), rule('APP','com.google.android.youtube','LIMIT',30,0,0,12),
+        rule('SITE','instagram.com','ALWAYS'), rule('SITE','youtube.com','LIMIT',30,0,0,31), rule('SITE','youtu.be','HOURS',0,22 * 60,7 * 60)] };
+    const snap = () => ({ service:st.service, admin:st.admin, password:st.password, editing:st.editing, now:Date.now(), openUntil:st.openUntil, lockUntil:st.lockUntil,
+      resetAt:st.resetAt, waitMs:0, stops:st.stops, minPassword:6, rules:st.rules.map(r => ({ ...r, icon: r.kind === 'APP' ? app(r.target).icon : undefined })),
+      alwaysOpen:st.always.map(app) });
+    let pending = null;
+    const gate = (op, needed, always, fn) => {
+      if(!needed || !st.password || (st.editing && !always)){ pending = null; fn(); return snap(); }
+      pending = { op, fn };
+      return { needPassword:true, waitMs:0 };
+    };
+    const same = (a, b) => ['mode','minutes','from','to'].every(k => a[k] === b[k]);
+    const loosens = (o, n) => !o ? false : !n ? true : (same(o, n) || n.mode === 'ALWAYS') ? false : (o.mode === 'LIMIT' && n.mode === 'LIMIT') ? n.minutes > o.minutes : true;
+    const fail = m => { throw new Error(m); };
+    const host = t => { const h = String(t || '').trim().toLowerCase().replace(/^[a-z]+:\/\//, '').split(/[/?#]/)[0].replace(/^www\./, '').replace(/^m\./, ''); return /^[a-z0-9.-]+\.[a-z]{2,}$/.test(h) ? h : fail('مثل youtube.com'); };
+    function run(op, a){
+      if(op === 'state') return snap();
+      if(op === 'apps') return { apps };
+      if(op === 'site'){ const h = host(a.text); if(st.rules.some(r => r.key === 'SITE:' + h)) fail('این سایت توی فهرست هست'); return { host:h }; }
+      if(op === 'rule.put'){
+        const n = { ...a.rule, target: a.rule.kind === 'SITE' ? host(a.rule.target) : a.rule.target };
+        const nr = rule(n.kind, n.target, n.mode, n.mode === 'LIMIT' ? n.minutes : 0, n.mode === 'HOURS' ? n.from : 0, n.mode === 'HOURS' ? n.to : 0);
+        const old = a.isNew ? null : st.rules.find(r => r.key === nr.key);
+        if(!old && st.rules.some(r => r.key === nr.key)) fail(n.kind === 'APP' ? 'این اپ توی فهرست هست' : 'این سایت توی فهرست هست');
+        return gate(op, loosens(old, nr), false, () => { nr.usedMin = old ? old.usedMin : 0; st.rules = st.rules.filter(r => r.key !== nr.key).concat(nr); });
+      }
+      if(op === 'rule.remove') return gate(op, true, false, () => { st.rules = st.rules.filter(r => r.key !== a.key); });
+      if(op === 'open.close'){ st.openUntil = 0; return snap(); }
+      if(op === 'phone.lock'){ if(!st.service) fail('اول «اجازهٔ دیدن پنجره‌ها» رو روشن کن'); st.lockUntil = Date.now() + a.minutes * 60000; return snap(); }
+      if(op === 'phone.unlock') return gate(op, true, false, () => { st.lockUntil = 0; });
+      if(op === 'always.add') return gate(op, Date.now() < st.lockUntil, false, () => { if(!st.always.includes(a.pkg)) st.always.push(a.pkg); });
+      if(op === 'always.remove'){ st.always = st.always.filter(p => p !== a.pkg); return snap(); }
+      if(op === 'open.for') return gate(op, true, true, () => { st.openUntil = Date.now() + a.minutes * 60000; st.editing = false; });
+      if(op === 'off') return gate(op, true, true, () => { st.admin = false; st.password = false; st.lockUntil = 0; st.resetAt = 0; });
+      if(op === 'reset.start'){ if(st.password && !st.resetAt) st.resetAt = Date.now() + 7 * 86400000; return snap(); }
+      if(op === 'reset.cancel'){ st.resetAt = 0; return snap(); }
+      if(op === 'leave'){ st.editing = false; pending = null; return snap(); }
+      fail('unknown op ' + op);
+    }
+    const ch = new MessageChannel();
+    const push = done => setTimeout(() => ch.port1.postMessage(JSON.stringify({ type:'state', data:snap(), done })), 50);
+    ch.port1.onmessage = e => {
+      const { id, op, args } = JSON.parse(e.data);
+      let reply;
+      try{ reply = { id, ok:true, data:run(op, args || {}) }; }catch(err){ reply = { id, ok:false, error:err.message }; }
+      window.__lockOps = (window.__lockOps || []).concat(op);
+      setTimeout(() => ch.port1.postMessage(JSON.stringify(reply)), 30);
+    };
+    // madar://lock/<path>: the phone's own pages; the password one says yes straight away
+    window.__lockOpen = path => {
+      window.__lockOpened = (window.__lockOpened || []).concat(path);
+      if(path === 'password' && pending){ const p = pending; pending = null; st.editing = true; p.fn(); push(p.op); }
+      if(path === 'new-password'){ st.password = true; push(); }
+      if(path === 'a11y'){ st.service = true; push(); }
+      if(path === 'admin'){ st.admin = true; push(); }
+    };
+    // like Chrome: the port in an empty message, then a hello over it
+    window.postMessage('', '*', [ch.port2]);
+    ch.port1.postMessage(JSON.stringify({ type:'hello', version:7 }));
   }
   function table(name){ return (window.FIXTURE.tables[name] || []); }
   function chain(name){

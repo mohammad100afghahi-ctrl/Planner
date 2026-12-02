@@ -36,16 +36,13 @@ const fmtMin = m => `${fd(m || 0)} دقیقه`;
 /* ---------- navigation ---------- */
 // مرور هفته is parked, not removed: its page, data and functions all stay. Set true to bring it back.
 const WEEKLY_REVIEW_VISIBLE = false;
-/* «قفل» is a page of the Android app itself (android/…/lock), so it is a section only inside the app,
-   and its entry opens that page instead of a view. An app too old to have it goes to the download of the new one. */
-const LOCK_URL = /android/i.test(navigator.userAgent) && (window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true)
-  ? 'intent://lock#Intent;scheme=madar;package=app.madar;S.browser_fallback_url=' + encodeURIComponent('https://github.com/mohammad100afghahi-ctrl/Planner/releases/latest/download/madar.apk') + ';end'
-  : '';
+/* Inside the Android app (the site in Chrome, full-screen): «قفل» is a section only there (ui-lock.js). */
+const IN_ANDROID_APP = /android/i.test(navigator.userAgent) && (window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true);
 const NAV_GROUPS = [
   { label:'برنامه‌ریزی', items:[['today','امروز','calendar-day'], ['brief','بریف','sun'], ['tasks','تسک‌ها','list-check'], ['calendar','تقویم جلالی','calendar-days'], ['english','انگلیسی','language']] },
   { label:'محتوا', items:[['ideas','ایده‌ها','lightbulb'], ['prompts','پرامپت‌ها','terminal']] },
   { label:'مالی', items:[['purchases','خریدها','cart-shopping'], ['subscriptions','اشتراک‌ها','credit-card']] },
-  { label:'شخصی', items:[['wins','تونستم','trophy'], ['mother','مادر','heart'], ['repairs','تعمیرات','hammer'], ['hooshavar','هوشاور','seedling'], ...(LOCK_URL ? [['lock','قفل','lock']] : [])] },
+  { label:'شخصی', items:[['wins','تونستم','trophy'], ['mother','مادر','heart'], ['repairs','تعمیرات','hammer'], ['hooshavar','هوشاور','seedling'], ...(IN_ANDROID_APP ? [['lock','قفل','lock']] : [])] },
   { label:'سیستم', items:[['settings','تنظیمات','gear'], ['archive','آرشیو','box-archive'], ...(WEEKLY_REVIEW_VISIBLE ? [['ai-reports','مرور هفته','clipboard-check']] : [])] },
 ];
 // the active item's colours and icon tint, exactly as each reference page draws its own entry
@@ -57,11 +54,8 @@ const NAV_ACTIVE = {
 const NAV_ICON_TINT = new Set(['brief','tasks','calendar','ideas','prompts','subscriptions','wins','archive','ai-reports']);
 let resetScrollOnRender = false;
 function navigateTo(view){
-  if(view === 'lock'){
-    if(state.moreMenuOpen){ state.moreMenuOpen = false; render(); }
-    location.href = LOCK_URL;
-    return;
-  }
+  if(state.view === 'lock' && view !== 'lock') lockLeave();
+  if(view === 'lock' && state.view !== 'lock') lockEnter();
   if(state.view !== view) resetScrollOnRender = true;
   state.moreMenuOpen = false;
   state.tabEdit = false;
@@ -554,6 +548,7 @@ const DESKTOP_VIEWS = {
   purchases:() => renderPurchasesDesktop(), subscriptions:() => renderSubscriptionsDesktop(), wins:() => renderWinsDesktop(),
   mother:() => renderMotherDesktop(), repairs:() => renderRepairsDesktop(), settings:() => renderSettingsDesktop(),
   archive:() => renderArchiveDesktop(), 'ai-reports':() => renderAIReportsDesktop(), hooshavar:() => renderHooshavarDesktop(),
+  lock:() => renderLockDesktop(),
 };
 const MOBILE_VIEWS = {
   today:() => renderTodayMobile(), brief:() => renderBriefMobile(), tasks:() => renderTasksMobile(), calendar:() => renderCalendarMobile(),
@@ -561,6 +556,7 @@ const MOBILE_VIEWS = {
   purchases:() => renderPurchasesMobile(), subscriptions:() => renderSubscriptionsMobile(), wins:() => renderWinsMobile(),
   mother:() => renderMotherMobile(), repairs:() => renderRepairsMobile(), settings:() => renderSettingsMobile(),
   archive:() => renderArchiveMobile(), 'ai-reports':() => renderAIReportsMobile(), hooshavar:() => renderHooshavarMobile(),
+  lock:() => renderLockMobile(),
 };
 function renderOverlays(){
   const desk = isDesk();
@@ -587,6 +583,7 @@ function renderOverlays(){
     state.streakPanel ? renderStreakPanel() : '',
     state.winSos ? renderWinSos() : '',
     hooshavarOverlays(),
+    lockOverlays(),
     !desk && state.moreMenuOpen ? renderMoreMenu() : '',
     state.undoToast ? renderUndoToast() : '',
     state.saveError ? renderSaveErrorToast() : '',

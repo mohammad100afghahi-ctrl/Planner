@@ -399,6 +399,7 @@ global.jalaali = {
 <script src="./ui-tasks.js"></script>
 <script src="./ui-pages.js"></script>
 <script src="./ui-system.js"></script>
+<script src="./ui-lock.js"></script>
 <!-- هوشاور: the tab, then one file per exercise (remove an exercise = drop its line) -->
 <script src="./hooshavar.js"></script>
 <script>
@@ -795,6 +796,7 @@ let state = {
   aiHealth: null, // { errorKind, errorMessage, errorAt, okAt } — did هوشواره's last AI call work?
   userEmail: '', // the signed-in account, shown in the header
   moreMenuOpen: false, // phone: the «بخش‌ها» sheet with every tab not on the bar
+  lockDlg: null, // «قفل»: the open dialog (ui-lock.js)
   tabEdit: false, tabPick: null, // rearranging the bar/sheet tabs: edit mode, and the tab tapped first
   quickAddTitle: '', // امروز: the one-line «افزودن تسک سریع» field
   tasksTab: 'all', // 'all' | 'normal' | 'important' | 'recurring' | 'undated'

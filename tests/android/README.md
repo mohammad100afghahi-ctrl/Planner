@@ -11,7 +11,8 @@
 
 ## «قفل»
 
-    adb shell am start -a android.intent.action.VIEW -d madar://lock    # صفحه‌ش؛ قانون‌ها رو با t و texts اضافه کن
+    adb shell am start -a android.intent.action.VIEW -d madar://lock    # سایت روی بخش «قفل» (ورود لازمه)
+    # بدون ورود: با bridge.mjs به کانال صفحه برس و دستورها رو مستقیم بفرست (پایین‌تر)
     lock_on                                                             # سرویس، بدون رفتن به تنظیمات
     adb shell dpm set-active-admin app.madar/.lock.LockAdmin            # محافظت از حذف
     adb logcat -c; open_app com.google.android.youtube; sleep 4; top; locklog
@@ -28,6 +29,19 @@
 صفحه‌هایی که باید با رمز فعال بسته بشن: اطلاعات اپ مدار، حذف، صفحهٔ سرویس دسترسی، مدیر دستگاه. باید باز بمونن:
 خود تنظیمات، فهرست اپ‌ها، فهرست دسترسی، Wi-Fi، اطلاعات بقیهٔ اپ‌ها، **و پنجره‌های نصب آپدیت خود مدار**.
 آخر تست قفل رو با رمز از صفحهٔ خودش خاموش کن، وگرنه `adb uninstall` نمی‌تونه.
+
+## کانال سایت ↔ گوشی («قفل»)
+
+    adb forward tcp:19333 localabstract:chrome_devtools_remote
+    node tests/android/bridge.mjs 'tAsk("state")' 'tAsk("rule.put", { isNew:true, rule:{ kind:"SITE", target:"x.com", mode:"ALWAYS" } })'
+    adb logcat -d -s MadarBridge          # channel requested / ready
+    # رمز: tAsk("…") که needPassword داد، بعد tOpen("password") و توی برگه رمز رو تایپ کن
+
+`bridge.mjs` صفحه رو دوباره لود می‌کنه تا پورت رو بگیره (برای همین جای «ورود» مهم نیست). تازه که assetlinks عوض شده، Google تا
+یه ساعت نسخهٔ قدیمی رو نگه می‌داره و کانال باز نمی‌شه (`channel requested: true` ولی `ready` نه). روی شبیه‌ساز می‌شه منتظر نموند:
+توی Chrome `chrome://flags` ← «Enable command line on non-rooted devices» روشن، بعد
+`adb shell "echo '_ --disable-digital-asset-link-verification-for-url=https://mohammad100afghahi-ctrl.github.io' > /data/local/tmp/chrome-command-line"`
+و Chrome رو force-stop کن. آخرش فایل رو پاک و فلگ رو Default کن.
 
 ## آپدیت خودکار
 

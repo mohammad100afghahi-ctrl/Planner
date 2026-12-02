@@ -78,7 +78,7 @@ class LockAdmin : DeviceAdminReceiver() {
 
 /** Password given in this sitting: rules can be loosened until it ends. */
 object LockSession {
-  private var until = 0L
+  @Volatile private var until = 0L
   val editing get() = android.os.SystemClock.elapsedRealtime() < until
   fun start(ms: Long = 10 * 60_000L) { until = android.os.SystemClock.elapsedRealtime() + ms }
   fun end() { until = 0 }

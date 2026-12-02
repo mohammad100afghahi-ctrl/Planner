@@ -6,4 +6,4 @@
   android:canRetrieveWindowContent="true"
   android:description="@string/lock_service_description"
   android:notificationTimeout="100"
-  android:settingsActivity="app.madar.lock.LockActivity" />
+  android:settingsActivity="app.madar.lock.LockLinkActivity" />

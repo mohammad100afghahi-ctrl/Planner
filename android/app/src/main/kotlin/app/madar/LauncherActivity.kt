@@ -6,9 +6,12 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.View
+import androidx.browser.customtabs.CustomTabsCallback
+import androidx.browser.customtabs.CustomTabsSession
 import androidx.browser.trusted.TrustedWebActivityIntent
 import androidx.core.content.edit
 import androidx.core.net.toUri
+import app.madar.lock.LockBridge
 import app.madar.update.UpdateWorker
 import com.google.androidbrowserhelper.trusted.SessionStore
 import com.google.androidbrowserhelper.trusted.SharedPreferencesTokenStore
@@ -53,11 +56,47 @@ class LauncherActivity : com.google.androidbrowserhelper.trusted.LauncherActivit
   /** Prefer Chrome: that's where the site's login and push subscription already live. */
   override fun createTwaLauncher(): TwaLauncher {
     val provider = if (isEnabledApp(CHROME)) CHROME else null // null: the library picks a browser
-    return object : TwaLauncher(this, provider, SessionStore.makeSessionId(taskId), SharedPreferencesTokenStore(this)) {
+    LockBridge.warm(this, provider)
+    launcher = object : TwaLauncher(this, provider, sessionId(), SharedPreferencesTokenStore(this)) {
       override fun onPrepareIntent(intent: TrustedWebActivityIntent): TrustedWebActivityIntent {
         browserStarting = true // the library finishes us right after this: see finish()
         return intent
       }
+    }
+    return launcher!!
+  }
+
+  private var launcher: TwaLauncher? = null
+
+  /**
+   * Chrome keys a session by this id, so a link opened while the page is up (same id) lands in the
+   * same tab. A launch from scratch (EXTRA_FRESH: madar://lock, or the icon after Chrome was gone)
+   * takes a new one: on the old id the earlier launcher's callback, still alive in this process,
+   * would keep the «قفل» channel and every reload after that would leave the page without one.
+   */
+  private fun sessionId(): Int {
+    if (intent?.getBooleanExtra(EXTRA_FRESH, false) == true || session == null) session = SessionStore.makeSessionId(taskId) + generation++ * (1 shl 20)
+    return session!!
+  }
+
+  // the library makes the session that opens the page; the «قفل» view talks to the phone over it
+  private fun session(): CustomTabsSession? = runCatching {
+    TwaLauncher::class.java.getDeclaredField("mSession").apply { isAccessible = true }.get(launcher) as CustomTabsSession?
+  }.getOrNull()
+
+  override fun getCustomTabsCallback(): CustomTabsCallback {
+    val base = super.getCustomTabsCallback()
+    return object : CustomTabsCallback() {
+      override fun onNavigationEvent(navigationEvent: Int, extras: Bundle?) {
+        base.onNavigationEvent(navigationEvent, extras)
+        if (navigationEvent == NAVIGATION_STARTED) LockBridge.navigating()
+        if (navigationEvent == NAVIGATION_FINISHED) LockBridge.loaded(this@LauncherActivity, session())
+      }
+      override fun extraCallback(callbackName: String, args: Bundle?) = base.extraCallback(callbackName, args)
+      override fun extraCallbackWithResult(callbackName: String, args: Bundle?): Bundle? = base.extraCallbackWithResult(callbackName, args)
+      // this launcher's own session, even once it is gone: see LockBridge.ready
+      override fun onMessageChannelReady(extras: Bundle?) = LockBridge.ready(session())
+      override fun onPostMessage(message: String, extras: Bundle?) = LockBridge.receive(session(), message)
     }
   }
 
@@ -97,7 +136,7 @@ class LauncherActivity : com.google.androidbrowserhelper.trusted.LauncherActivit
     // from scratch; the address is what tells the library this isn't a duplicate launch
     startActivity(
       Intent(Intent.ACTION_VIEW, intent.data ?: BuildConfig.SITE_URL.toUri(), this, LauncherActivity::class.java)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK).putExtra(EXTRA_FRESH, true),
     )
   }
 
@@ -131,9 +170,13 @@ class LauncherActivity : com.google.androidbrowserhelper.trusted.LauncherActivit
 
   private fun prefs() = getSharedPreferences("launcher", MODE_PRIVATE)
 
-  private companion object {
-    const val CHROME = "com.android.chrome"
-    const val REQ_NOTIFICATIONS = 1
-    const val KEY_ASKED_NOTIFICATIONS = "asked_notifications"
+  companion object {
+    /** Start from scratch: a new tab with its own session (see sessionId). */
+    const val EXTRA_FRESH = "app.madar.FRESH"
+    private var session: Int? = null
+    private var generation = 0
+    private const val CHROME = "com.android.chrome"
+    private const val REQ_NOTIFICATIONS = 1
+    private const val KEY_ASKED_NOTIFICATIONS = "asked_notifications"
   }
 }

@@ -51,7 +51,11 @@ object LockStore {
     }
   }
 
-  fun put(context: Context, rule: Rule) = save(context, rules(context).filter { it.key != rule.key } + rule)
+  /** An edited rule keeps its place in the list; a new one goes last. */
+  fun put(context: Context, rule: Rule) {
+    val now = rules(context)
+    save(context, if (now.any { it.key == rule.key }) now.map { if (it.key == rule.key) rule else it } else now + rule)
+  }
 
   fun remove(context: Context, rule: Rule) = save(context, rules(context).filter { it.key != rule.key })
 

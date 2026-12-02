@@ -125,6 +125,11 @@
       </intent-filter>
     </service>
 
+    <!-- the site's «قفل» view talks to the phone over a message channel (lock/LockBridge) -->
+    <service
+      android:name="androidx.browser.customtabs.PostMessageService"
+      android:exported="true" />
+
     <!-- hands the splash image to Chrome -->
     <provider
       android:name="androidx.core.content.FileProvider"
@@ -147,16 +152,14 @@
       </intent-filter>
     </receiver>
 
-    <!-- «قفل»: closes chosen apps and sites (lock/). The page opens from the site's
-         settings by link; it reads nothing from the link. -->
+    <!-- «قفل»: closes chosen apps and sites (lock/). Its page is a view of the site, which talks
+         to the phone over a message channel (lock/LockBridge); madar://lock/<what> is what the page
+         can't do itself (settings pages, the password). Same task as the site, so one Madar in recents. -->
     <activity
-      android:name=".lock.LockActivity"
-      android:excludeFromRecents="true"
+      android:name=".lock.LockLinkActivity"
       android:exported="true"
       android:label="@string/lock_name"
-      android:launchMode="singleTask"
-      android:taskAffinity="app.madar.lock"
-      android:theme="@style/Theme.Madar.Lock"
+      android:theme="@style/Theme.Madar.Link"
       android:windowSoftInputMode="adjustResize">
       <intent-filter>
         <action android:name="android.intent.action.VIEW" />

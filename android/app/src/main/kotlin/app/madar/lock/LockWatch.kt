@@ -36,7 +36,7 @@ class LockWatch(context: Context, params: WorkerParameters) : Worker(context, pa
     c.getSystemService(NotificationManager::class.java)
       .createNotificationChannel(NotificationChannel(CHANNEL, c.getString(R.string.lock_channel), NotificationManager.IMPORTANCE_HIGH))
     val open = PendingIntent.getActivity(
-      c, ID, Intent(c, LockActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE,
+      c, ID, Intent(c, LockLinkActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE,
     )
     nm.notify(
       ID,

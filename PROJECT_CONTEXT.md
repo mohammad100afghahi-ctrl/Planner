@@ -20,8 +20,12 @@
 
 هر جلسه که کاری تموم شد یا ترتیب عوض شد، همین بخش رو به‌روز کن. بخش شخصی‌ترش اول CLAUDE.local.md ـه.
 
-**الان چی منتشره:** سایت sw `v111`؛ اپ اندروید 1.4 (versionCode 6، release `android-v6`). همه‌چیز روی main ـه، کار
+**الان چی منتشره:** سایت sw `v112`؛ اپ اندروید 1.5 (versionCode 7، release `android-v7`). همه‌چیز روی main ـه، کار
 نیمه‌تموم و شاخهٔ باز نیست.
+
+**تازه‌ترین:** صفحهٔ «قفل» از اپ 1.5 یه بخش خود سایته (`ui-lock.js`) که با کانال postMessage با گوشی حرف می‌زنه (پایین، «راهنمای
+کار»). روی گوشی کاربر هنوز دیده نشده. اگه گفت «به گوشی وصل نشد»: `adb logcat -s MadarBridge`؛ `channel requested: true` بدون
+`ready` = assetlinks (رابطهٔ use_as_origin) یا کش یه‌ساعتهٔ Google؛ `requested: false` = Chrome warmup نشده.
 
 **منتظر جواب کاربر:** نتیجهٔ «قفل» روی گوشی سامسونگ. فقط روی شبیه‌ساز (Pixel launcher) تست شده. اگه گزارش اومد:
 
@@ -58,6 +62,7 @@ Owner (یه بار سیم و برداشتن موقت حساب‌ها)؛ تعدا
 | `ui-today.js` / `ui-tasks.js` | امروز و «بریف» / تسک‌ها، ویرایشگر، تقویم |
 | `ui-pages.js` | انگلیسی، تعمیرات، خریدها، اشتراک‌ها، ایده‌ها، پرامپت‌ها، تونستم، مادر |
 | `ui-system.js` | تنظیمات، آرشیو، مرور هفته (پنهان) |
+| `ui-lock.js` | «قفل» (فقط توی اپ اندروید؛ داده‌ش روی گوشیه و از کانال `LockBridge` میاد) |
 | `ui.css` / `themes.css` / `tailwind.css` / `skins.css` | قانون‌های خوانایی / متغیرهای رنگ (یه پالت) / Tailwind ساخته‌شده (دستی ویرایش نشه) / پوسته‌ها: شیشه‌ای و برجسته (فقط شکل و عمق) |
 | `hooshavar.js`، `hooshavar-*.js` | تب «هوشاور» و هر تمرینش (از ۲۰۲۶-۱۱-۲۸ هیچ تمرینی نیست) |
 | `task-reminders.js` | یادآورهای تسک |
@@ -142,14 +147,32 @@ gate?, card, overlay?, summary?})` + `sql/hooshavar_<اسم>.sql` (خط‌های
 - ردیف‌های «بریف»: `briefSections` در ui-today.js و `digestFor` در send-push (اعلان صبح ردیف‌ها رو می‌شمره).
 - تمام شدن تسک → `syncHomeJobsFromTask` (تعمیر/نگهداری وصل‌شده).
 
-**«قفل» (`android/app/src/main/kotlin/app/madar/lock/`، از ۲۰۲۶-۱۲-۰۲).** بستن اپ و سایت توی خود اپ اندروید؛ ورودش
-کاشی «قفل» توی «بخش‌ها» و فهرست کناری (نه تنظیمات؛ فقط وقتی Android + نصب‌شده: `LOCK_URL` در ui-shell.js، و `navigateTo('lock')`
-به‌جای view صفحهٔ بومی رو باز می‌کنه)، `madar://lock` یا نگه داشتن آیکون. توی harness با `&app=android` دیده می‌شه.
+**«قفل» (`android/app/src/main/kotlin/app/madar/lock/` + `ui-lock.js`، از ۲۰۲۶-۱۲-۰۲).** بستن اپ و سایت توی خود اپ اندروید.
+صفحه‌ش از ۲۰۲۶-۱۲-۰۲ (اپ 1.5) **یه بخش خود سایته** (`ui-lock.js`، view `lock`، گوشی و دسکتاپ) که فقط توی اپ اندروید توی
+«بخش‌ها» و فهرست کناری میاد (`IN_ANDROID_APP` در ui-shell.js). داده‌ش روی گوشیه و سایت هیچی ازش نگه نمی‌داره:
+- **کانال سایت ↔ گوشی:** postMessage مخصوص TWA. اپ بعد از هر بار لود صفحه (`onNavigationEvent` = NAVIGATION_FINISHED در
+  LauncherActivity) کانال می‌خواد (`LockBridge.connect`)؛ Chrome پورت رو با یه پیام خالی از `android-app://…/app.madar` به صفحه
+  می‌ده و بقیه (اول `hello`) از خود پورت میاد. صفحه می‌پرسه `{id, op, args}` → `{id, ok, data|error}`؛ دستورها در `LockOps.run`.
+  شرط‌ها: رابطهٔ `delegate_permission/common.use_as_origin` در assetlinks (مخزن `….github.io` + `android/assetlinks.json`)،
+  `PostMessageService` در مانیفست، و یه بار warmup کردن Chrome (`LockBridge.warm`) — بدونش `requestPostMessageChannel` false می‌ده.
+  session رو کتابخونه می‌سازه؛ با reflection از `TwaLauncher.mSession` گرفته می‌شه (minify خاموشه؛ اگه روشن شد keep rule لازمه).
+- **رمز هیچ‌وقت توی صفحه تایپ نمی‌شه** (Chrome پیشنهاد ذخیره می‌ده، کیبورد یاد می‌گیره): دستوری که شل می‌کنه `{needPassword}`
+  برمی‌گردونه و منتظر می‌مونه (`LockOps.pending`)، صفحه `madar://lock/password` رو باز می‌کنه، `LockLinkActivity` (برگهٔ پایین مثل
+  `renderDialog` سایت، روی همون task) رمز رو می‌گیره، کار منتظر رو اجرا می‌کنه و وضعیت تازه رو با `done` می‌فرسته (واگردها با همین).
+  `madar://lock/new-password|a11y|admin|appinfo` بقیهٔ کارهای بومی‌ان؛ `madar://lock` بدون مسیر (میان‌بر آیکون، دکمهٔ تنظیمات
+  دسترسی‌پذیری، اعلان LockWatch، دکمهٔ «دوباره وصل شو»): اگه صفحه باز و وصله فقط می‌ره روی «قفل» (`LockBridge.show`، بدون reload)،
+  وگرنه اپ رو از نو روی `?view=lock` باز می‌کنه (`EXTRA_FRESH`).
+- **تلهٔ session:** Chrome هر session رو با id ـش می‌شناسه و id پیش‌فرض کتابخونه = task id. با باز کردن از نو توی همون task،
+  «channel ready» به callback لانچر قبلی می‌رسید و بعد از هر reload صفحه بی‌پورت می‌موند. برای همین هر باز کردن از نو id تازه
+  می‌گیره (`LauncherActivity.sessionId`)، لینک‌ها و اعلان‌ها همون id رو (تا توی همون تب برن)، و جواب‌ها از session همون callbackی
+  می‌رن که پیام رو آورده. هر تغییری اینجا: reload بعد از `madar://lock` و بعد از باز کردن لینک سایت رو روی شبیه‌ساز تست کن.
+- هر دستور تازهٔ قفل = یه شاخه در `LockOps.run` + همون در `fakePhone` (tests/ui-harness/mock.js) + صدا زدنش در ui-lock.js.
+- harness: `&app=android` (با گوشی ساختگی؛ گزینه‌ها در tests/ui-harness/README.md).
 - `LockService` (Accessibility) **همهٔ** پنجره‌ها رو می‌گرده، نه فقط پنجرهٔ فعال. `Rules.kt` = منطق خالص، تست: `./gradlew testDebugUnitTest`.
 - فهرست بسته‌ها و همیشه‌بازها **کامل دست کاربره**؛ چیزی توی کد ثابت نکن. `Families` فقط می‌گه سایت و نسخه‌های دیگهٔ یه اپ چیه.
 - سخت‌تر کردن آزاد، شل‌تر کردن رمز (`loosens`). رمز هش‌شده؛ ساعت از `LockClock` (شبکه)، هیچ‌وقت از System.currentTimeMillis.
 - داده‌ها فقط روی گوشی‌ان (SharedPreferences «lock»): توی Supabase، پشتیبان، MCP و بریف نیستن، چون هر راه نوشتن از بیرون یه راه
-  شل کردن بدون رمزه. مرورگر تازه = یه خط در `Phone.addressBars` (شناسهٔ نوار آدرس).
+  شل کردن بدون رمزه (کانال صفحه هم شل کردن رو فقط با رمزِ چک‌شده روی گوشی انجام می‌ده). مرورگر تازه = یه خط در `Phone.addressBars` (شناسهٔ نوار آدرس).
 - تست روی شبیه‌ساز: `tests/android/README.md`.
 
 **اپ اندروید (`android/`، از ۲۰۲۶-۱۲-۰۲).**
@@ -527,4 +550,19 @@ ui-shell.js و `cron.alter_job(2, active := true)`. پرس‌وجوهای تاز
   کناری؛ تنظیمات هر دو اندازه بدون بخش قفل. خطای کنسول نبود. شبیه‌ساز (اپ 1.4، سایت منتشرشده): توی اپ `LOCK_URL` پره، یه
   ضربهٔ واقعی روی دکمه‌ای که `navigateTo('lock')` رو صدا می‌زنه صفحهٔ بومی قفل رو باز کرد و «برگشت» به مدار برگشت. خود برگهٔ
   «بخش‌ها» روی شبیه‌ساز دیده نشد (نیاز به ورود داره). روی گوشی سامسونگ کاربر تست نشده.
+
+## 2026-12-02 — «قفل» شد یه بخش خود سایت؛ اپ اندروید 1.5 (Claude)
+- کاربر پرسید چرا زدن «قفل» یه صفحهٔ دیگه باز می‌کنه، دو تا مدار توی «اخیر» هست و ظاهرش مثل بقیه نیست. علت: صفحه‌ش یه Activity
+  بومی بود با `taskAffinity` جدا (task دوم) و ظاهر ساختهٔ Kotlin.
+- حالا: `ui-lock.js` (view `lock`، گوشی و دسکتاپ، کلاس‌ها و دیالوگ‌های خود سایت، توی هر سه پوسته) + کانال postMessage مخصوص TWA
+  (`LockBridge`، `LockOps`) + `LockLinkActivity` برای رمز (برگهٔ پایین مثل دیالوگ سایت) و صفحه‌های تنظیمات. `LockActivity` حذف شد.
+  assetlinks: رابطهٔ `use_as_origin` اضافه شد (مخزن `….github.io` و `android/assetlinks.json`). هر حذف (قانون، اپ همیشه‌باز)
+  واگرد داره. قانون ویرایش‌شده دیگه ته فهرست نمی‌ره (`LockStore.put`).
+- **تست:** harness (`&app=android`، گوشی ساختگی): گوشی ۳۷۵×۸۱۲ و دسکتاپ ۱۲۸۰×۸۰۰، پوسته‌های کلاسیک/شیشه‌ای/برجسته؛ افزودن اپ با
+  جستجو، سایت (آدرس اشتباه و درست)، سه حالت قانون، شل کردن با رمز، حذف + واگرد، قفل کل گوشی، حالت «وصل نشد». شبیه‌ساز (اپ 1.5،
+  Chrome 133، سایت منتشرشدهٔ قبلی + اسکریپت تزریقی چون ورود نداریم): کانال باز شد، دستورهای state/apps/site/rule.put، برگهٔ رمز تازه،
+  رمز اشتباه («اشتباهه») و درست، اجرای کار منتظر و رسیدن وضعیت با done، یه task مدار توی «اخیر»، reload پشت هم، reload بعد از
+  `madar://lock` و بعد از باز کردن لینک سایت، میان‌بر با CLEAR_TASK. چون Google تا یه ساعت assetlinks قدیمی رو نگه می‌داشت، روی
+  شبیه‌ساز با فلگ `--disable-digital-asset-link-verification-for-url` تست شد (روش در tests/android/README.md).
+- **تست نشده:** صفحهٔ «قفل» واقعی بعد از ورود روی شبیه‌ساز (حساب نداریم) و هر چیزی روی گوشی سامسونگ کاربر.
 

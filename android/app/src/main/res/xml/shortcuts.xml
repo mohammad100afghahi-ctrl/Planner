@@ -7,7 +7,7 @@
     android:shortcutShortLabel="@string/lock_name">
     <intent
       android:action="android.intent.action.VIEW"
-      android:targetClass="app.madar.lock.LockActivity"
+      android:targetClass="app.madar.lock.LockLinkActivity"
       android:targetPackage="app.madar" />
   </shortcut>
 </shortcuts>

@@ -2,16 +2,9 @@
 <resources>
   <style name="Theme.Madar" parent="@android:style/Theme.Translucent.NoTitleBar" />
 
-  <!-- the «قفل» page: the site's own black and crimson -->
-  <style name="Theme.Madar.Lock" parent="@android:style/Theme.Material.NoActionBar">
-    <item name="android:windowBackground">@color/background</item>
-    <item name="android:colorAccent">@color/crimson_text</item>
-    <item name="android:alertDialogTheme">@style/Theme.Madar.Dialog</item>
-    <item name="android:timePickerDialogTheme">@style/Theme.Madar.Dialog</item>
-  </style>
-  <style name="Theme.Madar.Dialog" parent="@android:style/Theme.Material.Dialog.Alert">
-    <item name="android:colorAccent">@color/crimson_text</item>
-    <item name="android:colorBackgroundFloating">@color/card</item>
-    <item name="android:layoutDirection">rtl</item>
+  <!-- madar://lock/…: see-through over the site, no window animation (the sheet animates itself) -->
+  <style name="Theme.Madar.Link" parent="@android:style/Theme.Translucent.NoTitleBar">
+    <item name="android:windowAnimationStyle">@null</item>
+    <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
   </style>
 </resources>
