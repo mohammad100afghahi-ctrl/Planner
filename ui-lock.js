@@ -15,10 +15,11 @@ const LOCK_APP_KEY = 'medar-lock-app';
 const LOCK_APK = 'https://github.com/mohammad100afghahi-ctrl/Planner/releases/latest/download/madar.apk';
 
 // Chrome hands the page its end of the channel in an empty message; everything after that (first a
-// hello) comes over the port. The message's origin is Chrome's, which no web page can send: up to
-// Chrome 133 or so android-app://app.madar, by Chrome 158 android-app:// + this site's host (the
-// origin the app asked for, which Digital Asset Links tie to app.madar alone)
-const LOCK_ORIGIN = new RegExp('^android-app://(app\\.madar|' + location.host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')/?$', 'i');
+// hello) comes over the port. The message's origin is Chrome's, which no web page can send, built
+// from the origin the app asked for (this site, which Digital Asset Links tie to app.madar alone):
+// Chrome 133 android-app://<this host>/app.madar, Chrome 158 android-app://<this host>; and
+// android-app://app.madar, in case
+const LOCK_ORIGIN = new RegExp('^android-app://(app\\.madar|' + location.host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(/app\\.madar)?)/?$', 'i');
 window.addEventListener('message', e => {
   const port = e.ports && e.ports[0];
   if(!port || !IN_ANDROID_APP) return;
