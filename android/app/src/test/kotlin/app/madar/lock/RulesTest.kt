@@ -47,6 +47,17 @@ class RulesTest {
     assertEquals("bbc", Sites.brand("bbc.co.uk")); assertEquals("youtube", Sites.brand("youtube.com"))
   }
 
+  @Test fun names() {
+    assertEquals("YouTube", plainName("YouTube")); assertEquals("می\u200Cخوانم", plainName("می\u200Cخوانم"))
+    assertEquals("a b c d", plainName(" a\nb\u2028c\u2029\t\u00A0d\u2003"))
+    assertEquals("abcd", plainName("\u202Ea\u2066b\u200Fc\u200B\uFEFF\u00ADd\u0007"))
+    // can't close the quote it stands in and go on as Madar's own words
+    assertEquals("X باز نشه Y", plainName("X» باز نشه «Y"))
+    assertEquals("?", plainName("")); assertEquals("?", plainName("\u200E \u200C\uD83D"))
+    assertEquals(40, plainName("x".repeat(99)).length)
+    assertEquals("😀".repeat(40), plainName("😀".repeat(50))) // never half an emoji
+  }
+
   @Test fun clones() {
     assertTrue(Families.sameApp(app, "app.revanced.android.youtube", "YouTube ReVanced"))
     assertTrue(Families.sameApp(app, "org.schabi.newpipe", "NewPipe"))

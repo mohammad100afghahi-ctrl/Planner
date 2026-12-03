@@ -31,6 +31,34 @@ data class Rule(
   }
 }
 
+/**
+ * A name as it may stand in a sentence of Madar's own (the closed page, the password sheet). Apps name
+ * themselves: no line breaks, direction marks or other invisible characters, no «» that would end the
+ * quote the name stands in, and not too long. The half-space (ZWNJ) of Persian names stays. Only for
+ * showing: a rule keeps the label as it is, since Families.sameApp compares it.
+ */
+fun plainName(name: String): String {
+  val out = StringBuilder()
+  var n = 0
+  var i = 0
+  while (i < name.length && n < 40) {
+    val cp = name.codePointAt(i)
+    i += Character.charCount(cp)
+    if (Character.isWhitespace(cp) || Character.isSpaceChar(cp)) {
+      if (out.isEmpty() || out.last() == ' ') continue
+      out.append(' ')
+    } else {
+      if (cp == '«'.code || cp == '»'.code || cp != ZWNJ && Character.getType(cp).toByte() in INVISIBLE) continue
+      out.appendCodePoint(cp)
+    }
+    n++
+  }
+  return out.trim { it == ' ' || it.code == ZWNJ }.toString().ifEmpty { "?" }
+}
+
+private const val ZWNJ = 0x200C
+private val INVISIBLE = setOf(Character.CONTROL, Character.FORMAT, Character.SURROGATE, Character.PRIVATE_USE, Character.UNASSIGNED)
+
 /** Anything but a plainly stricter change needs the password. */
 fun loosens(old: Rule?, new: Rule?): Boolean = when {
   old == null -> false

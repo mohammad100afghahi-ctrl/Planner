@@ -19,7 +19,8 @@ import java.util.concurrent.ConcurrentHashMap
 object LockOps {
   /**
    * A loosening waiting for the password. [what] is written here, never taken from the page, and
-   * the password sheet shows it: whoever holds the password sees exactly what they let through.
+   * the password sheet shows it: whoever holds the password sees exactly what they let through (so a
+   * name an app gave itself goes in through plainName).
    */
   class Pending(val op: String, val what: String, val action: () -> Unit) {
     val at = SystemClock.elapsedRealtime()
@@ -37,7 +38,7 @@ object LockOps {
     "rule.put" -> putRule(c, a)
     "rule.remove" -> {
       val old = LockStore.rules(c).firstOrNull { it.key == a.getString("key") } ?: return state(c)
-      gate(c, op, true, "«${old.label}» از فهرست بسته‌ها برداشته بشه") { LockStore.remove(c, old) }
+      gate(c, op, true, "«${plainName(old.label)}» از فهرست بسته‌ها برداشته بشه") { LockStore.remove(c, old) }
     }
     "open.close" -> { LockStore.setOpenUntil(c, 0); state(c) }
     "phone.lock" -> {
@@ -49,7 +50,7 @@ object LockOps {
     "phone.unlock" -> gate(c, op, true, "قفل کل گوشی همین الان باز بشه") { LockStore.setLockUntil(c, 0) }
     "always.add" -> {
       val pkg = a.getString("pkg")
-      gate(c, op, phoneLocked(c), "«${appLabel(c, pkg)}» موقع قفل کل گوشی باز بمونه") { LockStore.setAlwaysOpen(c, LockStore.alwaysOpen(c) + pkg) }
+      gate(c, op, phoneLocked(c), "«${plainName(appLabel(c, pkg))}» موقع قفل کل گوشی باز بمونه") { LockStore.setAlwaysOpen(c, LockStore.alwaysOpen(c) + pkg) }
     }
     "always.remove" -> { LockStore.setAlwaysOpen(c, LockStore.alwaysOpen(c) - a.getString("pkg")); state(c) }
     "open.for" -> {
@@ -108,7 +109,7 @@ object LockOps {
     if (old == null && LockStore.rules(c).any { it.key == new.key }) {
       fail(if (kind == Kind.APP) "این اپ توی فهرست هست" else "این سایت توی فهرست هست")
     }
-    val what = if (old == null) "" else "«${old.label}» بشه ${describe(new)} (الان: ${describe(old)})"
+    val what = if (old == null) "" else "«${plainName(old.label)}» بشه ${describe(new)} (الان: ${describe(old)})"
     return gate(c, "rule.put", loosens(old, new), what) {
       LockStore.put(c, new)
       // the site is the first way around a closed app: it goes on the list with it, as rows of their own
