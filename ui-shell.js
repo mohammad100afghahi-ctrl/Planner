@@ -631,20 +631,15 @@ function render(){
   if(!state.tasks){ app.innerHTML = `<div class="min-h-screen flex items-center justify-center text-xs font-bold text-slate-500">در حال بارگذاری…</div>`; return; }
   // the Google TV app is one dashboard (ui-tv.js); the remote's place in its list survives the repaint
   if(IN_TV_APP){
-    // the highlight stays at its place in the list: a ticked task moves down to «done», the next one takes its spot
-    const at = [...app.querySelectorAll('[data-tvnav]')].indexOf(document.activeElement);
+    // the highlight stays at its place (tvFocusSave): a ticked task moves down to «done», the next one takes its spot
+    const focus = tvFocusSave();
     const tvScrolls = saveScrolls();
     document.body.className = 'text-slate-100 bg-slate-950 overflow-hidden';
     app.innerHTML = renderTv()
       + (state.saveError ? renderSaveErrorToast() : state.infoToast ? renderInfoToast() : '');
     tvAfterRender(); // the due list's last page needs its room before its scroll comes back
     restoreScrolls(tvScrolls);
-    const items = app.querySelectorAll('[data-tvnav]');
-    if(at >= 0 && items.length){
-      const el = items[Math.min(at, items.length - 1)];
-      el.focus({ preventScroll:true });
-      el.scrollIntoView({ block:'nearest' });
-    }
+    tvFocusRestore(focus);
     tvAfterRender();
     return;
   }

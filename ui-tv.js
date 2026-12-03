@@ -2,10 +2,12 @@
    The Google TV app (android/tv) is a full-screen WebView that opens this site
    with "MadarTV/<version>" in its user agent. There the whole interface is one
    dashboard made for the far side of a room, built from the site's own cards:
-   the clock and date, today's tasks (ticked with the remote: up/down to move,
-   OK to tick, OK again to untick), the streak with today's English, and what's
-   coming due (the «سررسیدها» rows of بریف; left/right moves between the two
-   lists). Everything else stays on the phone.
+   the clock and date with «بعدی» (the next thing with a time today), today's
+   tasks (OK on one ticks it, OK again unticks), the streak with today's
+   English (OK opens its big timer), and what's coming due (the «سررسیدها»
+   rows of بریف); the arrows move to the nearest thing that way. A button by
+   the clock turns on guest mode (the clock alone). Everything else stays on
+   the phone.
    The screen is drawn on a 960×540 stage — what Android TV gives a WebView on
    every TV (960×540 dp) — and zoomed to fit if a TV reports another size.
    «مادر» and the backup reminder are left out: a TV is seen by the whole room.
@@ -19,6 +21,9 @@ const TV_PAIR_ID = /^[A-Za-z0-9_-]{16}$/;
 const TV_QR_LIB = 'https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js';
 const TV_QR_SRI = 'sha384-e9EFD6BGC90bkW9aDV5xbbBfzwN7G8YImHao2lfLVKV/hPB0E0go+H3I64h7oHtA';
 const TV_PAGE_MS = 20000; // the due list turns a page this often while the remote is elsewhere (tvTurnPages)
+const TV_GUEST_MS = 3 * 3600_000; // guest mode goes back to the dashboard by itself after this (OK ends it sooner)
+const TV_GUEST_KEY = 'madar-tv-guest'; // when guest mode ends (ms); kept on the TV so a reload keeps it
+const TV_TIMER_DONE_MS = 30_000; // «جلسه تموم شد» stays this long before the dashboard comes back
 
 if(IN_TV_APP){
   const fit = () => document.documentElement.style.setProperty('--tv-zoom', String(Math.min(innerWidth / TV_W, innerHeight / TV_H)));
@@ -36,11 +41,65 @@ function tvClock(){
   const d = new Date();
   return fd(String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'));
 }
-// the clock moves on its own; a full repaint would also move the remote's place in the list
+// the clock and «بعدی» move on their own; a full repaint would also move the remote's place in the list
+let tvNextHtml = null;
 function tvTick(){
   const el = document.getElementById('tv-clock');
   if(el) el.textContent = tvClock();
+  if(document.querySelector('[data-tv-guest]') && !tvGuestUntil()) return render(); // guest mode ran out
+  if(state.tvView === 'timer' && state.tvTimerDoneAt && Date.now() - state.tvTimerDoneAt > TV_TIMER_DONE_MS) return tvCloseTimer();
+  const next = document.getElementById('tv-next');
+  const html = next ? tvNextBar() : null;
+  if(next && html !== tvNextHtml){ next.innerHTML = html; tvNextHtml = html; }
 }
+
+/* ---------- «بعدی»: what's next today with a time on it ----------
+   Task reminders and the English class, soonest first. The bar in the header
+   shows the next one with how long till it; tvUpcoming(24) also feeds the
+   app's cards over other apps (tvSyncNative). */
+const TV_LATE_MS = 10 * 60_000; // a reminder this late is still worth a card over other apps
+function tvUpcoming(hours){
+  const now = Date.now(), until = now + hours * 3600_000, out = [];
+  (state.tasks || []).forEach(t => {
+    if(t.done || !t.reminderAt || t.reminderKind === 'always') return;
+    const at = Date.parse(t.reminderAt);
+    if(at > now - TV_LATE_MS && at <= until) out.push({ id:'task:' + t.id, at, title:t.title, icon:'bell' });
+  });
+  if(state.englishSettings){
+    const today = dateKey(new Date());
+    [today, enAddDays(today, 1)].forEach(day => {
+      if(!enIsClassDay(day)) return;
+      const d = new Date(day + 'T00:00:00');
+      d.setMinutes(enMinutesOf(enClassTime(enWeekday(day))));
+      const at = d.getTime();
+      if(at > now - TV_LATE_MS && at <= until) out.push({ id:'class:' + day, at, title:'کلاس انگلیسی', icon:'language' });
+    });
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+function tvUntil(ms){
+  const min = Math.ceil(ms / 60_000);
+  if(min <= 1) return 'همین الان';
+  if(min < 60) return `${fd(min)} دقیقهٔ دیگه`;
+  if(min > 3 * 60) return `ساعت ${hhmm(new Date(Date.now() + ms))}`;
+  const h = Math.floor(min / 60), m = min % 60;
+  return m ? `${fd(h)} ساعت و ${fd(m)} دقیقهٔ دیگه` : `${fd(h)} ساعت دیگه`;
+}
+// the next one still to come today, '' when there's none (the bar then isn't there at all)
+function tvNextBar(){
+  if(tvGuestUntil()) return '';
+  const now = Date.now(), today = dateKey(new Date());
+  const x = tvUpcoming(24).find(i => i.at > now && dateKey(new Date(i.at)) === today);
+  if(!x) return '';
+  return `
+    <div class="max-w-full flex items-center gap-3 bg-slate-900 border border-slate-800 rounded-2xl px-5 py-3">
+      ${fa(x.icon, 'text-sm text-indigo-400 shrink-0')}
+      <span class="text-base font-black text-indigo-400 whitespace-nowrap shrink-0">${tvUntil(x.at - now)}</span>
+      <span class="text-slate-600 shrink-0">·</span>
+      <span class="text-base font-bold text-slate-200 truncate" dir="auto">${esc(x.title)}</span>
+    </div>`;
+}
+
 function tvTaskRow(t){
   const today = dateKey(state.today);
   const overdue = !t.done && t.date < today;
@@ -160,13 +219,17 @@ function tvStreakCard(){
       enIsClassDay(today) && !enClassEndedToday() ? `امروز ساعت ${fd(enClassTime(enWeekday(today)))} کلاس داری` : '',
       chunks.length ? `${fd(chunks.length)} ریز کار از تکلیف مونده` : '',
     ].filter(Boolean);
+    const run = enRunning();
     english = `
-      <div class="flex items-center gap-4 border-t border-slate-800 pt-4 mt-4">
-        <span class="w-10 h-10 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-center shrink-0">${fa('language', 'text-lg text-amber-500')}</span>
-        <span class="flex-1 min-w-0">
-          <span class="block text-sm font-bold text-slate-200">${line}</span>
-          ${sub.map(x => `<span class="block text-xs font-bold text-amber-400/80 mt-1">${x}</span>`).join('')}
-        </span>
+      <div class="border-t border-slate-800 pt-4 mt-4">
+        <button type="button" data-tvnav="en" onclick="tvOpenTimer()" aria-label="${run ? 'تایمر جلسه' : 'شروع جلسه'}" class="tv-focus w-full flex items-center gap-4 p-1 rounded-2xl text-right">
+          <span class="w-10 h-10 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-center shrink-0">${fa('language', 'text-lg text-amber-500')}</span>
+          <span class="flex-1 min-w-0">
+            <span class="block text-sm font-bold text-slate-200">${run ? `جلسه در جریانه: <span data-en-clock class="tabular-nums">${enTimerLeft(run)}</span> مونده` : line}</span>
+            ${run ? '' : sub.map(x => `<span class="block text-xs font-bold text-amber-400/80 mt-1">${x}</span>`).join('')}
+          </span>
+          ${fa(run ? 'expand' : 'play', 'text-sm text-amber-500 shrink-0 ml-1')}
+        </button>
       </div>`;
   }
   return `
@@ -205,20 +268,33 @@ function tvDueCard(){
       </div>
     </div>`;
 }
+const tvHeadButton = (nav, icon, label, onclick) => `
+  <button type="button" data-tvnav="${nav}" onclick="${onclick}" aria-label="${label}" class="tv-focus w-12 h-12 rounded-2xl bg-slate-900 border border-slate-800 text-slate-400 flex items-center justify-center">${fa(icon, 'text-lg')}</button>`;
 function renderTv(){
+  if(tvGuestUntil()) return renderTvGuest();
+  if(state.tvView === 'timer'){
+    const timer = renderTvTimer();
+    if(timer) return timer;
+    state.tvView = null;
+  }
   const { wd, jalali } = fmtHeaderDate(state.today);
+  tvNextHtml = tvNextBar();
   return `
     <div class="tv-screen bg-slate-950">
       <div class="tv-stage flex flex-col gap-6">
-        <header class="flex items-center justify-between">
-          <div class="flex items-center gap-4">
+        <header class="flex items-center gap-6">
+          <div class="flex items-center gap-4 shrink-0">
             <div class="w-12 h-12 bg-indigo-600 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-indigo-900/20">${fa('circle-notch', 'text-2xl')}</div>
             <div>
               <p class="text-2xl font-black text-white leading-none mb-2">${wd}</p>
               <p class="text-sm font-bold text-slate-500 leading-none">${jalali}</p>
             </div>
           </div>
-          <p id="tv-clock" dir="ltr" class="text-5xl font-black text-white tabular-nums leading-none">${tvClock()}</p>
+          <div id="tv-next" class="flex-1 min-w-0 flex justify-center">${tvNextHtml}</div>
+          <div class="flex items-center gap-4 shrink-0">
+            ${tvHeadButton('guest', 'user-group', 'حالت مهمان', 'tvGuestOn()')}
+            <p id="tv-clock" dir="ltr" class="text-5xl font-black text-white tabular-nums leading-none mr-2">${tvClock()}</p>
+          </div>
         </header>
         ${renderStatusBars().replace(/mb-6 /g, '')}
         <div class="flex-1 grid grid-cols-12 gap-6 overflow-hidden">
@@ -232,40 +308,211 @@ function renderTv(){
     </div>`;
 }
 
+/* ---------- حالت مهمان ----------
+   Whoever is in the room sees the TV: one button hides the tasks, the due
+   items and «بعدی», leaving the clock and the date. OK (or Back) brings the
+   dashboard back at once; otherwise it comes back by itself after TV_GUEST_MS.
+   The app doesn't show its reminder cards meanwhile (tvSyncNative). */
+function tvGuestUntil(){
+  let until = 0;
+  try{ until = Number(localStorage.getItem(TV_GUEST_KEY)) || 0; }catch(_e){}
+  return until > Date.now() ? until : 0;
+}
+function tvGuestSet(until){
+  try{ if(until) localStorage.setItem(TV_GUEST_KEY, String(until)); else localStorage.removeItem(TV_GUEST_KEY); }catch(_e){}
+  if(document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  if(!until) tvFocusWant = 'guest';
+  render();
+}
+const tvGuestOn = () => tvGuestSet(Date.now() + TV_GUEST_MS);
+const tvGuestOff = () => tvGuestSet(0);
+function renderTvGuest(){
+  const { wd, jalali } = fmtHeaderDate(state.today);
+  return `
+    <div class="tv-screen bg-slate-950" data-tv-guest>
+      <div class="tv-stage flex flex-col items-center justify-center">
+        <p id="tv-clock" dir="ltr" class="tv-big-clock font-black text-white tabular-nums leading-none">${tvClock()}</p>
+        <p class="text-3xl font-black text-slate-300 mt-8">${wd}</p>
+        <p class="text-lg font-bold text-slate-500 mt-3">${jalali}</p>
+        <p class="text-xs font-bold text-slate-600 mt-10">تا ساعت ${hhmm(new Date(tvGuestUntil()))} — با OK برمی‌گرده</p>
+      </div>
+    </div>`;
+}
+
+/* ---------- the English session, big ----------
+   OK on the English row starts today's session (the same timer as the
+   phone's «شروع جلسه», enStartSession) and fills the screen with its
+   countdown, readable from across the room; on a running session it just
+   opens it. The ring is a CSS animation set from the session's start, so a
+   repaint picks it up where it is. «برگشت» goes back to the dashboard with
+   the session still running; when the time is up it's recorded (enTimerSync)
+   and «جلسه تموم شد» stays TV_TIMER_DONE_MS. */
+async function tvOpenTimer(){
+  state.tvView = 'timer';
+  state.tvTimerDoneAt = 0;
+  if(enRunning()) render();
+  else await enStartSession();
+}
+function tvCloseTimer(){
+  state.tvView = null;
+  state.tvTimerDoneAt = 0;
+  tvFocusWant = 'en';
+  render();
+}
+function tvStopTimer(){
+  const run = enRunning();
+  tvCloseTimer();
+  if(run) enFinishSession(run, false);
+}
+function renderTvTimer(){
+  const run = enRunning();
+  const page = (inner, defaultNav) => `
+    <div class="tv-screen bg-slate-950">
+      <div class="tv-stage flex flex-col items-center justify-center gap-8">
+        <p class="text-lg font-black text-amber-500 flex items-center gap-3">${fa('language')} جلسهٔ انگلیسی</p>
+        ${inner}
+      </div>
+    </div>`;
+  const button = (nav, label, icon, onclick, primary) => `
+    <button type="button" data-tvnav="${nav}" ${primary ? 'data-tvdefault' : ''} onclick="${onclick}" class="tv-focus px-8 py-4 rounded-2xl text-base font-black flex items-center gap-3 ${primary ? 'bg-slate-800 text-slate-100' : 'bg-slate-900 border border-slate-800 text-slate-400'}">${fa(icon)} ${label}</button>`;
+  if(run){
+    const total = run.targetMin * 60, gone = Math.min(total, Math.max(0, (Date.now() - Date.parse(run.startedAt)) / 1000));
+    const c = (2 * Math.PI * 140).toFixed(1);
+    return page(`
+      <div class="tv-ring">
+        <svg viewBox="0 0 300 300" aria-hidden="true">
+          <circle class="tv-ring-bg" cx="150" cy="150" r="140"></circle>
+          <circle class="tv-ring-fg" cx="150" cy="150" r="140" stroke-dasharray="${c}" style="--tv-ring-c:${c}; animation-duration:${total}s; animation-delay:-${gone.toFixed(1)}s"></circle>
+        </svg>
+        <div class="absolute inset-0 flex flex-col items-center justify-center">
+          <p data-en-clock dir="ltr" class="tv-timer-digits font-black text-white tabular-nums leading-none">${enTimerLeft(run)}</p>
+          <p class="text-sm font-bold text-slate-500 mt-4">از ${fd(run.targetMin)} دقیقه</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-4">
+        ${button('timer-back', 'برگشت', 'arrow-right', 'tvCloseTimer()', true)}
+        ${button('timer-stop', 'توقف و ثبت', 'stop', 'tvStopTimer()', false)}
+      </div>`);
+  }
+  // just finished here (or stopped from the phone): what was recorded, for a little while
+  const last = enDaySessions(enAppDay()).filter(x => x.source === 'timer').pop();
+  if(!last || Date.now() - Date.parse(last.endedAt) > 10 * 60_000) return '';
+  if(!state.tvTimerDoneAt) state.tvTimerDoneAt = Date.now();
+  return page(`
+    <div class="tv-ring flex flex-col items-center justify-center">
+      <span class="w-24 h-24 rounded-full bg-emerald-500 text-white flex items-center justify-center">${fa('check', 'text-5xl')}</span>
+      <p class="text-3xl font-black text-white mt-8">${last.completed ? 'جلسه تموم شد' : 'جلسه ثبت شد'}</p>
+      <p class="text-base font-bold text-slate-400 mt-3">${fd(last.minutes)} دقیقه انگلیسی</p>
+    </div>
+    ${button('timer-back', 'برگشت', 'arrow-right', 'tvCloseTimer()', true)}`);
+}
+
 /* ---------- the remote ----------
-   Up and down walk the tasks and then the due items; left and right jump
-   between the two lists (the page is right-to-left: tasks on the right) and
-   come back to the row last visited there. OK is a task button's own click.
-   After a while without a key the highlight goes, so the screen is clean. */
-let tvIdleTimer = null;
-const tvLastAt = { tasks:0, due:0 };
+   The arrows move the highlight to the nearest thing that way. A list (the
+   tasks, the due items) counts as one block from outside: moving into it
+   lands on the row last visited there, up and down inside it walk its rows,
+   and off either end goes on to whatever is past the list. OK is the
+   highlighted thing's own click; Back (the app's tvBack) closes what's open.
+   After a while without a key the highlight goes, so the screen is clean.
+   A repaint puts the highlight back on the same place (tvFocusSave/Restore):
+   in a list the same row number, so a ticked task's spot goes to the next. */
+let tvIdleTimer = null, tvFocusWant = null;
+const tvLastAt = {};
+const tvListOf = el => el.closest('.tv-list');
+const tvRows = list => [...list.querySelectorAll('[data-tvnav]')];
+function tvRemembered(list){ const rows = tvRows(list); return rows[Math.min(tvLastAt[list.dataset.scroll] || 0, rows.length - 1)]; }
 function tvKey(e){
   const k = e.key;
-  if(!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(k)) return;
+  if(k === 'Escape' || k === 'GoBack' || k === 'BrowserBack'){ if(tvBack()) e.preventDefault(); return; }
+  if(tvGuestUntil()){
+    if(k === 'Enter' || k.startsWith('Arrow')) e.preventDefault();
+    if(k === 'Enter') tvGuestOff();
+    return;
+  }
+  const dir = { ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right' }[k];
+  if(!dir) return;
   const items = [...document.querySelectorAll('[data-tvnav]')];
   if(!items.length) return;
   e.preventDefault();
-  const at = items.indexOf(document.activeElement);
-  let next;
-  if(k === 'ArrowUp' || k === 'ArrowDown'){
-    const step = k === 'ArrowDown' ? 1 : -1;
-    next = items[at < 0 ? (step > 0 ? 0 : items.length - 1) : Math.max(0, Math.min(items.length - 1, at + step))];
-  } else {
-    const want = k === 'ArrowLeft' ? 'due' : 'tasks';
-    const group = items.filter(el => el.dataset.tvnav === want);
-    if(!group.length || (at >= 0 && items[at].dataset.tvnav === want)) return;
-    next = group[Math.min(tvLastAt[want], group.length - 1)];
+  const cur = items.includes(document.activeElement) ? document.activeElement : null;
+  const next = cur ? tvNeighbour(cur, dir, items) : tvEntry(dir, items);
+  if(next) tvFocus(next);
+}
+// nothing highlighted yet: left goes to the due list, the other arrows to the tasks, else the screen's first thing
+function tvEntry(dir, items){
+  const list = document.querySelector(`.tv-list[data-scroll="${dir === 'left' ? 'tv-due' : 'tv-tasks'}"]`);
+  if(list && tvRows(list).length) return tvRemembered(list);
+  return document.querySelector('[data-tvdefault]') || items[0];
+}
+function tvNeighbour(cur, dir, items){
+  const list = tvListOf(cur);
+  const vertical = dir === 'up' || dir === 'down';
+  if(list && vertical){
+    const rows = tvRows(list), i = rows.indexOf(cur) + (dir === 'down' ? 1 : -1);
+    if(i >= 0 && i < rows.length) return rows[i];
   }
-  tvLastAt[next.dataset.tvnav] = items.filter(el => el.dataset.tvnav === next.dataset.tvnav).indexOf(next);
-  next.focus({ preventScroll:true });
+  let from = cur.getBoundingClientRect();
+  if(list){
+    const lr = list.getBoundingClientRect();
+    from = vertical ? lr : { left:lr.left, right:lr.right, top:Math.max(lr.top, from.top), bottom:Math.min(lr.bottom, from.bottom) };
+  }
+  const seen = new Set(), cands = [];
+  items.forEach(el => {
+    const l = tvListOf(el);
+    if(l){ if(l !== list && !seen.has(l)){ seen.add(l); cands.push({ el:tvRemembered(l), r:l.getBoundingClientRect() }); } }
+    else if(el !== cur) cands.push({ el, r:el.getBoundingClientRect() });
+  });
+  let best = null, bestScore = Infinity;
+  cands.forEach(({ el, r }) => {
+    if(!r.width || !r.height) return;
+    const gap = dir === 'up' ? from.top - r.bottom : dir === 'down' ? r.top - from.bottom : dir === 'left' ? from.left - r.right : r.left - from.right;
+    if(gap < -4) return; // not that way
+    // how far apart the two are across the move (0 when they're in line)
+    const off = vertical ? Math.max(0, Math.max(from.left, r.left) - Math.min(from.right, r.right))
+      : Math.max(0, Math.max(from.top, r.top) - Math.min(from.bottom, r.bottom));
+    const score = Math.max(0, gap) + off * 5;
+    if(score < bestScore){ bestScore = score; best = el; }
+  });
+  return best;
+}
+function tvFocus(el){
+  const list = tvListOf(el);
+  if(list) tvLastAt[list.dataset.scroll] = tvRows(list).indexOf(el);
+  el.focus({ preventScroll:true });
   tvAfterRender();
-  const paged = next.closest('.tv-list[data-pages]');
-  if(paged) tvShowPageOf(paged, next);
-  else next.scrollIntoView({ block:'nearest' });
+  if(list && list.dataset.pages != null) tvShowPageOf(list, el);
+  else if(list) el.scrollIntoView({ block:'nearest' });
   clearTimeout(tvIdleTimer);
   tvIdleTimer = setTimeout(() => {
     if(document.activeElement && document.activeElement.dataset.tvnav != null){ document.activeElement.blur(); tvAfterRender(); }
   }, 20000);
+}
+function tvFocusSave(){
+  const el = document.activeElement;
+  if(!el || !el.dataset || el.dataset.tvnav == null) return null;
+  const list = tvListOf(el);
+  return list ? { list:list.dataset.scroll, i:tvRows(list).indexOf(el) } : { nav:el.dataset.tvnav };
+}
+// after a repaint: the same place, or what a view change asked for (tvFocusWant), or a new screen's own first button
+function tvFocusRestore(saved){
+  let el = null;
+  if(tvFocusWant) el = document.querySelector(`[data-tvnav="${tvFocusWant}"]`);
+  else if(saved && saved.list){
+    const list = document.querySelector(`.tv-list[data-scroll="${saved.list}"]`);
+    const rows = list ? tvRows(list) : [];
+    el = rows[Math.min(saved.i, rows.length - 1)] || null;
+  } else if(saved) el = document.querySelector(`[data-tvnav="${saved.nav}"]`);
+  tvFocusWant = null;
+  if(!el) el = document.querySelector('[data-tvdefault]');
+  if(!el) return;
+  el.focus({ preventScroll:true });
+  if(tvListOf(el)) el.scrollIntoView({ block:'nearest' });
+}
+// the app's Back button (android/tv TvActivity asks this first): true = handled here, false = مدار goes behind the home screen
+function tvBack(){
+  if(state.tvView === 'timer'){ tvCloseTimer(); return true; }
+  if(tvGuestUntil()){ tvGuestOff(); return true; }
+  return false;
 }
 
 /* ---------- signing in: the TV's side ---------- */

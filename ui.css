@@ -138,3 +138,12 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .tv-list::-webkit-scrollbar { display: none; }
 .tv-grow { flex: 1 1 0%; min-height: 0; } /* a card that takes what's left of its column and scrolls inside */
 .tv-focus:focus .truncate { white-space: normal; } /* the row the remote is on shows its whole text */
+.tv-big-clock { font-size: 150px; letter-spacing: -.02em; } /* حالت مهمان: the clock alone, from across the room */
+/* the English session's countdown (ui-tv.js renderTvTimer): a ring that empties as the time goes */
+.tv-ring { position: relative; width: 300px; height: 300px; }
+.tv-ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.tv-ring circle { fill: none; stroke-width: 10; }
+.tv-ring .tv-ring-bg { stroke: rgb(var(--t-slate-700) / .45); }
+.tv-ring .tv-ring-fg { stroke: rgb(var(--t-amber-500)); stroke-linecap: round; animation-name: tv-ring; animation-timing-function: linear; animation-fill-mode: forwards; }
+@keyframes tv-ring { to { stroke-dashoffset: var(--tv-ring-c); } }
+.tv-timer-digits { font-size: 64px; }
