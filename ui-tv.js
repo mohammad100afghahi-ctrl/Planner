@@ -182,7 +182,7 @@ function tvKey(e){
 
 /* ---------- signing in: the TV's side ---------- */
 let tvPair = null, tvPairTimer = null;
-const tvLogin = { url:'', error:'' };
+const tvLogin = { url:'', code:'', error:'' };
 async function tvPairCall(body, token = SUPABASE_ANON_KEY){
   const res = await fetch(`${SUPABASE_URL}/functions/v1/tv-pair`, {
     method:'POST',
@@ -239,7 +239,8 @@ function paintTvLogin(){
             </div>
             <div>
               <h1 class="text-xl font-black text-white mb-2">ورود با گوشی</h1>
-              <p class="text-sm text-slate-400 leading-relaxed">با دوربین گوشیت این کد رو اسکن کن و توی مدار «تأیید» رو بزن.</p>
+              <p class="text-sm text-slate-400 leading-relaxed">با دوربین گوشیت این کد رو اسکن کن و توی مدار این عدد رو بزن:</p>
+              <div class="text-5xl font-black text-white tracking-widest text-right mt-3 min-h-[1em]" dir="ltr">${tvLogin.url ? fd(tvLogin.code) : ''}</div>
             </div>
             <p class="text-xs font-bold text-rose-400 min-h-[1em]" role="alert">${esc(tvLogin.error)}</p>
           </div>
@@ -254,6 +255,7 @@ async function tvPairStart(){
     const data = await tvPairCall({ action:'start' });
     tvPair = { id:data.id, secret:data.secret, until: Date.now() + (data.ttl || 600000) - 30000 };
     tvLogin.url = `${location.origin}${location.pathname}?tv=${data.id}`;
+    tvLogin.code = data.code || '';
     tvLogin.error = '';
     await tvLoadQr().catch(() => { tvLogin.error = 'کد QR بار نشد — اینترنت رو چک کن.'; });
     paintTvLogin();
@@ -261,7 +263,7 @@ async function tvPairStart(){
   }catch(e){
     console.error('tv pair start', e);
     tvPair = null;
-    tvLogin.url = '';
+    tvLogin.url = tvLogin.code = '';
     tvLogin.error = 'به اینترنت وصل نشد — چند ثانیه دیگه دوباره امتحان می‌کنم.';
     paintTvLogin();
     tvPairLater(tvPairStart, 15000);
@@ -291,27 +293,35 @@ async function tvPairPoll(){
 
 /* ---------- signing in: the phone's side ----------
    The QR is a link to the site with ?tv=<id>; bootApp() keeps the id here and
-   this asks before the TV gets in. Phone and desktop share renderDialog. */
+   this asks before the TV gets in. A link can be sent by anyone, so the phone
+   also types the 4-digit number the TV shows beside the QR (it's in neither):
+   only someone in front of that TV has it. Phone and desktop share renderDialog. */
 function renderTvApprove(){
-  const busy = state.tvApprove.busy;
+  const a = state.tvApprove;
   return renderDialog({ title:`${fa('tv', 'text-indigo-400 ml-1')} ورود تلویزیون`, onClose:'tvApproveClose()', body:`
-    <p class="text-xs text-slate-300 leading-relaxed">تلویزیونی که این کد رو نشون می‌ده با حساب تو وارد مدار می‌شه. فقط وقتی تأیید کن که خودت همین الان کد رو از روی تلویزیون خودت اسکن کردی.</p>`,
-    footer: dlgPrimary(busy ? 'صبر کن…' : 'تأیید', 'tvApproveConfirm()', busy ? 'disabled' : '') + dlgSecondary('نه', 'tvApproveClose()'),
+    <p class="text-xs text-slate-300 leading-relaxed mb-3">تلویزیون با حساب تو وارد مدار می‌شه. عددی که الان روی صفحهٔ تلویزیون خودت هست رو بزن:</p>
+    <input type="text" inputmode="numeric" id="tv-code" maxlength="4" autocomplete="off" dir="ltr" value="${ea(a.code || '')}" oninput="state.tvApprove.code=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault(); tvApproveConfirm();}" class="w-full bg-slate-900 border border-slate-800 rounded-2xl p-4 text-2xl font-black text-white text-center tracking-widest focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500/50 focus:outline-none transition-all">
+    ${a.error ? `<p class="text-xs font-bold text-rose-400 mt-2" role="alert">${esc(a.error)}</p>` : ''}`,
+    footer: dlgPrimary(a.busy ? 'صبر کن…' : 'تأیید', 'tvApproveConfirm()', a.busy ? 'disabled' : '') + dlgSecondary('نه', 'tvApproveClose()'),
   });
 }
 function tvApproveClose(){ state.tvApprove = null; render(); }
 async function tvApproveConfirm(){
   const a = state.tvApprove;
   if(!a || a.busy) return;
-  a.busy = true; render();
+  const code = toEnDigits(a.code || '').replace(/\D/g, '');
+  if(code.length !== 4){ a.error = 'عدد چهاررقمی روی تلویزیون رو بزن.'; return render(); }
+  a.busy = true; a.error = ''; render();
   try{
     const { data:{ session } } = await sb.auth.getSession();
     if(!session) throw new Error('برای این کار باید وارد حسابت شده باشی.');
-    await tvPairCall({ action:'approve', id:a.id }, session.access_token);
+    await tvPairCall({ action:'approve', id:a.id, code }, session.access_token);
     state.tvApprove = null;
     showInfoToast('تلویزیون وارد مدار شد.');
   }catch(e){
     console.error('tv approve', e);
+    // a wrong number: stay here and let them look again (the server allows 5 tries)
+    if(e.data && e.data.retry && state.tvApprove === a){ a.busy = false; a.code = ''; a.error = e.data.error; return render(); }
     state.tvApprove = null;
     showSaveError(e.data && e.data.error ? e.data.error : 'تأیید انجام نشد — اینترنتت رو چک کن و کد رو دوباره اسکن کن.');
   }

@@ -4,17 +4,24 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 /* ---------- ورود تلویزیون با QR ----------
    The TV app (android/tv) signs in without typing: it shows a QR code and the
    phone, already signed in, says yes. Table and the whole flow: sql/tv_pairings.sql.
-     {action:"start"}                 TV, anon key   → {id, secret, ttl}
-     {action:"approve", id}           phone, user JWT → {ok}
+     {action:"start"}                 TV, anon key   → {id, secret, code, ttl}
+     {action:"approve", id, code}     phone, user JWT → {ok}
      {action:"poll", id, secret}      TV, anon key   → {state:"waiting"|"expired"|"approved", token_hash?}
    approve mints a one-time magic-link token for the caller's own account
    (auth.admin.generateLink sends no email) and poll hands it to the TV once;
    the TV turns it into a session of its own with verifyOtp. An AI's token
    (OAuth, client_id claim — see sql/mcp_security.sql) can't approve: that would
-   turn a limited MCP token into a full app session. */
+   turn a limited MCP token into a full app session.
+
+   The id comes from a link, and anyone can start a pairing and send that link
+   to someone. So approve also wants the 4-digit code the TV shows next to the
+   QR (never in the QR or the link): it proves the person saying yes is looking
+   at the screen that is waiting. 5 wrong codes and the pairing is gone. */
 
 const TTL_MS = 10 * 60_000;
-const MAX_OPEN = 50; // pairings waiting at once — enough for a person, a cap for a script
+const MAX_OPEN_PER_IP = 10; // codes waiting from one address — a TV makes a new one every ~10 minutes
+const MAX_OPEN = 500;       // codes waiting at once, all addresses: keeps a script from filling the table
+const MAX_TRIES = 5;
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -45,6 +52,11 @@ function jwtClaims(token: string): Record<string, unknown> {
   }
 }
 const ID_SHAPE = /^[A-Za-z0-9_-]{16}$/;
+const latinDigits = (s: string) =>
+  s.replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660));
+function callerIp(req: Request): string {
+  return (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || req.headers.get("cf-connecting-ip") || "unknown";
+}
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -57,14 +69,18 @@ Deno.serve(async (req: Request) => {
 
     if (action === "start") {
       await sb.from("tv_pairings").delete().lt("expires_at", new Date(now).toISOString());
-      const { count } = await sb.from("tv_pairings").select("id", { count: "exact", head: true });
-      if ((count || 0) >= MAX_OPEN) return json({ error: "busy" }, 429);
+      const ipHash = await sha256("tv-pair:" + callerIp(req));
+      const { count: mine } = await sb.from("tv_pairings").select("id", { count: "exact", head: true }).eq("ip_hash", ipHash);
+      const { count: all } = await sb.from("tv_pairings").select("id", { count: "exact", head: true });
+      if ((mine || 0) >= MAX_OPEN_PER_IP || (all || 0) >= MAX_OPEN) return json({ error: "busy" }, 429);
       const id = randomId(12), secret = randomId(32);
+      const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, "0");
       const { error } = await sb.from("tv_pairings").insert({
-        id, secret_hash: await sha256(secret), expires_at: new Date(now + TTL_MS).toISOString(),
+        id, secret_hash: await sha256(secret), user_code: code, ip_hash: ipHash,
+        expires_at: new Date(now + TTL_MS).toISOString(),
       });
       if (error) throw error;
-      return json({ id, secret, ttl: TTL_MS });
+      return json({ id, secret, code, ttl: TTL_MS });
     }
 
     if (action === "poll") {
@@ -91,10 +107,24 @@ Deno.serve(async (req: Request) => {
       if (jwtClaims(token).client_id) return json({ error: "forbidden" }, 403);
       const id = String(body?.id || "");
       if (!ID_SHAPE.test(id)) return json({ error: "این کد درست نیست." }, 400);
-      const { data: row, error } = await sb.from("tv_pairings").select("id, expires_at, approved_at").eq("id", id).maybeSingle();
+      const code = latinDigits(String(body?.code || "")).trim();
+      if (!/^\d{4}$/.test(code)) return json({ error: "عدد چهاررقمی روی تلویزیون رو بزن.", retry: true }, 400);
+      // count the try before looking at the code, in one statement (sql/tv_pairings.sql):
+      // requests sent side by side can't get more than MAX_TRIES looks between them
+      const { data: rows, error } = await sb.rpc("tv_pair_attempt", { p_id: id });
       if (error) throw error;
+      const row = rows?.[0];
       if (!row || Date.parse(row.expires_at) < now) return json({ error: "این کد منقضی شده — کد تازه‌ای که روی تلویزیونه رو اسکن کن." }, 410);
       if (row.approved_at) return json({ error: "این کد قبلاً تأیید شده." }, 409);
+      const tooMany = { error: "چند بار اشتباه شد — تلویزیون یه کد تازه نشون می‌ده؛ اون رو اسکن کن." };
+      if (row.tries > MAX_TRIES) return json(tooMany, 410);
+      if (!row.user_code || !sameText(row.user_code, code)) {
+        if (row.tries >= MAX_TRIES) {
+          await sb.from("tv_pairings").delete().eq("id", id).is("approved_at", null);
+          return json(tooMany, 410);
+        }
+        return json({ error: "این عدد با تلویزیون نمی‌خونه — دوباره از روی صفحهٔ تلویزیون نگاهش کن.", retry: true }, 400);
+      }
       const { data: link, error: linkErr } = await sb.auth.admin.generateLink({ type: "magiclink", email: user.email });
       if (linkErr) throw linkErr;
       const hashed = link?.properties?.hashed_token;

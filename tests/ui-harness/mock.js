@@ -150,13 +150,17 @@
       let body = { ok:true };
       if(url.includes('send-push')) body = { publicKey:'BPxxxx', sent:1 };
       // tv-pair (ui-tv.js): pair=approved hands the TV a token on the first poll
+      // and approve wants the number the TV shows (4821); any other gets the server's "try again"
+      let status = 200;
       if(url.includes('tv-pair')){
-        const a = JSON.parse((init && init.body) || '{}').action;
-        body = a === 'start' ? { id:'MockPairId000000', secret:'mock-secret', ttl:600000 }
-          : a === 'poll' ? (opts.pair === 'approved' ? { state:'approved', token_hash:'mock-hash' } : { state:'waiting' }) : { ok:true };
+        const q = JSON.parse((init && init.body) || '{}'), a = q.action;
+        body = a === 'start' ? { id:'MockPairId000000', secret:'mock-secret', code:'4821', ttl:600000 }
+          : a === 'poll' ? (opts.pair === 'approved' ? { state:'approved', token_hash:'mock-hash' } : { state:'waiting' })
+          : a === 'approve' && q.code !== '4821' ? (status = 400, { error:'این عدد با تلویزیون نمی‌خونه — دوباره از روی صفحهٔ تلویزیون نگاهش کن.', retry:true })
+          : { ok:true };
       }
       if(url.includes('generate-ai-report')) body = /"break"/.test((init && init.body) || '') ? { step:'شماره‌ی بیمه‌گذار رو از کارت بیمه پیدا کن و ذخیره کن' } : { ok:true };
-      return Promise.resolve(new Response(JSON.stringify(body), { status:200, headers:{ 'Content-Type':'application/json' } }));
+      return Promise.resolve(new Response(JSON.stringify(body), { status, headers:{ 'Content-Type':'application/json' } }));
     }
     if(/supabase\.co/.test(url)) return Promise.resolve(new Response('{}', { status:503 }));
     return realFetch(input, init);

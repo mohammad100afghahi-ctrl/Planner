@@ -14,7 +14,7 @@ are only collected in `window.__writes` so flows can be checked.
   `&lockpw=0`, `&lockservice=0`, `&lockopen=1`, `&lockphone=1`, `&lockreset=1` pick the starting state).
   `&app=tv` looks like the Google TV app (ui-tv.js dashboard; size the window 960×540); `&login=1&app=tv` is its
   QR sign-in, `&pair=approved` makes the first poll hand over a token. `?view=today&js=state.tvApprove={id:'MockPairId000000'}`
-  is the phone's «ورود تلویزیون» question.
+  is the phone's «ورود تلویزیون» question. The TV's number is always 4821; any other number gets the server's «try again».
 - `/compare.html?ref=/refs/desktop/<id>.html&app=/app%3Fview%3D<view>&s=0.5&x=640&w=400&h=450`
   — reference (left) and app (right) cropped to the same region; desktop pages
   are 1440×900, phone pages use `pw=375&ph=812&w=375&h=500`.
