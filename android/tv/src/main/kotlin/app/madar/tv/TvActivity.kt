@@ -45,7 +45,11 @@ class TvActivity : Activity() {
   private var heard: ((String, String) -> Unit)? = null
   private var partial: ((String) -> Unit)? = null
   private var recognizer: SpeechRecognizer? = null
-  private var lastKeyAt = 0L // the last key from the remote: the microphone starts only right after one
+  private var lastKeyAt = 0L // the last OK (or search) on the remote: the microphone starts only right after one, once
+
+  // the longest one listening goes: then it has to finish with what it heard, and if it can't, it's given up
+  private val finish = Runnable { recognizer?.stopListening(); main.postDelayed(giveUp, GIVE_UP_MS) }
+  private val giveUp = Runnable { recognizer?.let { it.cancel(); done("", "network") } }
 
   @SuppressLint("SetJavaScriptEnabled")
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -105,7 +109,9 @@ class TvActivity : Activity() {
    * the user to allow the microphone (once, with the remote).
    */
   fun listen(onHeard: (String, String) -> Unit, onPartial: (String) -> Unit) = main.post {
-    if (SystemClock.uptimeMillis() - lastKeyAt > PRESS_MS || recognizer != null) return@post onHeard("", "cancel")
+    val pressed = SystemClock.uptimeMillis() - lastKeyAt <= PRESS_MS
+    if (!pressed || recognizer != null || Reminders.guest(this)) return@post onHeard("", "cancel")
+    lastKeyAt = 0L // one press, one listening
     heard?.invoke("", "cancel")
     heard = onHeard
     partial = onPartial
@@ -150,10 +156,13 @@ class TvActivity : Activity() {
       override fun onEndOfSpeech() = Unit
       override fun onEvent(eventType: Int, params: Bundle?) = Unit
     })
-    runCatching { r.startListening(speech()) }.onFailure { done("", "failed") }
+    runCatching { r.startListening(speech()) }.onFailure { return done("", "failed") }
+    main.postDelayed(finish, LISTEN_MS)
   }
 
   private fun done(text: String, error: String) {
+    main.removeCallbacks(finish)
+    main.removeCallbacks(giveUp)
     recognizer?.let { r -> recognizer = null; main.post { runCatching { r.destroy() } } }
     partial = null
     val cb = heard ?: return
@@ -206,7 +215,7 @@ class TvActivity : Activity() {
   override fun onBackPressed() = back()
 
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-    lastKeyAt = SystemClock.uptimeMillis()
+    if (event.keyCode in PRESS_KEYS) lastKeyAt = SystemClock.uptimeMillis()
     // the remote's search / microphone key: add a task by voice (when the remote sends it to apps at all)
     if (event.keyCode == KeyEvent.KEYCODE_SEARCH) {
       if (event.action == KeyEvent.ACTION_UP && !offline) web.evaluateJavascript("typeof tvVoiceStart === 'function' && tvVoiceStart()", null)
@@ -275,6 +284,9 @@ class TvActivity : Activity() {
     private const val RETRY_MS = 15_000L
     private const val MIC = 8
     private const val PRESS_MS = 4_000L
+    private const val LISTEN_MS = 15_000L
+    private const val GIVE_UP_MS = 6_000L
+    private val PRESS_KEYS = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_SEARCH)
     // SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED / ERROR_LANGUAGE_UNAVAILABLE (API 31; older TVs never send them)
     private const val LANGUAGE_NOT_SUPPORTED = 12
     private const val LANGUAGE_UNAVAILABLE = 13

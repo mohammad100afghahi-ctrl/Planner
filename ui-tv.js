@@ -498,6 +498,7 @@ function tvFocus(el){
   else if(list || el.closest('.tv-scroll')) el.scrollIntoView({ block:'nearest' });
   clearTimeout(tvIdleTimer);
   tvIdleTimer = setTimeout(() => {
+    if(document.querySelector('.tv-modal')) return; // an open window keeps its highlight, so OK still answers it
     if(document.activeElement && document.activeElement.dataset.tvnav != null){ document.activeElement.blur(); tvAfterRender(); }
   }, 20000);
 }
@@ -751,7 +752,7 @@ async function tvVoiceStart(){
   state.tvListen = { text:'' };
   render();
   let r;
-  try{ r = await tvCall('voice', {}, 180_000); }catch(_e){ r = {}; }
+  try{ r = await tvCall('voice', {}, 60_000); }catch(_e){ r = {}; tvVoiceStop(); } // no answer: the microphone mustn't stay on
   state.tvListen = null;
   if(!r.text){
     tvFocusWant = 'voice'; // the recognizer had the screen: the remote comes back to the microphone
