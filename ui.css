@@ -122,7 +122,17 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .tv-qr { width: 192px; height: 192px; }
 .tv-focus:focus { outline: 3px solid rgb(var(--t-indigo-500)); outline-offset: 2px; }
 .tv-focus { scroll-margin: 6px; } /* a row scrolled to the edge of its list keeps its whole ring in view */
-.tv-list { scrollbar-width: none; padding: 5px; margin: -5px; }
+.tv-list { position: relative; scrollbar-width: none; padding: 5px; margin: -5px; }
+/* more rows past an edge (ui-tv.js tvEdges): that edge fades out, and the row
+   the remote is on stops short of the fade. The «N more» tag is for a glance
+   from the sofa; while the remote walks the list the fade says it, and the tag
+   steps aside so it never sits on the highlighted row. */
+.tv-list .tv-focus { scroll-margin: 28px 6px; }
+.tv-list.tv-fade-bottom { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
+.tv-list.tv-fade-top { -webkit-mask-image: linear-gradient(to top, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to top, #000 calc(100% - 28px), transparent); }
+.tv-list.tv-fade-top.tv-fade-bottom { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
+.tv-more { position: absolute; left: 0; right: 0; bottom: 10px; display: none; justify-content: center; pointer-events: none; }
+.tv-list.tv-fade-bottom:not(:focus-within) + .tv-more { display: flex; }
 .tv-list::-webkit-scrollbar { display: none; }
 .tv-grow { flex: 1 1 0%; min-height: 0; } /* a card that takes what's left of its column and scrolls inside */
 .tv-focus:focus .truncate { white-space: normal; } /* the row the remote is on shows its whole text */

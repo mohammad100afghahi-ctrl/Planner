@@ -22,8 +22,10 @@ const TV_QR_SRI = 'sha384-e9EFD6BGC90bkW9aDV5xbbBfzwN7G8YImHao2lfLVKV/hPB0E0go+H
 if(IN_TV_APP){
   const fit = () => document.documentElement.style.setProperty('--tv-zoom', String(Math.min(innerWidth / TV_W, innerHeight / TV_H)));
   fit();
-  window.addEventListener('resize', fit);
+  window.addEventListener('resize', () => { fit(); tvAfterRender(); });
   document.addEventListener('keydown', tvKey);
+  document.addEventListener('scroll', e => { if(e.target.classList && e.target.classList.contains('tv-list')) tvEdges(e.target); }, true);
+  if(document.fonts) document.fonts.ready.then(tvAfterRender);
   setInterval(tvTick, 5000);
 }
 
@@ -62,6 +64,25 @@ function tvTaskRow(t){
       </span>
     </button>`;
 }
+/* A list taller than its card fades out at the edge that has more rows past
+   it, and a tag at the bottom says how many rows are still below — from
+   across the room a row cut by the card's edge looks like the end of it.
+   tvEdges runs after every repaint, scroll, resize and move of the remote
+   (the row the remote is on grows to its whole text). */
+const TV_MORE = `<p class="tv-more"><span class="flex items-center gap-1.5 rounded-full px-3 py-1 bg-slate-950 border border-slate-800 text-xs font-bold text-slate-400 shadow-lg">${fa('chevron-down', 'text-[10px]')}<span data-more-count></span></span></p>`;
+function tvEdges(list){
+  const top = list.scrollTop, bottom = top + list.clientHeight;
+  list.classList.toggle('tv-fade-top', top > 2);
+  const more = list.scrollHeight - bottom > 2;
+  list.classList.toggle('tv-fade-bottom', more);
+  const count = list.nextElementSibling && list.nextElementSibling.querySelector('[data-more-count]');
+  if(!more || !count) return;
+  // rows cut by the bottom edge or under the fade count as still below (.tv-list is their offsetParent)
+  const below = [...list.querySelectorAll('[data-tvnav]')].filter(el => el.offsetTop + el.offsetHeight > bottom - 12).length;
+  count.textContent = `${fd(below)} مورد دیگه`;
+}
+function tvAfterRender(){ document.querySelectorAll('.tv-list').forEach(tvEdges); }
+
 function tvTasksCard(){
   const d = todayData();
   const label = text => `<p class="text-xs font-black text-slate-600 px-1 pt-2">${text}</p>`;
@@ -73,12 +94,12 @@ function tvTasksCard(){
   ];
   const empty = `<div class="flex-1 flex flex-col items-center justify-center text-slate-600">${fa(d.scheduled.length ? 'circle-check' : 'mug-hot', 'text-5xl mb-4 opacity-40')}<p class="text-sm font-bold">${d.scheduled.length ? 'همه‌ی کارهای امروز انجام شد' : 'برای امروز کاری ثبت نشده'}</p></div>`;
   return `
-    <section class="col-span-7 bg-slate-900 border border-slate-800 rounded-3xl p-5 flex flex-col overflow-hidden">
+    <section class="col-span-7 relative bg-slate-900 border border-slate-800 rounded-3xl p-5 flex flex-col overflow-hidden">
       <div class="flex items-center justify-between mb-4 px-1">
         <h3 class="text-base font-black text-white">برنامه امروز</h3>
         <span class="text-xs font-bold text-slate-500">${openCount ? `${fd(openCount)} کار باز` : ''}${openCount && d.planned ? `، ${formatDuration(d.planned)}` : ''}</span>
       </div>
-      ${list.length ? `<div class="tv-list flex-1 overflow-y-auto space-y-2" data-scroll="tv-tasks">${list.join('')}</div>` : empty}
+      ${list.length ? `<div class="tv-list flex-1 overflow-y-auto space-y-2" data-scroll="tv-tasks">${list.join('')}</div>${TV_MORE}` : empty}
     </section>`;
 }
 function tvStreakCard(){
@@ -122,8 +143,11 @@ function tvDueCard(){
   const due = (briefSections().find(s => s.label === 'سررسیدها') || {}).rows || [];
   if(!due.length) return '';
   return `
-    <div class="tv-grow bg-slate-900 border border-slate-800 rounded-3xl p-4 flex flex-col">
-      <p class="text-xs font-black text-slate-600 px-1 pb-2">سررسیدها</p>
+    <div class="tv-grow relative bg-slate-900 border border-slate-800 rounded-3xl p-4 flex flex-col">
+      <div class="flex items-center justify-between px-1 pb-2">
+        <p class="text-xs font-black text-slate-600">سررسیدها</p>
+        <span class="text-xs font-bold text-slate-500">${fd(due.length)} مورد</span>
+      </div>
       <div class="tv-list flex-1 overflow-y-auto space-y-1" data-scroll="tv-due">
         ${due.map(r => `
           <div tabindex="-1" data-tvnav="due" class="tv-focus flex items-center gap-4 px-3 py-2.5 rounded-2xl">
@@ -134,6 +158,7 @@ function tvDueCard(){
             </span>
           </div>`).join('')}
       </div>
+      ${TV_MORE}
     </div>`;
 }
 function renderTv(){
@@ -190,8 +215,11 @@ function tvKey(e){
   tvLastAt[next.dataset.tvnav] = items.filter(el => el.dataset.tvnav === next.dataset.tvnav).indexOf(next);
   next.focus({ preventScroll:true });
   next.scrollIntoView({ block:'nearest' });
+  tvAfterRender();
   clearTimeout(tvIdleTimer);
-  tvIdleTimer = setTimeout(() => { if(document.activeElement && document.activeElement.dataset.tvnav != null) document.activeElement.blur(); }, 20000);
+  tvIdleTimer = setTimeout(() => {
+    if(document.activeElement && document.activeElement.dataset.tvnav != null){ document.activeElement.blur(); tvAfterRender(); }
+  }, 20000);
 }
 
 /* ---------- signing in: the TV's side ---------- */

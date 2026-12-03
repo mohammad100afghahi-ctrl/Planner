@@ -644,6 +644,7 @@ function render(){
       el.focus({ preventScroll:true });
       el.scrollIntoView({ block:'nearest' });
     }
+    tvAfterRender();
     return;
   }
   // an exercise that has to be done before the app (هوشاور, gate()) takes the whole screen
