@@ -51,6 +51,7 @@ function tvTick(){
   const next = document.getElementById('tv-next');
   const html = next ? tvNextBar() : null;
   if(next && html !== tvNextHtml){ next.innerHTML = html; tvNextHtml = html; }
+  tvSyncNative();
 }
 
 /* ---------- «بعدی»: what's next today with a time on it ----------
@@ -200,7 +201,10 @@ function tvTasksCard(){
     <section class="col-span-7 bg-slate-900 border border-slate-800 rounded-3xl p-5 flex flex-col overflow-hidden">
       <div class="flex items-center justify-between mb-4 px-1">
         <h3 class="text-base font-black text-white">برنامه امروز</h3>
-        <span class="text-xs font-bold text-slate-500">${openCount ? `${fd(openCount)} کار باز` : ''}${openCount && d.planned ? `، ${formatDuration(d.planned)}` : ''}</span>
+        <span class="flex items-center gap-4">
+          <span class="text-xs font-bold text-slate-500">${openCount ? `${fd(openCount)} کار باز` : ''}${openCount && d.planned ? `، ${formatDuration(d.planned)}` : ''}</span>
+          ${tvAppHas('voice') ? `<button type="button" data-tvnav="voice" onclick="tvVoiceStart()" aria-label="کار تازه با صدا" class="tv-focus w-10 h-10 rounded-xl bg-slate-950 border border-slate-800 text-slate-400 flex items-center justify-center">${fa('microphone', 'text-base')}</button>` : ''}
+        </span>
       </div>
       ${list.length ? `<div class="tv-list flex-1 overflow-y-auto space-y-2" data-scroll="tv-tasks">${list.join('')}</div>` : empty}
     </section>`;
@@ -277,6 +281,7 @@ function renderTv(){
     if(timer) return timer;
     state.tvView = null;
   }
+  if(state.tvView === 'lock') return state.tvLockPick ? renderTvLockPick() : renderTvLock();
   const { wd, jalali } = fmtHeaderDate(state.today);
   tvNextHtml = tvNextBar();
   return `
@@ -292,6 +297,7 @@ function renderTv(){
           </div>
           <div id="tv-next" class="flex-1 min-w-0 flex justify-center">${tvNextHtml}</div>
           <div class="flex items-center gap-4 shrink-0">
+            ${tvAppHas('lock') ? tvHeadButton('lock', 'lock', 'قفل تلویزیون', 'tvOpenLock()') : ''}
             ${tvHeadButton('guest', 'user-group', 'حالت مهمان', 'tvGuestOn()')}
             <p id="tv-clock" dir="ltr" class="text-5xl font-black text-white tabular-nums leading-none mr-2">${tvClock()}</p>
           </div>
@@ -305,6 +311,7 @@ function renderTv(){
           </aside>
         </div>
       </div>
+      ${state.tvVoice ? renderTvVoice(state.tvVoice) : ''}
     </div>`;
 }
 
@@ -313,12 +320,15 @@ function renderTv(){
    items and «بعدی», leaving the clock and the date. OK (or Back) brings the
    dashboard back at once; otherwise it comes back by itself after TV_GUEST_MS.
    The app doesn't show its reminder cards meanwhile (tvSyncNative). */
+let tvGuestMem = null; // what this page set; localStorage only carries it across a reload
 function tvGuestUntil(){
-  let until = 0;
-  try{ until = Number(localStorage.getItem(TV_GUEST_KEY)) || 0; }catch(_e){}
-  return until > Date.now() ? until : 0;
+  if(tvGuestMem === null){
+    try{ tvGuestMem = Number(localStorage.getItem(TV_GUEST_KEY)) || 0; }catch(_e){ tvGuestMem = 0; }
+  }
+  return tvGuestMem > Date.now() ? tvGuestMem : 0;
 }
 function tvGuestSet(until){
+  tvGuestMem = until;
   try{ if(until) localStorage.setItem(TV_GUEST_KEY, String(until)); else localStorage.removeItem(TV_GUEST_KEY); }catch(_e){}
   if(document.activeElement && document.activeElement.blur) document.activeElement.blur();
   if(!until) tvFocusWant = 'guest';
@@ -481,7 +491,7 @@ function tvFocus(el){
   el.focus({ preventScroll:true });
   tvAfterRender();
   if(list && list.dataset.pages != null) tvShowPageOf(list, el);
-  else if(list) el.scrollIntoView({ block:'nearest' });
+  else if(list || el.closest('.tv-scroll')) el.scrollIntoView({ block:'nearest' });
   clearTimeout(tvIdleTimer);
   tvIdleTimer = setTimeout(() => {
     if(document.activeElement && document.activeElement.dataset.tvnav != null){ document.activeElement.blur(); tvAfterRender(); }
@@ -506,10 +516,13 @@ function tvFocusRestore(saved){
   if(!el) el = document.querySelector('[data-tvdefault]');
   if(!el) return;
   el.focus({ preventScroll:true });
-  if(tvListOf(el)) el.scrollIntoView({ block:'nearest' });
+  if(tvListOf(el) || el.closest('.tv-scroll')) el.scrollIntoView({ block:'nearest' });
 }
 // the app's Back button (android/tv TvActivity asks this first): true = handled here, false = مدار goes behind the home screen
 function tvBack(){
+  if(state.tvVoice){ tvVoiceClose(); return true; }
+  if(state.tvLockPick){ tvLockPickClose(); return true; }
+  if(state.tvView === 'lock'){ tvCloseLock(); return true; }
   if(state.tvView === 'timer'){ tvCloseTimer(); return true; }
   if(tvGuestUntil()){ tvGuestOff(); return true; }
   return false;
@@ -660,4 +673,352 @@ async function tvApproveConfirm(){
     state.tvApprove = null;
     showSaveError(e.data && e.data.error ? e.data.error : 'تأیید انجام نشد — اینترنتت رو چک کن و کد رو دوباره اسکن کن.');
   }
+}
+
+/* ---------- the TV app's side (android/tv TvBridge, app 1.1 and later) ----------
+   The app gives this site, and only this site (an origin rule there), a
+   MadarTV object: tvCall(op, args) is a promise of its answer, and its own
+   news comes as events (tvAppEvent). An older app has none, and what needs it
+   (cards over other apps, the lock, voice) just isn't there. */
+const tvApp = { seq:0, wait:new Map(), hello:null, synced:'' };
+const tvHasApp = () => IN_TV_APP && typeof window.MadarTV === 'object' && !!window.MadarTV && typeof window.MadarTV.postMessage === 'function';
+const tvAppHas = what => !!(tvApp.hello && tvApp.hello[what]);
+function tvCall(op, args = {}, ms = 15000){
+  if(!tvHasApp()) return Promise.reject(new Error('no app'));
+  const id = ++tvApp.seq;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { tvApp.wait.delete(id); reject(new Error('timeout')); }, ms);
+    tvApp.wait.set(id, { resolve, reject, timer });
+    window.MadarTV.postMessage(JSON.stringify({ id, op, args }));
+  });
+}
+if(tvHasApp()){
+  window.MadarTV.onmessage = e => {
+    let m;
+    try{ m = JSON.parse(e.data); }catch(_e){ return; }
+    if(m.event) return tvAppEvent(m.event);
+    const w = tvApp.wait.get(m.id);
+    if(!w) return;
+    tvApp.wait.delete(m.id);
+    clearTimeout(w.timer);
+    if(m.error) w.reject(new Error(m.error)); else w.resolve(m.ok || {});
+  };
+  tvCall('hello').then(h => { tvApp.hello = h; if(state.tasks) render(); }).catch(() => {});
+  document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible' && state.tvView === 'lock') tvLockRefresh(); });
+}
+function tvAppEvent(name){
+  if(name === 'lock') tvLockRefresh();
+}
+
+/* What the app needs while مدار is behind another app: the reminders still
+   to come (worded here: a task at its time, the class 10 minutes before),
+   whether guest mode is on (no cards then), and one line on what's next for
+   the lock's «an hour of watching» card. Sent only when it changes. */
+function tvNextLine(){
+  const now = Date.now(), today = dateKey(new Date());
+  const x = tvUpcoming(24).find(i => i.at > now && dateKey(new Date(i.at)) === today);
+  if(x) return `بعدی: ${x.title}، ساعت ${hhmm(new Date(x.at))}`;
+  const t = todayData().open[0];
+  return t ? `کار امروز: ${t.title}` : '';
+}
+function tvSyncNative(){
+  if(!tvHasApp() || !state.tasks) return;
+  const items = tvUpcoming(30).map(x => x.id.startsWith('class:')
+    ? { id:x.id, at:x.at - 10 * 60_000, title:x.title, sub:`ساعت ${hhmm(new Date(x.at))}، ۱۰ دقیقهٔ دیگه`, icon:x.icon }
+    : { id:x.id, at:x.at, title:x.title, sub:`ساعت ${hhmm(new Date(x.at))}`, icon:x.icon });
+  const body = { items, guestUntil:tvGuestUntil(), next:tvNextLine() };
+  const key = JSON.stringify(body);
+  if(key === tvApp.synced) return;
+  tvApp.synced = key;
+  tvCall('sync', body).catch(() => { tvApp.synced = ''; });
+}
+
+/* ---------- a task by voice ----------
+   The microphone by «برنامه امروز» (or the remote's search key, if it sends
+   it to apps) asks the TV's own speech recognizer, in Persian; what comes
+   back is read here (tvParseSpoken: when, at what time, what) and shown once
+   for OK before it's saved, with its reminder. */
+async function tvVoiceStart(){
+  if(!tvAppHas('voice') || tvGuestUntil() || state.tvView || state.tvVoice) return;
+  let r;
+  try{ r = await tvCall('voice', {}, 180_000); }catch(_e){ r = {}; }
+  if(!r.text){
+    tvFocusWant = 'voice'; // the recognizer had the screen: the remote comes back to the microphone
+    return r.error === 'unavailable' ? showInfoToast('تشخیص گفتار روی این تلویزیون نیست') : r.error === 'none' ? showInfoToast('چیزی نشنیدم') : render();
+  }
+  state.tvVoice = { heard:r.text, ...tvParseSpoken(r.text, new Date()) };
+  render();
+}
+function tvVoiceClose(){
+  state.tvVoice = null;
+  tvFocusWant = 'voice';
+  render();
+}
+function tvVoiceAgain(){
+  state.tvVoice = null;
+  render();
+  tvVoiceStart();
+}
+async function tvVoiceSave(){
+  const v = state.tvVoice;
+  if(!v) return;
+  const at = v.minutes != null && !v.past ? new Date(new Date(v.date + 'T00:00:00').getTime() + v.minutes * 60_000).toISOString() : null;
+  const t = {
+    id:uid(), title:v.title, notes:'', done:false, completedAt:null, tagIds:[], priority:null, subtasks:[], date:v.date,
+    durationMin:null, actualMin:null, recurringTemplateId:null, ...taskReminderFromRow({ reminder_at:at, reminder_kind:'once' }),
+  };
+  state.tasks.unshift(t);
+  state.tvVoice = null;
+  tvFocusWant = 'voice';
+  render();
+  showInfoToast(v.date === dateKey(new Date()) ? 'به کارهای امروز اضافه شد' : `اضافه شد برای ${tvDayName(v.date)}`);
+  const { error } = await sb.from('tasks').insert({ id:t.id, title:t.title, date:t.date, done:false, reminder_at:at, reminder_kind:'once', reminder_lead_days:0 });
+  if(error) writeFailed('tv voice task', error);
+}
+function tvDayName(key){
+  const today = dateKey(new Date());
+  if(key === today) return 'امروز';
+  if(key === enAddDays(today, 1)) return 'فردا';
+  if(key === enAddDays(today, 2)) return 'پس‌فردا';
+  return `${['یک‌شنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنج‌شنبه', 'جمعه', 'شنبه'][enWeekday(key)]} ${jDate(key)}`;
+}
+function renderTvVoice(v){
+  const time = v.minutes == null ? '' : fd(`${String(Math.floor(v.minutes / 60)).padStart(2, '0')}:${String(v.minutes % 60).padStart(2, '0')}`);
+  const button = (nav, label, icon, onclick, primary) => `
+    <button type="button" data-tvnav="${nav}" ${primary ? 'data-tvdefault' : ''} onclick="${onclick}" class="tv-focus px-6 py-3 rounded-2xl text-base font-black flex items-center gap-3 ${primary ? 'bg-indigo-600 text-white' : 'bg-slate-950 border border-slate-800 text-slate-400'}">${fa(icon)} ${label}</button>`;
+  return `
+    <div class="tv-modal">
+      <div class="tv-modal-card bg-slate-900 border border-slate-800 rounded-3xl p-8">
+        <p class="text-xs font-black text-slate-500 flex items-center gap-2 mb-4">${fa('microphone', 'text-indigo-400')} کار تازه</p>
+        <p class="text-3xl font-black text-white leading-tight mb-4" dir="auto">${esc(v.title)}</p>
+        <div class="space-y-2 mb-6">
+          <p class="text-base font-bold text-slate-300 flex items-center gap-3">${fa('calendar', 'text-indigo-400 w-5')} ${tvDayName(v.date)}</p>
+          ${time ? `<p class="text-base font-bold ${v.past ? 'text-slate-500' : 'text-slate-300'} flex items-center gap-3">${fa('bell', 'text-indigo-400 w-5')} ${v.past ? `ساعت ${time} گذشته؛ بدون یادآوری` : `یادآوری ساعت ${time}`}</p>` : ''}
+        </div>
+        <p class="text-xs font-bold text-slate-600 mb-6 truncate" dir="auto">«${esc(v.heard)}»</p>
+        <div class="flex items-center gap-3">
+          ${button('voice-save', 'ثبت', 'check', 'tvVoiceSave()', true)}
+          ${button('voice-again', 'دوباره بگو', 'microphone', 'tvVoiceAgain()', false)}
+          ${button('voice-cancel', 'لغو', 'xmark', 'tvVoiceClose()', false)}
+        </div>
+      </div>
+    </div>`;
+}
+/* «فردا ساعت پنج نون بخرم» → { title:'نون بخرم', date:<tomorrow>, minutes:17*60 }.
+   When: امروز/امشب، فردا، پس‌فردا، a weekday (the next one), «۳ روز دیگه».
+   Time: «ساعت ۵»، «ساعت پنج و نیم»، «۱۷:۳۰», with صبح/ظهر/بعدازظهر/عصر/شب.
+   A bare «ساعت ۵» is the next 5 o'clock still to come (today 17:00 if it's
+   afternoon, else…), and on another day 1–6 is the afternoon and 7–11 the
+   morning. No day = today, or tomorrow when the time has passed. The rest,
+   less «یادم بنداز که», is the title. */
+const TV_WORD_NUM = { 'یک':1, 'یه':1, 'دو':2, 'سه':3, 'چهار':4, 'پنج':5, 'شش':6, 'شیش':6, 'هفت':7, 'هشت':8, 'نه':9, 'ده':10, 'یازده':11, 'دوازده':12 };
+const TV_NUM_WORD = Object.keys(TV_WORD_NUM).sort((a, b) => b.length - a.length).join('|');
+const TV_WEEKDAY = { 'یکشنبه':0, 'دوشنبه':1, 'سهشنبه':2, 'چهارشنبه':3, 'پنجشنبه':4, 'جمعه':5, 'شنبه':6 };
+function tvParseSpoken(text, now){
+  let s = ' ' + toEnDigits(String(text)).replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[\u200f\u200e]/g, '')
+    .replace(/[،,.!؟?«»"]/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
+  const cut = re => { const m = s.match(re); if(m) s = s.replace(m[0], ' '); return m; };
+  const num = w => /^\d+$/.test(w) ? Number(w) : TV_WORD_NUM[w];
+  const today = dateKey(now);
+  let days = null, night = false, period = null, m;
+  if(cut(/ پس[ \u200c]?فردا /)) days = 2;
+  else if(cut(/ فردا /)) days = 1;
+  else if((m = cut(/ (امروز|امشب) /))){ days = 0; night = m[1] === 'امشب'; }
+  else if((m = cut(new RegExp(` (\\d+|${TV_NUM_WORD}) روز (دیگه|دیگر|بعد) `)))) days = num(m[1]);
+  else if((m = cut(/ ((?:یک|دو|سه|چهار|پنج)[ \u200c]?شنبه|جمعه|شنبه)( (بعد|دیگه|آینده))? /))){
+    days = ((TV_WEEKDAY[m[1].replace(/[ \u200c]/g, '')] - now.getDay() + 7) % 7) || 7;
+  }
+  if((m = cut(/ (صبح|ظهر|بعد[ \u200c]?از[ \u200c]?ظهر|عصر|شب) /))) period = m[1].replace(/[ \u200c]/g, '');
+  let hour = null, minute = 0;
+  if((m = cut(/ (?:ساعت )?(\d{1,2}):(\d{2}) /))){ hour = Number(m[1]); minute = Number(m[2]); }
+  else if((m = cut(new RegExp(` ساعت (\\d{1,2}|${TV_NUM_WORD})(?: و (نیم|ربع|\\d{1,2})(?: دقیقه)?)? `)))){
+    hour = num(m[1]);
+    minute = m[2] === 'نیم' ? 30 : m[2] === 'ربع' ? 15 : m[2] ? Number(m[2]) : 0;
+  }
+  if(hour != null && (hour > 23 || minute > 59)) hour = null;
+  let candidates = null; // a bare hour: morning or afternoon, decided below
+  if(hour != null && hour <= 12){
+    if(period === 'صبح'){ if(hour === 12) hour = 0; }
+    else if(period === 'ظهر'){ if(hour <= 4) hour += 12; }
+    else if(period === 'بعدازظهر' || period === 'عصر'){ if(hour < 12) hour += 12; }
+    else if(period === 'شب' || night){ if(hour >= 6 && hour < 12) hour += 12; else if(hour === 12) hour = 0; }
+    else if(hour >= 1 && hour <= 11) candidates = [hour, hour + 12];
+  }
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  let minutes = hour == null ? null : hour * 60 + minute;
+  if(candidates){
+    const at = candidates.map(h => h * 60 + minute);
+    if(days === null || days === 0){
+      const later = at.find(x => x > nowMin);
+      if(later != null){ minutes = later; if(days === null) days = 0; }
+      else if(days === null){ days = 1; minutes = hour <= 6 ? at[1] : at[0]; }
+      else minutes = at[1];
+    } else minutes = hour <= 6 ? at[1] : at[0];
+  }
+  if(days === null) days = minutes != null && minutes <= nowMin ? 1 : 0;
+  const date = enAddDays(today, days);
+  const past = minutes != null && date === today && minutes <= nowMin;
+  s = s.replace(/ (یادم (بنداز|بیار|باشه)|یادآوری کن|بهم یادآوری کن|یادآوری)( که)? /g, ' ');
+  let title = toFaDigits(s.replace(/\s+/g, ' ').trim().replace(/^(که|باید) /, '').trim());
+  if(!title) title = String(text).trim();
+  return { title, date, minutes, past };
+}
+
+/* ---------- the TV's lock (android/tv lock/: TvLock, TvLockService) ----------
+   A page of the dashboard (the lock button by the clock), the TV's version
+   of the phone's «قفل»: which apps count as watching (the user picks them,
+   nothing is set in code), how long a day, the closed hours, and the gentle
+   «an hour of watching» card. Everything lives on the TV; this page only asks
+   the app. Whatever lets more watching through, the app asks the password
+   for in its own dialog (the same person holds it as the phone's, and types
+   it here once), so this page never sees it. */
+const TV_LOCK_LIMITS = [0, 30, 60, 120, 180, 240];
+const TV_LOCK_NUDGES = [0, 30, 60, 120];
+const TV_LOCK_FROM = [-1, 22 * 60, 23 * 60, 0, 60];
+const TV_LOCK_TO = [6 * 60, 7 * 60, 8 * 60];
+async function tvOpenLock(){
+  state.tvView = 'lock';
+  state.tvLockPick = null;
+  render();
+  await tvLockRefresh();
+}
+function tvCloseLock(){
+  state.tvView = null;
+  state.tvLockPick = null;
+  tvFocusWant = 'lock';
+  render();
+}
+async function tvLockRefresh(){
+  if(state.tvView !== 'lock') return;
+  try{ state.tvLock = await tvCall('lock.state'); }catch(_e){ state.tvLock = { error:true }; }
+  if(state.tvView === 'lock') render();
+}
+async function tvLockDo(op, args){
+  try{
+    const r = await tvCall(op, args);
+    if(r && r.service !== undefined){ state.tvLock = r; render(); }
+  }catch(_e){ showInfoToast('نشد؛ دوباره بزن'); }
+}
+const tvLockSet = change => tvLockDo('lock.set', change);
+const tvMinLabel = m => m === 0 ? 'خاموش' : m < 60 ? `${fd(m)} دقیقه` : m % 60 ? `${fd(Math.floor(m / 60))} ساعت و ${fd(m % 60)} دقیقه` : `${fd(m / 60)} ساعت`;
+const tvClockLabel = m => fd(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+function tvLockChip(nav, label, on, onclick){
+  return `<button type="button" data-tvnav="${nav}" onclick="${onclick}" aria-pressed="${on}" class="tv-focus px-4 py-2 rounded-xl text-sm font-black border ${on ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-slate-950 border-slate-800 text-slate-400'}">${label}</button>`;
+}
+function tvLockCard(title, sub, inner){
+  return `
+    <section class="bg-slate-900 border border-slate-800 rounded-3xl p-5">
+      <div class="flex items-center justify-between mb-3 px-1">
+        <h3 class="text-sm font-black text-white">${title}</h3>
+        ${sub ? `<span class="text-xs font-bold text-slate-500">${sub}</span>` : ''}
+      </div>
+      ${inner}
+    </section>`;
+}
+function tvLockPage(title, right, body){
+  return `
+    <div class="tv-screen bg-slate-950">
+      <div class="tv-stage flex flex-col gap-4">
+        <header class="flex items-center gap-4">
+          <button type="button" data-tvnav="lock-back" onclick="tvBack()" aria-label="برگشت" class="tv-focus w-12 h-12 rounded-2xl bg-slate-900 border border-slate-800 text-slate-400 flex items-center justify-center">${fa('arrow-right', 'text-lg')}</button>
+          <div class="w-12 h-12 bg-indigo-500/10 rounded-2xl flex items-center justify-center text-indigo-400 border border-indigo-500/20">${fa('lock', 'text-lg')}</div>
+          <h1 class="text-2xl font-black text-white flex-1">${title}</h1>
+          ${right}
+        </header>
+        ${body}
+      </div>
+    </div>`;
+}
+function renderTvLock(){
+  const st = state.tvLock;
+  if(!st || st.error) return tvLockPage('قفل تلویزیون', '', `<div class="flex-1 flex items-center justify-center text-sm font-bold text-slate-500">${st ? 'اپ جواب نداد؛ دوباره باز کن' : 'یه لحظه…'}</div>`);
+  const now = Date.now(), open = st.openUntil > st.now;
+  const pill = (text, tone) => `<span class="text-xs font-black px-3 py-1.5 rounded-full border ${tone}">${text}</span>`;
+  const right = !st.service ? pill('خاموش', 'text-rose-400 bg-rose-500/10 border-rose-500/20')
+    : open ? pill(`تا ${tvClockLabel(new Date(now + st.openUntil - st.now).getHours() * 60 + new Date(now + st.openUntil - st.now).getMinutes())} بازه`, 'text-amber-400 bg-amber-500/10 border-amber-500/20')
+    : pill(st.password ? 'روشن، با رمز' : 'روشن، بی‌رمز', 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20');
+  const off = st.service ? '' : `
+    <div class="bg-rose-500/5 border border-rose-500/20 rounded-3xl p-5 flex items-center gap-4">
+      <p class="flex-1 text-sm font-bold text-slate-300 leading-relaxed">قفل وقتی کار می‌کنه که «قفل مدار» توی تنظیمات تلویزیون ← دسترسی‌پذیری روشن باشه.</p>
+      <button type="button" data-tvnav="lock-a11y" data-tvdefault onclick="tvLockDo('lock.settings')" class="tv-focus px-6 py-3 rounded-2xl bg-indigo-600 text-white text-sm font-black">باز کردن تنظیمات</button>
+    </div>`;
+  const limits = TV_LOCK_LIMITS.includes(st.limitMin) ? TV_LOCK_LIMITS : [...TV_LOCK_LIMITS, st.limitMin].sort((a, b) => a - b);
+  const nudges = TV_LOCK_NUDGES.includes(st.nudgeMin) ? TV_LOCK_NUDGES : [...TV_LOCK_NUDGES, st.nudgeMin].sort((a, b) => a - b);
+  const hasHours = st.from >= 0 && st.to >= 0;
+  const froms = TV_LOCK_FROM.includes(hasHours ? st.from : -1) ? TV_LOCK_FROM : [...TV_LOCK_FROM, st.from];
+  const tos = TV_LOCK_TO.includes(st.to) || !hasHours ? TV_LOCK_TO : [...TV_LOCK_TO, st.to];
+  const apps = st.apps.length
+    ? `<div class="flex flex-wrap gap-2 mb-3">${st.apps.map(a => `<span class="text-xs font-bold text-slate-300 bg-slate-950 border border-slate-800 px-3 py-1.5 rounded-xl" dir="auto">${esc(a.label)}</span>`).join('')}</div>`
+    : '<p class="text-xs font-bold text-slate-500 mb-3 px-1">هنوز برنامه‌ای انتخاب نشده؛ تا انتخاب نکنی چیزی بسته نمی‌شه.</p>';
+  const body = `
+    <div class="tv-scroll flex-1 overflow-y-auto space-y-4">
+      ${off}
+      <div class="grid grid-cols-2 gap-4">
+        <div class="space-y-4">
+          ${tvLockCard('برنامه‌های تماشا', `امروز: ${tvMinLabel(st.usedMin) === 'خاموش' ? '۰ دقیقه' : tvMinLabel(st.usedMin)}`, `
+            ${apps}
+            <button type="button" data-tvnav="lock-apps" ${st.service ? 'data-tvdefault' : ''} onclick="tvLockPickOpen()" class="tv-focus px-5 py-2.5 rounded-xl bg-slate-800 text-slate-100 text-sm font-black flex items-center gap-2">${fa('list-check')} انتخاب برنامه‌ها</button>`)}
+          ${tvLockCard('یادآوری تماشا', 'یه کارت، بدون بستن', `<div class="flex flex-wrap gap-2">${nudges.map(m => tvLockChip(`lock-nudge-${m}`, m === 0 ? 'خاموش' : `هر ${tvMinLabel(m)}`, st.nudgeMin === m, `tvLockSet({nudgeMin:${m}})`)).join('')}</div>`)}
+          ${tvLockCard('رمز', '', `
+            <p class="text-xs font-bold text-slate-400 leading-relaxed mb-3 px-1">${st.password
+              ? 'هر چیزی که تماشای بیشتری می‌ده رمز می‌خواد؛ رمز فقط توی پنجرهٔ خود اپ زده می‌شه.'
+              : 'بی‌رمز، هر تغییری آزاده. کسی که رمز «قفل» گوشی دستشه، همون رمز رو اینجا یه بار بزنه.'}</p>
+            ${st.resetAt ? `<p class="text-xs font-bold text-amber-400 mb-3 px-1">رمز ${fd(Math.max(1, Math.ceil((st.resetAt - st.now) / 86_400_000)))} روز دیگه برداشته می‌شه</p>` : ''}
+            <div class="flex flex-wrap gap-2">
+              ${tvLockChip('lock-pw', st.password ? 'عوض کردن رمز' : 'گذاشتن رمز', false, "tvLockDo('lock.password')")}
+              ${st.password ? tvLockChip('lock-unpw', 'برداشتن رمز', false, "tvLockDo('lock.unpassword')") : ''}
+              ${st.password ? tvLockChip('lock-lost', 'رمز رو گم کردم', false, "tvLockDo('lock.lost')") : ''}
+            </div>`)}
+        </div>
+        <div class="space-y-4">
+          ${tvLockCard('سقف روزانه', st.limitMin ? `امروز ${tvMinLabel(Math.max(0, st.limitMin - st.usedMin)) === 'خاموش' ? 'تموم شده' : `${tvMinLabel(Math.max(0, st.limitMin - st.usedMin))} مونده`}` : '', `<div class="flex flex-wrap gap-2">${limits.map(m => tvLockChip(`lock-limit-${m}`, tvMinLabel(m), st.limitMin === m, `tvLockSet({limitMin:${m}})`)).join('')}</div>`)}
+          ${tvLockCard('ساعت‌های بسته', '', `
+            <div class="flex items-center gap-3 mb-3"><span class="text-xs font-black text-slate-500 w-6">از</span><div class="flex flex-wrap gap-2">${froms.map(m => tvLockChip(`lock-from-${m}`, m < 0 ? 'خاموش' : tvClockLabel(m), (hasHours ? st.from : -1) === m, m < 0 ? 'tvLockSet({from:-1,to:-1})' : `tvLockSet({from:${m},to:${hasHours ? st.to : 7 * 60}})`)).join('')}</div></div>
+            ${hasHours ? `<div class="flex items-center gap-3"><span class="text-xs font-black text-slate-500 w-6">تا</span><div class="flex flex-wrap gap-2">${tos.map(m => tvLockChip(`lock-to-${m}`, tvClockLabel(m), st.to === m, `tvLockSet({from:${st.from},to:${m}})`)).join('')}</div></div>` : ''}`)}
+          ${open ? tvLockCard('باز با رمز', '', tvLockChip('lock-close', 'بستن همین الان', false, "tvLockDo('lock.close')")) : ''}
+        </div>
+      </div>
+    </div>`;
+  return tvLockPage('قفل تلویزیون', right, body);
+}
+async function tvLockPickOpen(){
+  state.tvLockPick = { apps:null, chosen:(state.tvLock.apps || []).map(a => a.pkg) };
+  render();
+  let apps = [];
+  try{ apps = (await tvCall('lock.apps', {}, 30_000)).apps || []; }catch(_e){}
+  if(state.tvLockPick) state.tvLockPick.apps = apps;
+  render();
+}
+function tvLockPickClose(){
+  state.tvLockPick = null;
+  tvFocusWant = 'lock-apps';
+  render();
+}
+function tvLockPickToggle(i){
+  const p = state.tvLockPick, pkg = p && p.apps[i] && p.apps[i].pkg;
+  if(!pkg) return;
+  p.chosen = p.chosen.includes(pkg) ? p.chosen.filter(x => x !== pkg) : [...p.chosen, pkg];
+  render();
+}
+function tvLockPickSave(){
+  const chosen = state.tvLockPick.chosen;
+  tvLockPickClose();
+  tvLockSet({ apps:chosen });
+}
+function renderTvLockPick(){
+  const p = state.tvLockPick;
+  const right = `
+    <button type="button" data-tvnav="pick-save" onclick="tvLockPickSave()" class="tv-focus px-6 py-3 rounded-2xl bg-indigo-600 text-white text-sm font-black flex items-center gap-2">${fa('check')} ذخیره</button>`;
+  const body = !p.apps ? '<div class="flex-1 flex items-center justify-center text-sm font-bold text-slate-500">یه لحظه…</div>'
+    : !p.apps.length ? '<div class="flex-1 flex items-center justify-center text-sm font-bold text-slate-500">برنامه‌ای پیدا نشد</div>'
+    : `<div class="tv-scroll flex-1 overflow-y-auto"><div class="grid grid-cols-4 gap-3">${p.apps.map((a, i) => {
+      const on = p.chosen.includes(a.pkg);
+      return `
+        <button type="button" data-tvnav="pick-${i}" ${i === 0 ? 'data-tvdefault' : ''} onclick="tvLockPickToggle(${i})" aria-pressed="${on}" class="tv-focus flex items-center gap-3 p-3 rounded-2xl border text-right ${on ? 'bg-indigo-600/15 border-indigo-500/40' : 'bg-slate-900 border-slate-800'}">
+          ${a.icon ? `<img src="${ea(a.icon)}" alt="" class="w-9 h-9 rounded-xl shrink-0">` : `<span class="w-9 h-9 rounded-xl bg-slate-800 shrink-0"></span>`}
+          <span class="flex-1 min-w-0 text-sm font-bold ${on ? 'text-white' : 'text-slate-300'} truncate" dir="auto">${esc(a.label)}</span>
+          <span class="w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${on ? 'bg-indigo-600 text-white' : 'border-2 border-slate-700'}">${on ? fa('check', 'text-xs') : ''}</span>
+        </button>`;
+    }).join('')}</div></div>`;
+  return tvLockPage('برنامه‌های تماشا', right, body);
 }

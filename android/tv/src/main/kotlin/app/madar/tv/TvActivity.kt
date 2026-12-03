@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.speech.RecognizerIntent
 import android.util.Log
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -36,6 +37,7 @@ class TvActivity : Activity() {
   private lateinit var web: WebView
   private val main = Handler(Looper.getMainLooper())
   private var offline = false
+  private var heard: ((String, String) -> Unit)? = null
 
   @SuppressLint("SetJavaScriptEnabled")
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -53,13 +55,53 @@ class TvActivity : Activity() {
     }
     setContentView(web)
     web.requestFocus()
+    // before the first page: the site's MadarTV object is put on each page as it starts
+    TvBridge(this).install(web)
     if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) web.loadUrl(BuildConfig.SITE_URL)
     StayService.start(this)
     askOverlayOnce()
-    // Back leaves مدار running behind the home screen instead of closing it
+    // Back first closes what the page has open (its tvBack); on the dashboard مدار goes behind
+    // the home screen instead of closing
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { moveTaskToBack(true) }
+      onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
     }
+  }
+
+  private fun back() {
+    if (offline) return run { moveTaskToBack(true) }
+    web.evaluateJavascript("typeof tvBack === 'function' && tvBack() === true") { handled ->
+      if (handled != "true") moveTaskToBack(true)
+    }
+  }
+
+  /** Speech to text in Persian, through the TV's own recognizer (Google's on Google TV). */
+  fun canListen() = speech().resolveActivity(packageManager) != null
+
+  private fun speech() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
+    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "fa-IR")
+    .putExtra(RecognizerIntent.EXTRA_PROMPT, getString(R.string.voice_prompt))
+    .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+
+  /** [onHeard] gets the words, or "" and why not: cancel / none / unavailable. */
+  fun listen(onHeard: (String, String) -> Unit) = main.post {
+    heard?.invoke("", "cancel")
+    heard = onHeard
+    if (runCatching { startActivityForResult(speech(), VOICE) }.isFailure) {
+      heard = null
+      onHeard("", "unavailable")
+    }
+  }
+
+  @Deprecated("Deprecated in Java")
+  override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    super.onActivityResult(requestCode, resultCode, data)
+    if (requestCode != VOICE) return
+    val text = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty().trim()
+    val cb = heard ?: return
+    heard = null
+    cb(text, if (resultCode != RESULT_OK) "cancel" else if (text.isEmpty()) "none" else "")
   }
 
   override fun onSaveInstanceState(outState: Bundle) {
@@ -95,11 +137,14 @@ class TvActivity : Activity() {
   }
 
   @Deprecated("Deprecated in Java")
-  override fun onBackPressed() {
-    moveTaskToBack(true)
-  }
+  override fun onBackPressed() = back()
 
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    // the remote's search / microphone key: add a task by voice (when the remote sends it to apps at all)
+    if (event.keyCode == KeyEvent.KEYCODE_SEARCH) {
+      if (event.action == KeyEvent.ACTION_UP && !offline) web.evaluateJavascript("typeof tvVoiceStart === 'function' && tvVoiceStart()", null)
+      return true
+    }
     // the remote's OK button is Enter for the page (a ticked task is a click on its button)
     if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
       return web.dispatchKeyEvent(KeyEvent(event.downTime, event.eventTime, event.action, KeyEvent.KEYCODE_ENTER, event.repeatCount, event.metaState))
@@ -161,6 +206,7 @@ class TvActivity : Activity() {
   companion object {
     private const val TAG = "MadarTv"
     private const val RETRY_MS = 15_000L
+    private const val VOICE = 7
 
     /** StayService only brings the app back when it isn't already on screen. */
     @Volatile var onScreen = false

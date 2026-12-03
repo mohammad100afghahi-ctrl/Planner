@@ -641,6 +641,7 @@ function render(){
     restoreScrolls(tvScrolls);
     tvFocusRestore(focus);
     tvAfterRender();
+    tvSyncNative();
     return;
   }
   // an exercise that has to be done before the app (هوشاور, gate()) takes the whole screen

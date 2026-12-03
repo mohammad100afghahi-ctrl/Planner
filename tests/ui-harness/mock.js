@@ -16,6 +16,47 @@
   // app=tv: look like the Google TV app (android/tv: WebView + MadarTV in the user agent); open at 960×540
   if(opts.app === 'tv'){
     Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (Linux; Android 14; BRAVIA) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/133.0.0.0 Mobile Safari/537.36 MadarTV/1' });
+    if(opts.tvapp !== '0' && !window.MadarTV) fakeTvApp(); // tvapp=0 = the 1.0 app, with no MadarTV bridge; the real app (emulator) brings its own
+  }
+  // the TV app's side (android/tv TvBridge), in memory. voice=<words> is what the microphone «hears»;
+  // tvlockpw=1 = a password is set (a loosening then «asks» and is approved 600 ms later); tvlock=0 = service off
+  function fakeTvApp(){
+    const svg = (c, t) => 'data:image/svg+xml;base64,' + btoa(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="12" fill="${c}"/><text x="24" y="31" font-size="20" text-anchor="middle" fill="#fff" font-family="sans-serif">${t}</text></svg>`);
+    const apps = [['com.google.android.youtube.tv','YouTube','#FF0000'], ['com.netflix.ninja','Netflix','#E50914'], ['com.amazon.amazonvideo.livingroom','Prime Video','#00A8E1'],
+      ['com.google.android.apps.tv.launcherx','Google TV','#4285F4'], ['com.spotify.tv.android','Spotify','#1DB954'], ['com.google.android.tv.remote.service','Remote','#5F6368'],
+      ['org.videolan.vlc','VLC','#FF8800'], ['com.plexapp.android','Plex','#E5A00D'], ['com.android.vending','Play Store','#01875F']]
+      .map(([pkg, label, c]) => ({ pkg, label, icon:svg(c, label[0]) }));
+    const st = { service: opts.tvlock !== '0', password: opts.tvlockpw === '1', openUntil:0, resetAt:0,
+      apps:['com.google.android.youtube.tv', 'com.netflix.ninja'], limitMin:120, nudgeMin:60, from:23 * 60, to:7 * 60, usedMin:47 };
+    const snap = () => ({ service:st.service, running:st.service, password:st.password, waitMs:0, resetAt:st.resetAt, now:Date.now(), openUntil:st.openUntil,
+      apps:st.apps.map(p => ({ pkg:p, label:(apps.find(a => a.pkg === p) || { label:p }).label })), limitMin:st.limitMin, nudgeMin:st.nudgeMin, from:st.from, to:st.to, usedMin:st.usedMin });
+    const looser = a => (a.apps && st.apps.some(p => !a.apps.includes(p))) || (a.limitMin !== undefined && st.limitMin > 0 && (a.limitMin === 0 || a.limitMin > st.limitMin)) ||
+      ((a.from !== undefined || a.to !== undefined) && st.from >= 0 && (a.from < 0 || a.from > st.from || a.to < st.to));
+    const bridge = { onmessage:null, log:[], postMessage(raw){
+      const m = JSON.parse(raw); bridge.log.push(m);
+      const answer = ok => setTimeout(() => bridge.onmessage && bridge.onmessage({ data:JSON.stringify({ id:m.id, ok }) }), 60);
+      const event = name => setTimeout(() => bridge.onmessage && bridge.onmessage({ data:JSON.stringify({ event:name }) }), 600);
+      const a = m.args || {};
+      switch(m.op){
+        case 'hello': return answer({ version:3, voice:true, lock:true });
+        case 'sync': window.__tvSync = a; return answer({});
+        case 'voice': return setTimeout(() => bridge.onmessage({ data:JSON.stringify({ id:m.id, ok: opts.voice ? { text:opts.voice } : { error:'none' } }) }), 400);
+        case 'lock.state': return answer(snap());
+        case 'lock.apps': return answer({ apps });
+        case 'lock.set': {
+          const apply = () => { for(const k of ['apps', 'limitMin', 'nudgeMin', 'from', 'to']) if(a[k] !== undefined) st[k] = a[k]; };
+          if(st.password && looser(a)){ event('lock'); setTimeout(apply, 500); return answer({ needPassword:true }); }
+          apply(); return answer(snap());
+        }
+        case 'lock.close': st.openUntil = 0; return answer(snap());
+        case 'lock.password': setTimeout(() => { st.password = true; }, 500); event('lock'); return answer({});
+        case 'lock.unpassword': setTimeout(() => { st.password = false; }, 500); event('lock'); return answer({});
+        case 'lock.lost': setTimeout(() => { st.resetAt = Date.now() + 7 * 86400000; }, 500); event('lock'); return answer({});
+        case 'lock.settings': st.service = true; return answer({});
+        default: return setTimeout(() => bridge.onmessage({ data:JSON.stringify({ id:m.id, error:'unknown op' }) }), 60);
+      }
+    } };
+    window.MadarTV = bridge;
   }
   function fakePhone(){
     const svg = (c, t) => 'data:image/svg+xml;base64,' + btoa(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="12" fill="${c}"/><text x="24" y="31" font-size="20" text-anchor="middle" fill="#fff" font-family="sans-serif">${t}</text></svg>`);

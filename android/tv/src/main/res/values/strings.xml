@@ -8,4 +8,55 @@
   <string name="overlay_text">برای اینکه با روشن شدن تلویزیون مدار خودش بیاد روی صفحه، اندروید یه اجازه می‌خواد: «نمایش روی برنامه‌های دیگر». توی صفحهٔ بعد «مدار» رو روشن کن.</string>
   <string name="overlay_go">برو به تنظیمات</string>
   <string name="overlay_later">بعداً</string>
+  <!-- TvCard: a card over whatever is playing -->
+  <string name="card_reminder">مدار · یادآوری</string>
+  <string name="card_lock">مدار · تماشا</string>
+  <string name="card_limit_soon">%1$s از وقت تماشای امروز مونده</string>
+  <string name="card_hours_soon">از ساعت %1$s تماشا بسته می‌شه</string>
+  <string name="card_nudge">%1$s تماشا، یه‌سره</string>
+
+  <!-- the TV's lock (lock/) -->
+  <string name="lock_service_label">قفل مدار</string>
+  <string name="lock_service_description">مدار با این، زمانی رو که برنامه‌های تماشا (همونایی که خودت توی مدار انتخاب کردی) روی صفحه‌ان می‌شمره، سر سقف روزانه یا توی ساعت‌های بسته جلوشون رو می‌گیره، و وقتی رمز گذاشته شده صفحه‌هایی رو که قفل رو خاموش می‌کنن می‌بنده. چیزی از صفحه ذخیره یا جایی فرستاده نمی‌شه.</string>
+  <string name="block_limit_title">وقت تماشای امروز تموم شد</string>
+  <string name="block_limit_chip">سقف امروز: %1$s</string>
+  <string name="block_hours_title">الان وقت تماشا نیست</string>
+  <string name="block_hours_chip">تا ساعت %1$s بسته‌ست</string>
+  <string name="block_tamper_title">این صفحه با رمز باز می‌شه</string>
+  <string name="block_tamper_text">تنظیماتی که قفل رو خاموش می‌کنن</string>
+  <string name="block_to_madar">برگشت به مدار</string>
+  <string name="block_more">وقت بیشتر</string>
+  <string name="block_open_settings">باز کردن با رمز</string>
+  <string name="ok">باشه</string>
+  <string name="cancel">لغو</string>
+  <string name="pw_title">رمز قفل</string>
+  <string name="pw_hint">رمز</string>
+  <string name="pw_what">با این رمز %1$s.</string>
+  <string name="pw_open">باز کن</string>
+  <string name="pw_wrong">رمز درست نیست</string>
+  <string name="pw_wait">چند بار رمز اشتباه زده شد. %1$s دیگه دوباره امتحان کن.</string>
+  <string name="pw_lost">رمز رو گم کردم</string>
+  <string name="pw_lost_text">اگه رمز گم شده، ۷ روز بعد از الان خودش برداشته می‌شه و قفل بی‌رمز می‌مونه. تا اون موقع همه‌چیز مثل الانه. شروع کنم؟</string>
+  <string name="pw_lost_start">شروع ۷ روز</string>
+  <string name="pw_lost_running">رمز %1$s دیگه برداشته می‌شه.</string>
+  <string name="pw_lost_cancel">لغو کن، رمز پیدا شد</string>
+  <string name="pw_change_what">رمز عوض می‌شه</string>
+  <string name="pw_set_title">رمز قفل تلویزیون</string>
+  <string name="pw_set_text">کسی که رمز دستشه اینجا بزنه (دست‌کم %1$s حرف). از این به بعد شل کردن قفل همین رمز رو می‌خواد.</string>
+  <string name="pw_new">رمز تازه</string>
+  <string name="pw_again">دوباره همون رمز</string>
+  <string name="pw_save">ذخیره</string>
+  <string name="pw_short">رمز دست‌کم %1$s حرف باشه</string>
+  <string name="pw_mismatch">دو تا رمز یکی نیستن</string>
+  <string name="pw_what_more">تماشا تا ساعت %1$s باز می‌شه</string>
+  <string name="pw_what_settings">صفحه‌های تنظیمات مدار %1$s دقیقه باز می‌شن</string>
+  <string name="pw_what_clear">رمز برداشته می‌شه و قفل بی‌رمز می‌مونه</string>
+  <string name="pw_what_apps">«%1$s» از برنامه‌های تماشا بیرون می‌ره</string>
+  <string name="pw_what_no_limit">سقف روزانه برداشته می‌شه</string>
+  <string name="pw_what_limit">سقف روزانه از %1$s به %2$s می‌ره</string>
+  <string name="pw_what_no_hours">ساعت‌های بسته برداشته می‌شن</string>
+  <string name="pw_what_hours">ساعت‌های بسته می‌شن %1$s تا %2$s</string>
+
+  <!-- adding a task by voice (TvActivity.listen) -->
+  <string name="voice_prompt">بگو چی کار و کی، مثلاً «فردا ساعت پنج نون بخرم»</string>
 </resources>

@@ -17,6 +17,8 @@
   <!-- self-update from GitHub Releases (TvUpdater) -->
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
   <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+  <!-- the TV's lock: the apps to choose from, and the settings app's own words (lock/Guard) -->
+  <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
   <application
     android:allowBackup="false"
@@ -56,6 +58,28 @@
         <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
       </intent-filter>
     </receiver>
+
+    <!-- the TV's lock: a page of its own over a closed app (lock/TvLockService) -->
+    <activity
+      android:name=".lock.BlockActivity"
+      android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|density"
+      android:excludeFromRecents="true"
+      android:exported="false"
+      android:launchMode="singleTop"
+      android:screenOrientation="landscape" />
+
+    <service
+      android:name=".lock.TvLockService"
+      android:exported="true"
+      android:label="@string/lock_service_label"
+      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+      <intent-filter>
+        <action android:name="android.accessibilityservice.AccessibilityService" />
+      </intent-filter>
+      <meta-data
+        android:name="android.accessibilityservice"
+        android:resource="@xml/tv_lock_service" />
+    </service>
 
     <receiver
       android:name=".InstallResultReceiver"

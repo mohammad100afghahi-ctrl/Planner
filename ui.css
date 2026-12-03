@@ -136,6 +136,8 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .tv-dots i { width: 8px; height: 8px; border-radius: 99px; background-color: rgb(var(--t-slate-600) / .35); transition: width .3s, background-color .3s; }
 .tv-dots i.on { width: 22px; background-color: rgb(var(--t-indigo-500)); }
 .tv-list::-webkit-scrollbar { display: none; }
+.tv-scroll { scrollbar-width: none; } /* a page taller than the screen (the lock): the remote scrolls it, no bar */
+.tv-scroll::-webkit-scrollbar { display: none; }
 .tv-grow { flex: 1 1 0%; min-height: 0; } /* a card that takes what's left of its column and scrolls inside */
 .tv-focus:focus .truncate { white-space: normal; } /* the row the remote is on shows its whole text */
 .tv-big-clock { font-size: 150px; letter-spacing: -.02em; } /* حالت مهمان: the clock alone, from across the room */
@@ -147,3 +149,5 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .tv-ring .tv-ring-fg { stroke: rgb(var(--t-amber-500)); stroke-linecap: round; animation-name: tv-ring; animation-timing-function: linear; animation-fill-mode: forwards; }
 @keyframes tv-ring { to { stroke-dashoffset: var(--tv-ring-c); } }
 .tv-timer-digits { font-size: 64px; }
+.tv-modal { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background-color: rgb(var(--t-slate-950) / .72); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); } /* a question over the dashboard (a task by voice) */
+.tv-modal-card { width: 560px; zoom: var(--tv-zoom, 1); }

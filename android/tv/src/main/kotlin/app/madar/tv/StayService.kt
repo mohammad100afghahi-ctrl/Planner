@@ -15,11 +15,14 @@ import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
+import app.madar.tv.lock.TvClock
 
 /**
  * Keeps مدار on the TV: whenever the TV is turned on (screen on after standby,
  * or a cold boot via BootReceiver) it brings TvActivity to the front, and every
- * few hours it looks for a new version (TvUpdater).
+ * few hours it looks for a new version (TvUpdater). Every few seconds it shows the reminder card
+ * that's due (Reminders, TvCard), and every hour it learns the time from the site's server for the
+ * lock (TvClock).
  *
  * A foreground service, because ACTION_SCREEN_ON only reaches a receiver that is
  * registered by a running process. Android lets an app come to the front by
@@ -47,6 +50,22 @@ class StayService : Service() {
     runCatching { TvActivity.open(this) }.onFailure { Log.w(TAG, "couldn't come to the front", it) }
   }
 
+  private val reminderTick = object : Runnable {
+    override fun run() {
+      if (!TvCard.showing) Reminders.takeDue(this@StayService)?.let { r ->
+        TvCard.show(this@StayService, getString(R.string.card_reminder), r.title, r.sub, Reminders.glyph(r.icon))
+      }
+      main.postDelayed(this, REMINDER_EVERY_MS)
+    }
+  }
+
+  private val clockCheck = object : Runnable {
+    override fun run() {
+      Thread { TvClock.learn(applicationContext) }.start()
+      main.postDelayed(this, CLOCK_EVERY_MS)
+    }
+  }
+
   private val updateCheck = object : Runnable {
     override fun run() {
       Thread { runCatching { TvUpdater(applicationContext).check() }.onFailure { Log.w(TAG, "update check failed", it) } }.start()
@@ -71,6 +90,8 @@ class StayService : Service() {
     }
     registerReceiver(screenOn, IntentFilter(Intent.ACTION_SCREEN_ON))
     main.postDelayed(updateCheck, FIRST_UPDATE_MS)
+    main.post(reminderTick)
+    main.postDelayed(clockCheck, 5_000)
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -97,6 +118,8 @@ class StayService : Service() {
     private const val WAKE_DELAY_MS = 2_000L
     private const val FIRST_UPDATE_MS = 60_000L
     private const val UPDATE_EVERY_MS = 6 * 60 * 60 * 1000L
+    private const val REMINDER_EVERY_MS = 10_000L
+    private const val CLOCK_EVERY_MS = 60 * 60 * 1000L
 
     /** open = also bring مدار to the front (the TV was just switched on, or مدار was just updated). */
     fun start(context: Context, open: Boolean = false) {
