@@ -733,8 +733,8 @@ let state = {
   recurringManagerOpen: false,
   tagGoals: [], // [{ tagId, weeklyMinutes }] — standing weekly time targets per tag
   undoToast: null, // { message, undo } while a delete's undo window is open
-  saveError: null, // { message } while a failed-write warning is on screen
-  infoToast: null, // { message } — a plain confirmation, nothing to undo
+  saveError: null, // { message, at, ms } while a failed-write warning is on screen
+  infoToast: null, // { message, at, ms, icon?, tone?, label? } — a plain confirmation, nothing to undo (showInfoToast)
   pushStatus: 'checking', // 'checking'|'unsupported'|'ios-install'|'denied'|'off'|'on'|'busy'
   pushMenuOpen: false,
   backupMenuOpen: false,
@@ -2207,7 +2207,7 @@ window.addEventListener('pagehide', flushDeferredDeletes);
    and at most one per 10s. */
 let saveErrorTimer = null;
 function showSaveError(message){
-  state.saveError = { message };
+  state.saveError = { message, at:Date.now(), ms:8000 };
   render();
   if(saveErrorTimer) clearTimeout(saveErrorTimer);
   saveErrorTimer = setTimeout(() => { state.saveError = null; render(); }, 8000);
@@ -5158,7 +5158,7 @@ async function enFinishSession(x, full){
     state.englishSessions = state.englishSessions.filter(y => y.id !== x.id);
     enTimerSync();
     render();
-    showInfoToast('زیر یه دقیقه بود، ثبت نشد');
+    showInfoToast('جلسه ثبت نشد — زیر یه دقیقه بود', { icon:'hourglass-half', tone:'muted', label:'جلسهٔ انگلیسی' });
     const { error } = await sb.from('english_sessions').delete().eq('id', x.id).is('ended_at', null);
     if(error) writeFailed('english session cancel', error);
     return;
@@ -5172,7 +5172,8 @@ async function enFinishSession(x, full){
   if(full && data && data.length) enRingDone(minutes);
 }
 function enRingDone(minutes){
-  showInfoToast('جلسه تموم شد.');
+  // the TV's big timer says so itself (renderTvTimer)
+  if(!(IN_TV_APP && state.tvView === 'timer')) showInfoToast(`جلسه تموم شد — ${fd(minutes)} دقیقه انگلیسی ثبت شد`, { icon:'check', tone:'ok', label:'جلسهٔ انگلیسی' });
   try{
     if('Notification' in window && Notification.permission === 'granted' && navigator.serviceWorker){
       navigator.serviceWorker.ready.then(reg => reg.showNotification('‫جلسه تموم شد.‬', {
@@ -5588,12 +5589,17 @@ document.addEventListener('focusout', e => {
 });
 
 
+/* opts (all optional): icon and tone (ok, info, warn, error, muted — TOAST_TONE_TEXT) for its
+   icon, and on the TV a small label above it (tvNotice). «what happened — what to do»: the TV shows
+   the part after « — » as a line of its own. at and ms let the TV's notice pick up where it was
+   after a repaint; the TV, read from across the room, keeps it a little longer. */
 let infoToastTimer = null;
-function showInfoToast(message){
-  state.infoToast = { message };
+function showInfoToast(message, opts = {}){
+  const ms = IN_TV_APP ? 7000 : 5000;
+  state.infoToast = { ...opts, message, at:Date.now(), ms };
   render();
   if(infoToastTimer) clearTimeout(infoToastTimer);
-  infoToastTimer = setTimeout(() => { state.infoToast = null; render(); }, 5000);
+  infoToastTimer = setTimeout(() => { state.infoToast = null; render(); }, ms);
 }
 function dismissInfoToast(){
   state.infoToast = null;

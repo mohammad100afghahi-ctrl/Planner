@@ -315,6 +315,47 @@ function renderTv(){
     </div>`;
 }
 
+/* ---------- notices ----------
+   The site's toasts (showInfoToast, showSaveError) on the TV are the card the
+   app itself shows over other apps (android/tv TvCard): top right inside the
+   overscan, a round badge, a small label, the message, and a short line that
+   runs out with its time. There's nothing on it to press, so no ✕: the remote
+   never has to go there, and it goes by itself. «what happened — what to do»
+   is two lines. Its moves are animations set back by how long it has been up
+   (like the timer's ring), so a repaint meanwhile doesn't play them again. */
+const TV_NOTICE_TONE = { // the badge's colours and its glyph when the toast names none
+  ok:['check', 'bg-emerald-500/10 border-emerald-500/20'],
+  info:['bell', 'bg-indigo-500/10 border-indigo-500/20'],
+  warn:['exclamation', 'bg-amber-500/10 border-amber-500/20'],
+  error:['exclamation', 'bg-rose-500/10 border-rose-500/20'],
+  muted:['minus', 'bg-slate-800 border-slate-700'],
+};
+function tvNotice(){
+  const n = state.saveError ? { icon:'triangle-exclamation', tone:'error', ...state.saveError }
+    : state.infoToast ? state.infoToast : null;
+  if(!n) return '';
+  const tone = TV_NOTICE_TONE[n.tone] ? n.tone : 'ok';
+  const [glyph, badge] = TV_NOTICE_TONE[tone], text = TOAST_TONE_TEXT[tone];
+  const cut = n.message.indexOf(' — ');
+  const title = (cut < 0 ? n.message : n.message.slice(0, cut)).replace(/\.$/, '');
+  const sub = cut < 0 ? '' : n.message.slice(cut + 3).replace(/\.$/, '');
+  const ms = n.ms || 5000, gone = Math.min(ms, Math.max(0, Date.now() - (n.at || Date.now())));
+  return `
+    <div class="tv-notice-layer" role="status" aria-live="polite">
+      <div class="tv-stage">
+        <div class="tv-notice rounded-3xl" style="--tv-n-ms:${ms}ms; --tv-n-gone:-${gone}ms; --tv-n-out:${ms - 320 - gone}ms">
+          <span class="w-12 h-12 rounded-full border ${badge} ${text} flex items-center justify-center shrink-0">${fa(n.icon || glyph, 'text-lg')}</span>
+          <span class="flex-1 min-w-0">
+            ${n.label ? `<span class="block text-xs font-bold text-slate-400 mb-1">${esc(n.label)}</span>` : ''}
+            <span class="block text-lg font-black text-white leading-tight">${esc(title)}</span>
+            ${sub ? `<span class="block text-sm font-bold ${text} mt-1">${esc(sub)}</span>` : ''}
+            <span class="tv-notice-time"><i class="${text}"></i></span>
+          </span>
+        </div>
+      </div>
+    </div>`;
+}
+
 /* ---------- حالت مهمان ----------
    Whoever is in the room sees the TV: one button hides the tasks, the due
    items and «بعدی», leaving the clock and the date. OK (or Back) brings the
@@ -749,16 +790,22 @@ function tvSyncNative(){
    for OK before it's saved, with its reminder. */
 async function tvVoiceStart(){
   if(!tvAppHas('voice') || tvGuestUntil() || state.tvView || state.tvVoice || state.tvListen) return;
-  state.tvListen = { text:'' };
+  state.tvListen = { text:'', at:Date.now() };
   render();
   let r;
   try{ r = await tvCall('voice', {}, 60_000); }catch(_e){ r = {}; tvVoiceStop(); } // no answer: the microphone mustn't stay on
   state.tvListen = null;
   if(!r.text){
     tvFocusWant = 'voice'; // the recognizer had the screen: the remote comes back to the microphone
-    const why = { unavailable:'تشخیص گفتار روی این تلویزیون نیست', none:'چیزی نشنیدم', network:'تشخیص گفتار به اینترنت نرسید؛ دوباره بزن',
-      failed:'تشخیص گفتار کار نکرد؛ دوباره بزن', language:'تشخیص گفتار این تلویزیون فارسی نداره', denied:'برای گفتن، مدار اجازهٔ میکروفون می‌خواد؛ دوباره بزن و «Allow» رو انتخاب کن' }[r.error];
-    return why ? showInfoToast(why) : render();
+    const why = {
+      none:['چیزی نشنیدم — میکروفون رو بزن و دوباره بگو', 'microphone-slash', 'muted'],
+      network:['به اینترنت نرسید — اینترنت تلویزیون رو چک کن و دوباره بزن', 'wifi', 'warn'],
+      failed:['تشخیص گفتار کار نکرد — یه بار دیگه میکروفون رو بزن', 'microphone-slash', 'warn'],
+      denied:['مدار اجازهٔ میکروفون نداره — دوباره بزن و «Allow» رو انتخاب کن', 'microphone-slash', 'warn'],
+      language:['تشخیص گفتار این تلویزیون فارسی نداره', 'language', 'muted'],
+      unavailable:['تشخیص گفتار روی این تلویزیون نیست', 'microphone-slash', 'muted'],
+    }[r.error];
+    return why ? showInfoToast(why[0], { icon:why[1], tone:why[2], label:'کار با صدا' }) : render();
   }
   state.tvVoice = { heard:r.text, ...tvParseSpoken(r.text, new Date()) };
   render();
@@ -766,17 +813,24 @@ async function tvVoiceStart(){
 function tvVoiceStop(){
   tvCall('voice.stop').catch(() => {}); // the pending «voice» answers "cancel" and closes the window
 }
-/* While the TV listens (TvActivity.listen): the words so far, or how to say it. */
+/* While the TV listens (TvActivity.listen): the microphone with rings going out
+   from it, and the words so far (or how to say it) in a room kept for two
+   lines, so the window doesn't grow as they come. The rings are set back by
+   how long it has listened, so the repaint each new word brings doesn't
+   restart them. */
 function renderTvListen(l){
+  const t = Math.max(0, Date.now() - (l.at || Date.now()));
   return `
     <div class="tv-modal">
-      <div class="tv-modal-card bg-slate-900 border border-slate-800 rounded-3xl p-8 flex flex-col items-center text-center">
-        <div class="w-14 h-14 rounded-full bg-indigo-600 text-white flex items-center justify-center mb-5 animate-pulse">${fa('microphone', 'text-2xl')}</div>
-        <p class="text-xs font-black text-slate-500 mb-3">دارم گوش می‌دم…</p>
-        ${l.text
-          ? `<p class="text-2xl font-black text-white leading-tight mb-6" dir="auto">${esc(l.text)}</p>`
-          : '<p class="text-base font-bold text-slate-400 mb-6">بگو چی کار و کی، مثلاً «فردا ساعت پنج نون بخرم»</p>'}
-        <button type="button" data-tvnav="listen-cancel" data-tvdefault onclick="tvVoiceStop()" class="tv-focus px-6 py-3 rounded-2xl text-base font-black flex items-center gap-3 bg-slate-950 border border-slate-800 text-slate-400">${fa('xmark')} لغو</button>
+      <div class="tv-modal-card tv-listen bg-slate-900 border border-slate-800 rounded-3xl flex flex-col items-center text-center">
+        <div class="tv-mic" style="--tv-mic-t:-${t}ms">${fa('microphone', 'text-2xl')}</div>
+        <p class="text-sm font-black text-indigo-400 mt-8">دارم گوش می‌دم</p>
+        <div class="tv-listen-words">
+          ${l.text
+            ? `<p class="text-2xl font-black text-white leading-tight" dir="auto">${esc(l.text)}</p>`
+            : '<p class="text-xl font-black text-slate-300">بگو چی کار و کی</p><p class="text-sm font-bold text-slate-500 mt-2">مثلاً «فردا ساعت پنج نون بخرم»</p>'}
+        </div>
+        <button type="button" data-tvnav="listen-cancel" data-tvdefault onclick="tvVoiceStop()" class="tv-focus px-8 py-3 rounded-2xl text-base font-black bg-slate-950 border border-slate-800 text-slate-300">لغو</button>
       </div>
     </div>`;
 }
@@ -802,7 +856,8 @@ async function tvVoiceSave(){
   state.tvVoice = null;
   tvFocusWant = 'voice';
   render();
-  showInfoToast(v.date === dateKey(new Date()) ? 'به کارهای امروز اضافه شد' : `اضافه شد برای ${tvDayName(v.date)}`);
+  const when = [tvDayName(v.date), at ? `ساعت ${hhmm(new Date(at))}` : ''].filter(Boolean).join('، ');
+  showInfoToast(`${v.title} — ${when}`, { icon:'check', tone:'ok', label:'کار تازه ثبت شد' });
   const { error } = await sb.from('tasks').insert({ id:t.id, title:t.title, date:t.date, done:false, reminder_at:at, reminder_kind:'once', reminder_lead_days:0 });
   if(error) writeFailed('tv voice task', error);
 }
@@ -928,7 +983,7 @@ async function tvLockDo(op, args){
   try{
     const r = await tvCall(op, args);
     if(r && r.service !== undefined){ state.tvLock = r; render(); }
-  }catch(_e){ showInfoToast('نشد؛ دوباره بزن'); }
+  }catch(_e){ showInfoToast('تغییر انجام نشد — اپ جواب نداد؛ دوباره بزن', { icon:'lock', tone:'warn', label:'قفل تلویزیون' }); }
 }
 const tvLockSet = change => tvLockDo('lock.set', change);
 const tvMinLabel = m => m === 0 ? 'خاموش' : m < 60 ? `${fd(m)} دقیقه` : m % 60 ? `${fd(Math.floor(m / 60))} ساعت و ${fd(m % 60)} دقیقه` : `${fd(m / 60)} ساعت`;
@@ -946,6 +1001,15 @@ function tvLockCard(title, sub, inner){
       ${inner}
     </section>`;
 }
+// a page's whole state when there's nothing else to show (waiting for the app, or what went wrong)
+function tvPageState(icon, title, sub = '', spin = false){
+  return `
+    <div class="flex-1 flex flex-col items-center justify-center text-center">
+      <span class="w-14 h-14 rounded-2xl bg-slate-900 border border-slate-800 text-slate-400 flex items-center justify-center mb-4">${fa(icon, `text-xl${spin ? ' fa-spin' : ''}`)}</span>
+      <p class="text-base font-black text-slate-200">${title}</p>
+      ${sub ? `<p class="text-sm font-bold text-slate-500 mt-2">${sub}</p>` : ''}
+    </div>`;
+}
 function tvLockPage(title, right, body){
   return `
     <div class="tv-screen bg-slate-950">
@@ -962,7 +1026,9 @@ function tvLockPage(title, right, body){
 }
 function renderTvLock(){
   const st = state.tvLock;
-  if(!st || st.error) return tvLockPage('قفل تلویزیون', '', `<div class="flex-1 flex items-center justify-center text-sm font-bold text-slate-500">${st ? 'اپ جواب نداد؛ دوباره باز کن' : 'یه لحظه…'}</div>`);
+  if(!st || st.error) return tvLockPage('قفل تلویزیون', '', st
+    ? tvPageState('triangle-exclamation', 'اپ جواب نداد', 'برگرد و دوباره بازش کن')
+    : tvPageState('circle-notch', 'یه لحظه…', '', true));
   const now = Date.now(), open = st.openUntil > st.now;
   const pill = (text, tone) => `<span class="text-xs font-black px-3 py-1.5 rounded-full border ${tone}">${text}</span>`;
   const right = !st.service ? pill('خاموش', 'text-rose-400 bg-rose-500/10 border-rose-500/20')
@@ -1040,8 +1106,8 @@ function renderTvLockPick(){
   const p = state.tvLockPick;
   const right = `
     <button type="button" data-tvnav="pick-save" onclick="tvLockPickSave()" class="tv-focus px-6 py-3 rounded-2xl bg-indigo-600 text-white text-sm font-black flex items-center gap-2">${fa('check')} ذخیره</button>`;
-  const body = !p.apps ? '<div class="flex-1 flex items-center justify-center text-sm font-bold text-slate-500">یه لحظه…</div>'
-    : !p.apps.length ? '<div class="flex-1 flex items-center justify-center text-sm font-bold text-slate-500">برنامه‌ای پیدا نشد</div>'
+  const body = !p.apps ? tvPageState('circle-notch', 'فهرست برنامه‌ها…', '', true)
+    : !p.apps.length ? tvPageState('tv', 'برنامه‌ای پیدا نشد')
     : `<div class="tv-scroll flex-1 overflow-y-auto"><div class="grid grid-cols-4 gap-3">${p.apps.map((a, i) => {
       const on = p.chosen.includes(a.pkg);
       return `

@@ -536,8 +536,11 @@ function renderSaveErrorToast(){
   return toastFrame(`${fa('triangle-exclamation', 'text-rose-400')}<span class="flex-1">${esc(state.saveError.message)}</span>
     <button type="button" onclick="dismissSaveError()" aria-label="بستن" class="text-rose-300 hover:text-white">${fa('xmark')}</button>`, 'error');
 }
+// a toast's tone (showInfoToast's opts.tone): the colour of its icon here, and of the TV's notice (tvNotice)
+const TOAST_TONE_TEXT = { ok:'text-emerald-400', info:'text-indigo-400', warn:'text-amber-400', error:'text-rose-400', muted:'text-slate-400' };
 function renderInfoToast(){
-  return toastFrame(`${fa('circle-check', 'text-emerald-400')}<span class="flex-1">${esc(state.infoToast.message)}</span>
+  const t = state.infoToast;
+  return toastFrame(`${fa(t.icon || 'circle-check', TOAST_TONE_TEXT[t.tone] || TOAST_TONE_TEXT.ok)}<span class="flex-1">${esc(t.message)}</span>
     <button type="button" onclick="dismissInfoToast()" aria-label="بستن" class="text-slate-500 hover:text-white">${fa('xmark')}</button>`);
 }
 
@@ -635,8 +638,7 @@ function render(){
     const focus = tvFocusSave();
     const tvScrolls = saveScrolls();
     document.body.className = 'text-slate-100 bg-slate-950 overflow-hidden';
-    app.innerHTML = renderTv()
-      + (state.saveError ? renderSaveErrorToast() : state.infoToast ? renderInfoToast() : '');
+    app.innerHTML = renderTv() + tvNotice();
     tvAfterRender(); // the due list's last page needs its room before its scroll comes back
     restoreScrolls(tvScrolls);
     tvFocusRestore(focus);

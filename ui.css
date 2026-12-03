@@ -151,3 +151,25 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .tv-timer-digits { font-size: 64px; }
 .tv-modal { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background-color: rgb(var(--t-slate-950) / .72); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); } /* a question over the dashboard (a task by voice) */
 .tv-modal-card { width: 560px; zoom: var(--tv-zoom, 1); }
+/* a notice (ui-tv.js tvNotice): the same card as the app's own over other apps (android/tv TvCard) —
+   top right inside the overscan, as wide as its words; in from the side, and its line runs out with its time */
+.tv-notice-layer { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.tv-notice-layer > .tv-stage { display: flex; align-items: flex-start; justify-content: flex-start; padding-top: 32px; }
+.tv-notice {
+  display: flex; align-items: center; gap: 14px; min-width: 300px; max-width: 420px; padding: 16px 18px;
+  background-color: rgb(var(--c-slate-900) / .96); border: 1px solid rgb(var(--b-slate-700) / .75);
+  box-shadow: 0 22px 44px -18px rgb(0 0 0 / .85);
+  animation: tv-notice-in .38s cubic-bezier(.16, 1, .3, 1) var(--tv-n-gone, 0ms) both, tv-notice-out .32s ease-in var(--tv-n-out, 4680ms) forwards;
+}
+@keyframes tv-notice-in { from { opacity: 0; transform: translateX(40px); } }
+@keyframes tv-notice-out { to { opacity: 0; transform: translateX(24px); } }
+.tv-notice-time { display: block; width: 56px; height: 3px; margin-top: 12px; border-radius: 2px; overflow: hidden; background-color: rgb(var(--b-slate-800)); }
+.tv-notice-time i { display: block; height: 100%; background-color: currentColor; transform-origin: right; animation: tv-notice-time var(--tv-n-ms, 5000ms) linear var(--tv-n-gone, 0ms) both; }
+@keyframes tv-notice-time { to { transform: scaleX(0); } }
+/* listening for a task by voice (renderTvListen): rings go out from the microphone; the words get two lines' room */
+.tv-listen { width: 480px; padding: 40px 40px 32px; }
+.tv-mic { position: relative; width: 72px; height: 72px; border-radius: 999px; display: flex; align-items: center; justify-content: center; color: #fff; background-color: rgb(var(--c-indigo-600)); box-shadow: 0 10px 30px -8px rgb(var(--c-indigo-500) / .7); }
+.tv-mic::before, .tv-mic::after { content: ''; position: absolute; inset: 0; border-radius: inherit; border: 2px solid rgb(var(--c-indigo-500) / .7); animation: tv-mic 2s cubic-bezier(0, .55, .45, 1) var(--tv-mic-t, 0ms) infinite both; }
+.tv-mic::after { animation-delay: calc(var(--tv-mic-t, 0ms) + 1s); }
+@keyframes tv-mic { from { transform: scale(1); opacity: .9; } to { transform: scale(1.9); opacity: 0; } }
+.tv-listen-words { min-height: 84px; margin: 12px 0 28px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
