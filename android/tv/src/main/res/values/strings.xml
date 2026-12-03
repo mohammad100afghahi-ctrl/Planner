@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_name">مدار</string>
+  <string name="stay_channel">مدار روی صفحه</string>
+  <string name="stay_text">با روشن شدن تلویزیون، مدار باز می‌شه</string>
+  <string name="offline_text">به اینترنت وصل نیست — چند ثانیه دیگه دوباره امتحان می‌کنم.</string>
+  <string name="overlay_title">مدار خودش باز بشه؟</string>
+  <string name="overlay_text">برای اینکه با روشن شدن تلویزیون مدار خودش بیاد روی صفحه، اندروید یه اجازه می‌خواد: «نمایش روی برنامه‌های دیگر». توی صفحهٔ بعد «مدار» رو روشن کن.</string>
+  <string name="overlay_go">برو به تنظیمات</string>
+  <string name="overlay_later">بعداً</string>
+</resources>

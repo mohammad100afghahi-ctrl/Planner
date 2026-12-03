@@ -13,6 +13,10 @@
     // the phone's side of «قفل» (android/…/lock/LockOps.kt), in memory; phone=0 = an app that never connects
     if(opts.phone !== '0') window.addEventListener('load', () => setTimeout(fakePhone, 300));
   }
+  // app=tv: look like the Google TV app (android/tv: WebView + MadarTV in the user agent); open at 960×540
+  if(opts.app === 'tv'){
+    Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (Linux; Android 14; BRAVIA) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/133.0.0.0 Mobile Safari/537.36 MadarTV/1' });
+  }
   function fakePhone(){
     const svg = (c, t) => 'data:image/svg+xml;base64,' + btoa(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="12" fill="${c}"/><text x="24" y="31" font-size="20" text-anchor="middle" fill="#fff" font-family="sans-serif">${t}</text></svg>`);
     const apps = [['com.anthropic.claude','Claude','#D97757'], ['com.android.chrome','Chrome','#4285F4'], ['com.instagram.android','Instagram','#C13584'],
@@ -131,6 +135,7 @@
         refreshSession: async () => ({ data:{ session } }),
         signOut: async () => ({ error:null }),
         signInWithPassword: async () => ({ error:{ message:'invalid login (mock)' } }),
+        verifyOtp: async (args) => { writes.push({ verifyOtp:args }); return { error:{ message:'no sign-in in the harness (mock)' } }; },
       },
       channel(){ const c = { state:'joined', on(){ return c; }, subscribe(){ return c; } }; return c; },
       removeChannel(){},
@@ -144,6 +149,12 @@
       writes.push({ fn:url.split('/functions/v1/')[1], body: init && init.body });
       let body = { ok:true };
       if(url.includes('send-push')) body = { publicKey:'BPxxxx', sent:1 };
+      // tv-pair (ui-tv.js): pair=approved hands the TV a token on the first poll
+      if(url.includes('tv-pair')){
+        const a = JSON.parse((init && init.body) || '{}').action;
+        body = a === 'start' ? { id:'MockPairId000000', secret:'mock-secret', ttl:600000 }
+          : a === 'poll' ? (opts.pair === 'approved' ? { state:'approved', token_hash:'mock-hash' } : { state:'waiting' }) : { ok:true };
+      }
       if(url.includes('generate-ai-report')) body = /"break"/.test((init && init.body) || '') ? { step:'شماره‌ی بیمه‌گذار رو از کارت بیمه پیدا کن و ذخیره کن' } : { ok:true };
       return Promise.resolve(new Response(JSON.stringify(body), { status:200, headers:{ 'Content-Type':'application/json' } }));
     }

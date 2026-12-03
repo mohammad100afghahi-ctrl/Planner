@@ -20,10 +20,17 @@
 
 هر جلسه که کاری تموم شد یا ترتیب عوض شد، همین بخش رو به‌روز کن. بخش شخصی‌ترش اول CLAUDE.local.md ـه.
 
-**الان چی منتشره:** سایت sw `v119`؛ اپ اندروید 1.12 (versionCode 14، release `android-v14`). همه‌چیز روی main ـه، کار
-نیمه‌تموم و شاخهٔ باز نیست.
+**الان چی منتشره:** سایت sw `v120`؛ اپ اندروید 1.12 (versionCode 14، release `android-v14`)؛ اپ تلویزیون 1.0 (versionCode 2،
+release `tv-v2`). همه‌چیز روی main ـه، کار نیمه‌تموم و شاخهٔ باز نیست.
 
-**تازه‌ترین:** صفحهٔ «قفل» از اپ 1.5 یه بخش خود سایته (`ui-lock.js`) که با کانال postMessage با گوشی حرف می‌زنه (پایین، «راهنمای
+**تازه‌ترین (۲۰۲۶-۱۲-۰۳): اپ تلویزیون** برای Google TV — داشبورد تلویزیونی، ورود با QR از گوشی، صفحه هیچ‌وقت
+نمی‌خوابه، با روشن شدن تلویزیون خودش میاد (پایین، «راهنمای کار»). روی harness و شبیه‌ساز Google TV تست شده؛ روی تلویزیون
+واقعی نه. **منتظر:** کاربر نصبش کنه و بگه. چیزهایی که فقط روی تلویزیون خودش معلوم می‌شه: صفحهٔ «Display over other apps» توی
+تنظیمات تلویزیون هست یا نه (اگه نیست: `adb shell appops set app.madar.tv SYSTEM_ALERT_WINDOW allow` و بعد `adb shell svc power reboot`)،
+Energy saver روی Never می‌ره یا نه، اندازهٔ صحنه روی صفحهٔ خودش، ورود QR با حساب واقعی (approve با کاربر واقعی تست نشده)، و
+اولین آپدیت (اندروید بار اول یه «Install» می‌پرسه).
+
+**قبل‌تر («قفل»):** صفحهٔ «قفل» از اپ 1.5 یه بخش خود سایته (`ui-lock.js`) که با کانال postMessage با گوشی حرف می‌زنه (پایین، «راهنمای
 کار»). ۲۰۲۶-۱۲-۰۳ کاربر «به گوشی وصل نشد» دید: گوشیش هنوز اپ 1.4 داشت (صفحهٔ بومی قدیمی) و آپدیت نرسیده بود. بعد با 1.8 هم
 گفت وصل نشد → 1.9. علت واقعی رو خط تشخیص روی گوشیش نشون داد: Chrome 158 کانال رو با origin
 `android-app://<host سایت>` می‌ده (Chrome 133 شبیه‌ساز: `android-app://<host سایت>/app.madar`) و صفحه ردش می‌کرد → حالا
@@ -75,13 +82,14 @@ Owner (یه بار سیم و برداشتن موقت حساب‌ها)؛ تعدا
 | `ui-pages.js` | انگلیسی، تعمیرات، خریدها، اشتراک‌ها، ایده‌ها، پرامپت‌ها، تونستم، مادر |
 | `ui-system.js` | تنظیمات، آرشیو، مرور هفته (پنهان) |
 | `ui-lock.js` | «قفل» (فقط توی اپ اندروید؛ داده‌ش روی گوشیه و از کانال `LockBridge` میاد) |
+| `ui-tv.js` | داشبورد تلویزیون و ورود با QR (فقط توی اپ تلویزیون، `IN_TV_APP`) + پنجرهٔ «ورود تلویزیون» روی گوشی |
 | `ui.css` / `themes.css` / `tailwind.css` / `skins.css` | قانون‌های خوانایی / متغیرهای رنگ (یه پالت) / Tailwind ساخته‌شده (دستی ویرایش نشه) / پوسته‌ها: شیشه‌ای و برجسته (فقط شکل و عمق) |
 | `hooshavar.js`، `hooshavar-*.js` | تب «هوشاور» و هر تمرینش (از ۲۰۲۶-۱۱-۲۸ هیچ تمرینی نیست) |
 | `task-reminders.js` | یادآورهای تسک |
 | `sw.js`، `manifest.json`، آیکون‌ها | PWA و کش |
 | `oauth-consent.html` | صفحهٔ اجازهٔ هوش مصنوعی‌ها + فهرست وصل‌شده‌ها و «برگردون» |
 | `sql/` | یه فایل برای هر بخش، شِمای دیتابیس. **مستنده، نه دستور اجرا** — اعمال‌شده‌ها رو دوباره کورکورانه اجرا نکن |
-| `supabase/functions/` | `send-push` (اعلان‌ها و cronها)، `generate-ai-report` (مرور هفته)، `madar-mcp` (سرور MCP) |
+| `supabase/functions/` | `send-push` (اعلان‌ها و cronها)، `generate-ai-report` (مرور هفته)، `madar-mcp` (سرور MCP)، `tv-pair` (ورود تلویزیون با QR) |
 | `tools/` | `tailwind-build.html` (ساخت tailwind.css، توی مرورگر)، `themes.py` (پالت رنگ → بالای themes.css) |
 | `tests/ui-harness/` | اپ روی دادهٔ نمونه بدون Supabase (`serve.py`، `mock.js`، `fixture.js`) |
 | `hooshavar-prompt-guide.md` | راهنمای نوشتن درخواست تمرین هوشاور |
@@ -89,6 +97,7 @@ Owner (یه بار سیم و برداشتن موقت حساب‌ها)؛ تعدا
 | `.claude/launch.json` | فقط محلی؛ `planner-harness` برای پیش‌نمایش |
 | `tests/android/` | ابزار و دستور تست اپ روی شبیه‌ساز (`README.md`، `h.sh`، `cdp.mjs`، `push.mjs`) |
 | `android/` | اپ اندروید (Kotlin، Gradle): خود سایت داخل Chrome (TWA) + آپدیت خودکار از GitHub Releases؛ `release.sh` انتشار، `version.properties` نسخه، `assetlinks.json` منبع فایل تأیید |
+| `android/tv/` | اپ تلویزیون (Google TV): سایت توی WebView؛ `version.properties` خودش، انتشار با `android/release-tv.sh` |
 
 ## راهنمای کار («چطور»ِ قانون‌های CLAUDE.md)
 
@@ -227,6 +236,41 @@ gate?, card, overlay?, summary?})` + `sql/hooshavar_<اسم>.sql` (خط‌های
   `android/local.properties` (محلی). `./gradlew assembleRelease`. شبیه‌ساز: `android emulator start medium_phone`
   (Chrome داره). تست آپدیت: یه ساخت با `-PmadarVersionCode=<کمتر از آخرین release>` نصب کن و اپ رو باز کن.
 - اجازهٔ اعلان: اندروید ۱۳+ اعلان‌های push سایت رو به اسم اپ نشون می‌ده، پس اپ بار اول خودش اجازهٔ اعلان می‌گیره.
+
+**اپ تلویزیون (`android/tv/` + `ui-tv.js`، از ۲۰۲۶-۱۲-۰۳).**
+- Google TV کروم نداره، پس TWA نمی‌شه: اپ = سایت توی یه WebView تمام‌صفحه (`TvActivity`) با `MadarTV/<code>` ته user agent.
+  سایت با `IN_TV_APP` (ui-tv.js) به‌جای نسخهٔ گوشی/دسکتاپ `renderTv()` رو می‌کشه (شاخهٔ اول `render()` در ui-shell.js).
+  **تغییر داشبورد = تغییر سایت؛ APK تازه نمی‌خواد.** فقط کد `android/tv/` با انتشار می‌رسه.
+- صحنه: ۹۶۰×۵۴۰ (viewport WebView تلویزیون‌ها) که با `--tv-zoom` اندازهٔ صفحه می‌شه، با حاشیهٔ overscan ۵٪ (`.tv-stage` در ui.css).
+  روی صحنه: ساعت و تاریخ، نوارهای وضعیت، کارهای امروز، استریک و انگلیسی، سررسیدهای `briefSections` (بدون «مادر» و پشتیبان).
+  بقیهٔ کارها از گوشی؛ داشبورد عمداً کم‌ه. ریموت: بالا/پایین بین کارها (`data-tvnav`، `tvKey`)، OK = تیک (`TvActivity` کلید
+  DPAD_CENTER رو Enter می‌کنه) = همون `toggleTaskDone` بدون پنجرهٔ «چقدر طول کشید». ۲۰ ثانیه بی‌دکمه → حلقهٔ انتخاب محو.
+  ساعت هر ۵ ثانیه فقط متن `#tv-clock`؛ روز عوض شد → reload (`checkDayChange`).
+- **ورود با QR (`supabase/functions/tv-pair`، جدول `tv_pairings`):** تلویزیون `start` → `{id, secret}` (فقط هش secret ذخیره می‌شه،
+  ۱۰ دقیقه، حداکثر ۵۰ کد باز). QR = `<آدرس سایت>?tv=<id>`. گوشی (اپ مدار یا Chrome، وارد شده) با `?tv=` پنجرهٔ «ورود تلویزیون»
+  رو نشون می‌ده (`bootApp` → `state.tvApprove`)؛ «تأیید» = `approve` با توکن کاربر → `auth.admin.generateLink(magiclink)` و فقط
+  `hashed_token` ـش روی ردیف. تلویزیون هر ۲.۵ ثانیه `poll` با secret؛ token_hash یه بار تحویل می‌شه (ردیف همون لحظه پاک) و
+  `verifyOtp({token_hash, type:'magiclink'})` (اگه نشد `email`). کد نزدیک انقضا خودش عوض می‌شه. توکن‌های هوش مصنوعی (claim
+  `client_id`) نمی‌تونن تأیید کنن. `tv_pairings` فقط برای service_role ـه و دادهٔ کاربر نیست (لولهٔ موقت ورود)، برای همین توی
+  پشتیبان، MCP، بریف و realtime **نیست**. کتابخونهٔ QR (`qrcode-generator@2.0.4`، jsDelivr با SRI) فقط روی صفحهٔ ورود تلویزیون لود می‌شه.
+- **هیچ‌وقت نخوابیدن:** `FLAG_KEEP_SCREEN_ON` جلوی محافظ صفحه و خاموشی معمولی رو می‌گیره. «Energy saver» گوگل TV
+  (`attentive_timeout`: خاموشی بعد از چند ساعت بی‌دکمه) این پرچم رو عمداً نادیده می‌گیره؛ فقط از تنظیمات تلویزیون:
+  Settings ← System ← Power & Energy ← Energy saver ← Never (یا بیشترین). هر دو روی شبیه‌ساز دیده شد.
+- **خودش باز شدن:** `StayService` (foreground، specialUse، اعلان کم‌اهمیت) `SCREEN_ON` رو می‌گیره و ۲ ثانیه بعد (بعد از لانچر)
+  `TvActivity` رو جلو میاره؛ `BootReceiver` بعد از روشن شدن کامل و بعد از آپدیت (`MY_PACKAGE_REPLACED`). جلو اومدن از پس‌زمینه
+  فقط با «Display over other apps» (SYSTEM_ALERT_WINDOW) مجازه؛ اپ بار اول یه پنجره می‌ده که صفحه‌ش رو باز کنه (اگه اون صفحه روی
+  تلویزیون نباشه، پنجره نمیاد و راهش adb ـه، پایین). Back = مدار می‌ره پشت، بسته نمی‌شه.
+- **انتشار:** versionCode در `android/tv/version.properties` بالا → commit و پوش → `android/release-tv.sh "یادداشت"` → release
+  `tv-v<code>` با `madar-tv.apk` و **`--latest=false`**: اپ گوشی `releases/latest` رو می‌خونه و هیچ‌وقت نباید ساخت تلویزیون رو ببینه
+  (بعد از هر انتشار چک کن `releases/latest` هنوز `android-v…` ـه). `TvUpdater` ۱ دقیقه بعد از شروع و هر ۶ ساعت ۳۰ release آخر رو
+  می‌خونه و بزرگ‌ترین `tv-v` رو با PackageInstaller نصب می‌کنه؛ همون کلید امضای اپ گوشی. لینک نصب اول:
+  `https://github.com/mohammad100afghahi-ctrl/Planner/releases/download/tv-v<code>/madar-tv.apk` (نه `latest`).
+- **تست:** harness `&app=tv` (و `&login=1&app=tv`، `&pair=approved`؛ tests/ui-harness/README.md). شبیه‌ساز: AVD دستی `google_tv`
+  (۱۹۲۰×۱۰۸۰، `system-images;android-34;google-tv;arm64-v8a`، در `~/.android/avd`): `emulator -avd google_tv`. ساخت debug روی
+  harness: `./gradlew :tv:installDebug -PmadarTvSiteUrl=http://10.0.2.2:8771/app?app=tv` (http فقط در debug). تله‌ها: اجازهٔ overlay که با
+  `adb shell appops set app.madar.tv SYSTEM_ALERT_WINDOW allow` داده بشه تنبل ذخیره می‌شه و `adb reboot` می‌پرونش؛ با
+  `adb shell svc power reboot` می‌مونه. برای تست روشن ماندن `settings put global stay_on_while_plugged_in 0` (شبیه‌ساز پیش‌فرض
+  روشن نگهش می‌داره) و بعدش برگردون. تست آپدیت: ساخت release با `-PmadarTvVersionCode=<کمتر>` نصب کن.
 
 **مرور هفته (پنهان از ۲۰۲۶-۱۱-۰۵).** برگردوندن: `WEEKLY_REVIEW_VISIBLE = true` در
 ui-shell.js و `cron.alter_job(2, active := true)`. پرس‌وجوهای تازهٔ سرور روی تسک‌های باز
@@ -699,3 +743,19 @@ ui-shell.js و `cron.alter_job(2, active := true)`. پرس‌وجوهای تاز
   داخل runCatching)؛ آیکون خراب یا خیلی بزرگ به‌جای از کار انداختن سرویس قفل، جاش رو به نشانهٔ پیش‌فرض می‌ده. اسم اپ قبل از نشستن روی
   صفحهٔ مدار تمیز می‌شه (`LockService.plain`: بدون خط تازه و نشانه‌های جهت متن، حداکثر ۴۰ حرف؛ نیم‌فاصله می‌مونه) تا هیچ اپی نتونه با
   اسمش پیامی به شکل پیام مدار بسازه. تست: شبیه‌ساز، YouTube بسته شد و آیکونش مثل قبل دیده شد.
+
+## 2026-12-03 — اپ تلویزیون (Google TV): داشبورد، ورود با QR، همیشه روشن (Claude)
+- **خواستهٔ کاربر:** مدار به شکل اپ روی تلویزیون Google TV ـش، با رابط مناسب تلویزیون ولی طراحی خود سایت، که تلویزیون رو
+  نخوابونه و همیشه مدار رو نشون بده. جواب‌های کاربر: «داشبورد تلویزیونی» (ساعت و تاریخ، کارهای امروز با تیک از ریموت، بریف،
+  زنجیرهٔ انگلیسی)، ورود با QR از گوشی، با روشن شدن تلویزیون خودش باز بشه، حالت شب لازم نیست (خودش خاموش می‌کنه).
+- **ساخته شد:** `ui-tv.js` (داشبورد + صفحهٔ ورود QR + پنجرهٔ «ورود تلویزیون» روی گوشی)، edge function `tv-pair` (v1) و جدول
+  `tv_pairings` (`sql/tv_pairings.sql`)، ماژول `android/tv` (WebView، StayService، BootReceiver، TvUpdater، بنر ۳۲۰×۱۸۰)،
+  `android/release-tv.sh`. `release.sh` گوشی حالا فقط `:app` رو می‌سازه. sw v120. جزئیات در «راهنمای کار».
+- **تست شد:**
+  - harness: داشبورد ۹۶۰×۵۴۰ در هر سه پوسته، بالا/پایین و OK، تیک بدون پنجرهٔ مدت، جای حلقهٔ انتخاب بعد از تیک، QR ساخته و با
+    BarcodeDetector خونده شد (لینک درست)، مسیر تأییدشده `verifyOtp` رو صدا می‌زنه، پنجرهٔ تأیید روی گوشی ۳۷۵×۸۱۲ و دسکتاپ ۱۲۸۰×۸۰۰.
+  - شبیه‌ساز Google TV (اندروید ۱۴، ۱۹۲۰×۱۰۸۰، ساخت debug روی harness): نمایش، ریموت، پنجرهٔ اجازهٔ overlay و صفحه‌ش، روشن ماندن
+    (wake lock نگه داشته شد؛ صفحهٔ خونه ۳۵ ثانیه‌ای خوابید، مدار نه)، Energy saver صفحه رو روی مدار هم خاموش می‌کنه (برای همین Never)،
+    برگشتن مدار بعد از خواب و بیدار شدن و بعد از روشن شدن کامل، Back.
+  - سرور زنده: `start`، `poll`، secret غلط، `approve` بدون ورود و بدون JWT.
+  - **تست نشده:** `approve` با حساب واقعی (با حساب کاربر وارد نمی‌شم)، تلویزیون واقعی.

@@ -31,7 +31,7 @@ if ! git merge-base --is-ancestor "$head" origin/main; then
   exit 1
 fi
 
-./gradlew -q --no-daemon clean assembleRelease
+./gradlew -q --no-daemon :app:clean :app:assembleRelease
 apk=app/build/outputs/apk/release/app-release.apk
 
 # The APK must be signed with the key the site trusts (assetlinks.json),

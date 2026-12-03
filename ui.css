@@ -112,3 +112,14 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
   .print-subtasks { margin-top: 6px; }
   .print-subtask { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: #222; margin-top: 4px; }
 }
+
+/* «مدار» روی تلویزیون (ui-tv.js): one 960×540 stage — the size Android TV gives
+   a WebView on every TV — zoomed to fit (ui-tv.js sets --tv-zoom), and a ring
+   that the remote's place in the list can be seen by from across the room.
+   An outline, not a shadow, so no skin's card shadow can cover it. */
+.tv-screen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.tv-stage { width: 960px; height: 540px; zoom: var(--tv-zoom, 1); padding: 27px 48px; } /* the TV's overscan margin: 5% on every side */
+.tv-qr { width: 192px; height: 192px; }
+.tv-focus:focus { outline: 3px solid rgb(var(--t-indigo-500)); outline-offset: 2px; }
+.tv-list { scrollbar-width: none; padding: 5px; margin: -5px; }
+.tv-list::-webkit-scrollbar { display: none; }

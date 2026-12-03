@@ -29,3 +29,4 @@ dependencyResolutionManagement {
 rootProject.name = "Madar"
 
 include(":app")
+include(":tv")

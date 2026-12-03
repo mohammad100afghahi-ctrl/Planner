@@ -400,6 +400,7 @@ global.jalaali = {
 <script src="./ui-pages.js"></script>
 <script src="./ui-system.js"></script>
 <script src="./ui-lock.js"></script>
+<script src="./ui-tv.js"></script>
 <!-- هوشاور: the tab, then one file per exercise (remove an exercise = drop its line) -->
 <script src="./hooshavar.js"></script>
 <script>
@@ -1117,6 +1118,8 @@ window.addEventListener('online', wakeRealtimeSync);
    server's copy (generateRecurringInstances). */
 function checkDayChange(){
   if(!appStarted || document.hidden || dateKey(new Date()) === dateKey(state.today)) return;
+  // the TV stays open for weeks: a fresh page each day keeps it from growing old
+  if(IN_TV_APP && !outbox.length) return location.reload();
   state.today = new Date();
   if(dataLoaded) loadAll(); else render();
 }
@@ -2292,7 +2295,7 @@ async function toggleTaskDone(taskId, evt){
     const { error: subErr } = await sb.from('subtasks').update({ done:t.done }).eq('task_id', taskId);
     if(subErr) writeFailed('subtask sync', subErr);
   }
-  if(turningDone){
+  if(turningDone && !IN_TV_APP){ // the TV only ticks: «how long did it take» belongs to the phone
     state.taskCompletionModal = { taskId, minutes:null };
     render();
   }
@@ -5959,7 +5962,11 @@ let appBooted = false;
 function bootApp(){
   if(appBooted) return;
   appBooted = true;
-  const askedView = new URLSearchParams(location.search).get('view');
+  const params = new URLSearchParams(location.search);
+  // the QR on the TV app's sign-in screen (ui-tv.js): ask before the TV gets in
+  const tvId = params.get('tv');
+  if(tvId && TV_PAIR_ID.test(tvId) && !IN_TV_APP){ state.tvApprove = { id:tvId }; history.replaceState(null, '', location.pathname); }
+  const askedView = params.get('view');
   if(askedView){ state.view = askedView === 'ai-reports' && !WEEKLY_REVIEW_VISIBLE ? 'today' : askedView; history.replaceState(null, '', location.pathname); }
   startApp();
   loadAll();

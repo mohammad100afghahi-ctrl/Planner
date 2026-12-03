@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- the site's background (themes.css / manifest background_color) -->
+  <color name="background">#131316</color>
+  <!-- background of icon-maskable-512.png and of the banner -->
+  <color name="icon_background">#12161C</color>
+</resources>

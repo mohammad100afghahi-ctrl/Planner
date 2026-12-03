@@ -580,6 +580,7 @@ function renderOverlays(){
     state.moveTaskPicker ? renderMoveTaskPicker() : '',
     state.restorePreview && !(state.view === 'settings') ? renderRestoreModal() : '',
     state.taskCompletionModal ? renderTaskCompletionModal() : '',
+    state.tvApprove ? renderTvApprove() : '',
     state.streakPanel ? renderStreakPanel() : '',
     state.winSos ? renderWinSos() : '',
     hooshavarOverlays(),
@@ -628,6 +629,23 @@ function render(){
   const app = document.getElementById('app');
   // boot renders (push status, backups) can arrive before the first data load
   if(!state.tasks){ app.innerHTML = `<div class="min-h-screen flex items-center justify-center text-xs font-bold text-slate-500">در حال بارگذاری…</div>`; return; }
+  // the Google TV app is one dashboard (ui-tv.js); the remote's place in its list survives the repaint
+  if(IN_TV_APP){
+    // the highlight stays at its place in the list: a ticked task moves down to «done», the next one takes its spot
+    const at = [...app.querySelectorAll('[data-tvnav]')].indexOf(document.activeElement);
+    const tvScrolls = saveScrolls();
+    document.body.className = 'text-slate-100 bg-slate-950 overflow-hidden';
+    app.innerHTML = renderTv()
+      + (state.saveError ? renderSaveErrorToast() : state.infoToast ? renderInfoToast() : '');
+    restoreScrolls(tvScrolls);
+    const items = app.querySelectorAll('[data-tvnav]');
+    if(at >= 0 && items.length){
+      const el = items[Math.min(at, items.length - 1)];
+      el.focus({ preventScroll:true });
+      el.scrollIntoView({ block:'nearest' });
+    }
+    return;
+  }
   // an exercise that has to be done before the app (هوشاور, gate()) takes the whole screen
   const gate = hooshavarGate();
   if(gate){ app.innerHTML = gate + (state.saveError ? renderSaveErrorToast() : ''); return; }
@@ -663,6 +681,7 @@ function toggleLoginPassword(btn){
   btn.setAttribute('aria-label', show ? 'پنهان کردن رمز' : 'نمایش رمز');
 }
 function renderLogin(){
+  if(IN_TV_APP) return renderTvLogin(); // no keyboard to speak of: a QR code the phone approves
   loginShown = true;
   appStarted = false; // an early-painted local copy must not render over the form
   appBooted = false;
