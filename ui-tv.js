@@ -4,7 +4,8 @@
    dashboard made for the far side of a room, built from the site's own cards:
    the clock and date, today's tasks (ticked with the remote: up/down to move,
    OK to tick, OK again to untick), the streak with today's English, and what's
-   coming due (the «سررسیدها» rows of بریف). Everything else stays on the phone.
+   coming due (the «سررسیدها» rows of بریف; left/right moves between the two
+   lists). Everything else stays on the phone.
    The screen is drawn on a 960×540 stage — what Android TV gives a WebView on
    every TV (960×540 dp) — and zoomed to fit if a TV reports another size.
    «مادر» and the backup reminder are left out: a TV is seen by the whole room.
@@ -52,7 +53,7 @@ function tvTaskRow(t){
   const card = t.done ? 'opacity-40 bg-slate-900/30 border-transparent'
     : overdue ? 'bg-rose-500/5 border-rose-500/10' : 'bg-slate-800/40 border-slate-800';
   return `
-    <button type="button" data-tvnav onclick="toggleTaskDone('${t.id}', event)" aria-label="${t.done ? 'برگرداندن' : 'انجام شد'}"
+    <button type="button" data-tvnav="tasks" onclick="toggleTaskDone('${t.id}', event)" aria-label="${t.done ? 'برگرداندن' : 'انجام شد'}"
       class="tv-focus w-full flex items-center gap-4 px-4 py-3 rounded-2xl border ${card} text-right">
       ${box}
       <span class="flex-1 min-w-0">
@@ -116,23 +117,23 @@ function tvStreakCard(){
       ${english}
     </div>`;
 }
-const TV_DUE_ROWS = 4;
+// all of them, in a list of its own the remote can walk into; the row it's on shows its whole text
 function tvDueCard(){
   const due = (briefSections().find(s => s.label === 'سررسیدها') || {}).rows || [];
   if(!due.length) return '';
-  const rest = due.length - TV_DUE_ROWS;
   return `
-    <div class="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden">
-      <p class="text-xs font-black text-slate-600 px-5 pt-4 pb-1">سررسیدها</p>
-      ${due.slice(0, TV_DUE_ROWS).map((r, i) => `
-        <div class="flex items-center gap-4 px-5 py-3 ${i ? 'border-t border-slate-800' : ''}">
-          <span class="w-9 h-9 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-center shrink-0">${fa(r.icon, `text-sm ${r.tone}`)}</span>
-          <span class="flex-1 min-w-0">
-            <span class="block text-sm font-bold text-slate-200 truncate" dir="auto">${r.text}</span>
-            ${r.sub ? `<span class="block text-xs font-bold ${r.subTone || 'text-slate-500'} mt-0.5 truncate">${r.sub}</span>` : ''}
-          </span>
-        </div>`).join('')}
-      ${rest > 0 ? `<p class="text-xs font-bold text-slate-500 px-5 pb-4">و ${fd(rest)} مورد دیگه</p>` : ''}
+    <div class="tv-grow bg-slate-900 border border-slate-800 rounded-3xl p-4 flex flex-col">
+      <p class="text-xs font-black text-slate-600 px-1 pb-2">سررسیدها</p>
+      <div class="tv-list flex-1 overflow-y-auto space-y-1" data-scroll="tv-due">
+        ${due.map(r => `
+          <div tabindex="-1" data-tvnav="due" class="tv-focus flex items-center gap-4 px-3 py-2.5 rounded-2xl">
+            <span class="w-9 h-9 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-center shrink-0">${fa(r.icon, `text-sm ${r.tone}`)}</span>
+            <span class="flex-1 min-w-0">
+              <span class="block text-sm font-bold text-slate-200 truncate" dir="auto">${r.text}</span>
+              ${r.sub ? `<span class="block text-xs font-bold ${r.subTone || 'text-slate-500'} mt-0.5 truncate">${r.sub}</span>` : ''}
+            </span>
+          </div>`).join('')}
+      </div>
     </div>`;
 }
 function renderTv(){
@@ -163,19 +164,32 @@ function renderTv(){
 }
 
 /* ---------- the remote ----------
-   Up and down walk the task list; OK is the button's own click. After a while
-   without a key the highlight goes, so the screen is clean to look at. */
+   Up and down walk the tasks and then the due items; left and right jump
+   between the two lists (the page is right-to-left: tasks on the right) and
+   come back to the row last visited there. OK is a task button's own click.
+   After a while without a key the highlight goes, so the screen is clean. */
 let tvIdleTimer = null;
+const tvLastAt = { tasks:0, due:0 };
 function tvKey(e){
-  if(e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+  const k = e.key;
+  if(!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(k)) return;
   const items = [...document.querySelectorAll('[data-tvnav]')];
   if(!items.length) return;
   e.preventDefault();
   const at = items.indexOf(document.activeElement);
-  const next = at < 0 ? (e.key === 'ArrowDown' ? 0 : items.length - 1)
-    : Math.max(0, Math.min(items.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)));
-  items[next].focus({ preventScroll:true });
-  items[next].scrollIntoView({ block:'nearest' });
+  let next;
+  if(k === 'ArrowUp' || k === 'ArrowDown'){
+    const step = k === 'ArrowDown' ? 1 : -1;
+    next = items[at < 0 ? (step > 0 ? 0 : items.length - 1) : Math.max(0, Math.min(items.length - 1, at + step))];
+  } else {
+    const want = k === 'ArrowLeft' ? 'due' : 'tasks';
+    const group = items.filter(el => el.dataset.tvnav === want);
+    if(!group.length || (at >= 0 && items[at].dataset.tvnav === want)) return;
+    next = group[Math.min(tvLastAt[want], group.length - 1)];
+  }
+  tvLastAt[next.dataset.tvnav] = items.filter(el => el.dataset.tvnav === next.dataset.tvnav).indexOf(next);
+  next.focus({ preventScroll:true });
+  next.scrollIntoView({ block:'nearest' });
   clearTimeout(tvIdleTimer);
   tvIdleTimer = setTimeout(() => { if(document.activeElement && document.activeElement.dataset.tvnav != null) document.activeElement.blur(); }, 20000);
 }

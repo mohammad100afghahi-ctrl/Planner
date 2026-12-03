@@ -24,6 +24,7 @@
 /* قاب‌ها: نوار کناری، سرصفحه، نوار تب‌ها و پنجرهٔ ویرایش مات و شیشه‌ای */
 [data-skin="glass"] #sidebar { background-color: rgb(var(--c-slate-950) / .55); backdrop-filter: blur(24px) saturate(140%); -webkit-backdrop-filter: blur(24px) saturate(140%); border-color: rgb(255 255 255 / .07); }
 [data-skin="glass"] #app main { background-color: transparent; }
+[data-skin="glass"] #app .tv-screen { background-color: transparent; } /* اپ تلویزیون: نور پشت داشبورد دیده بشه */
 [data-skin="glass"] #header { background-color: rgb(var(--c-slate-950) / .5); border-color: rgb(255 255 255 / .07); }
 [data-skin="glass"] #app nav.fixed { background-color: rgb(var(--c-slate-950) / .6); border-color: rgb(255 255 255 / .08); }
 [data-skin="glass"] #app aside[role="dialog"] { background-color: rgb(var(--c-slate-950) / .78); backdrop-filter: blur(28px) saturate(140%); -webkit-backdrop-filter: blur(28px) saturate(140%); border-color: rgb(255 255 255 / .08); }
