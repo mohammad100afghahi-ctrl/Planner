@@ -637,6 +637,7 @@ function render(){
     document.body.className = 'text-slate-100 bg-slate-950 overflow-hidden';
     app.innerHTML = renderTv()
       + (state.saveError ? renderSaveErrorToast() : state.infoToast ? renderInfoToast() : '');
+    tvAfterRender(); // the due list's last page needs its room before its scroll comes back
     restoreScrolls(tvScrolls);
     const items = app.querySelectorAll('[data-tvnav]');
     if(at >= 0 && items.length){

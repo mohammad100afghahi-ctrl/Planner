@@ -18,6 +18,7 @@ const TV_W = 960, TV_H = 540;
 const TV_PAIR_ID = /^[A-Za-z0-9_-]{16}$/;
 const TV_QR_LIB = 'https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js';
 const TV_QR_SRI = 'sha384-e9EFD6BGC90bkW9aDV5xbbBfzwN7G8YImHao2lfLVKV/hPB0E0go+H3I64h7oHtA';
+const TV_PAGE_MS = 10000; // the due list turns a page this often while the remote is elsewhere (tvTurnPages)
 
 if(IN_TV_APP){
   const fit = () => document.documentElement.style.setProperty('--tv-zoom', String(Math.min(innerWidth / TV_W, innerHeight / TV_H)));
@@ -27,6 +28,7 @@ if(IN_TV_APP){
   document.addEventListener('scroll', e => { if(e.target.classList && e.target.classList.contains('tv-list')) tvEdges(e.target); }, true);
   if(document.fonts) document.fonts.ready.then(tvAfterRender);
   setInterval(tvTick, 5000);
+  setInterval(tvTurnPages, TV_PAGE_MS);
 }
 
 /* ---------- the dashboard ---------- */
@@ -65,21 +67,63 @@ function tvTaskRow(t){
     </button>`;
 }
 /* A list taller than its card fades out at the edge that has more rows past
-   it, and a tag at the bottom says how many rows are still below — from
-   across the room a row cut by the card's edge looks like the end of it.
-   tvEdges runs after every repaint, scroll, resize and move of the remote
-   (the row the remote is on grows to its whole text). */
-const TV_MORE = `<p class="tv-more"><span class="flex items-center gap-1.5 rounded-full px-3 py-1 bg-slate-950 border border-slate-800 text-xs font-bold text-slate-400 shadow-lg">${fa('chevron-down', 'text-[10px]')}<span data-more-count></span></span></p>`;
+   it. The due list (data-pages) shows a page at a time instead: as many whole
+   rows as fit, dots beside its title for the pages (the lit one is showing),
+   and while the remote is elsewhere it turns to the next page every
+   TV_PAGE_MS, so from the sofa every due item comes round on its own. tvEdges
+   runs after every repaint, scroll, resize and move of the remote (the row the
+   remote is on grows to its whole text, which can move the pages). */
 function tvEdges(list){
-  const top = list.scrollTop, bottom = top + list.clientHeight;
+  if(list.dataset.pages != null) return tvPagedEdges(list);
+  const top = list.scrollTop;
   list.classList.toggle('tv-fade-top', top > 2);
-  const more = list.scrollHeight - bottom > 2;
-  list.classList.toggle('tv-fade-bottom', more);
-  const count = list.nextElementSibling && list.nextElementSibling.querySelector('[data-more-count]');
-  if(!more || !count) return;
-  // rows cut by the bottom edge or under the fade count as still below (.tv-list is their offsetParent)
-  const below = [...list.querySelectorAll('[data-tvnav]')].filter(el => el.offsetTop + el.offsetHeight > bottom - 12).length;
-  count.textContent = `${fd(below)} مورد دیگه`;
+  list.classList.toggle('tv-fade-bottom', list.scrollHeight - top - list.clientHeight > 2);
+}
+// where each page starts (a scrollTop): a page is the rows that fit whole from its first one
+function tvPageTops(list){
+  const pad = parseFloat(getComputedStyle(list).paddingTop) || 0;
+  const tops = [];
+  let top = null;
+  list.querySelectorAll('[data-tvnav]').forEach(row => {
+    if(top === null || row.offsetTop + row.offsetHeight > top + list.clientHeight - pad){
+      top = Math.max(0, row.offsetTop - pad);
+      tops.push(top);
+    }
+  });
+  return tops;
+}
+function tvPageAt(tops, y){
+  let i = 0;
+  while(i + 1 < tops.length && tops[i + 1] <= y + 2) i++;
+  return i;
+}
+function tvPagedEdges(list){
+  const tops = tvPageTops(list);
+  if(!tops.length) return;
+  // room under the last page, so it too starts at its own first row
+  // (worked out without shrinking it first: that would cut short a scroll on its way there)
+  const spacer = list.querySelector('[data-tv-spacer]');
+  const had = spacer.offsetHeight;
+  const want = Math.max(0, Math.ceil(tops[tops.length - 1] + list.clientHeight - (list.scrollHeight - had)));
+  if(want !== had) spacer.style.height = `${want}px`;
+  const at = tvPageAt(tops, list.scrollTop);
+  list.classList.toggle('tv-fade-bottom', at < tops.length - 1); // the next page's first row peeks in, faded
+  const dots = list.parentElement.querySelector('[data-tv-dots]');
+  const html = tops.length > 1 ? tops.map((_, i) => i === at ? '<i class="on"></i>' : '<i></i>').join('') : '';
+  if(dots.innerHTML !== html) dots.innerHTML = html;
+}
+// the page a row is on, for the remote: at once, so the ring never waits for the page
+function tvShowPageOf(list, row){
+  const tops = tvPageTops(list);
+  const pad = parseFloat(getComputedStyle(list).paddingTop) || 0;
+  list.scrollTop = tops[tvPageAt(tops, row.offsetTop - pad)];
+}
+function tvTurnPages(){
+  document.querySelectorAll('.tv-list[data-pages]').forEach(list => {
+    if(list.contains(document.activeElement)) return;
+    const tops = tvPageTops(list);
+    if(tops.length > 1) list.scrollTo({ top: tops[(tvPageAt(tops, list.scrollTop) + 1) % tops.length], behavior:'smooth' });
+  });
 }
 function tvAfterRender(){ document.querySelectorAll('.tv-list').forEach(tvEdges); }
 
@@ -94,12 +138,12 @@ function tvTasksCard(){
   ];
   const empty = `<div class="flex-1 flex flex-col items-center justify-center text-slate-600">${fa(d.scheduled.length ? 'circle-check' : 'mug-hot', 'text-5xl mb-4 opacity-40')}<p class="text-sm font-bold">${d.scheduled.length ? 'همه‌ی کارهای امروز انجام شد' : 'برای امروز کاری ثبت نشده'}</p></div>`;
   return `
-    <section class="col-span-7 relative bg-slate-900 border border-slate-800 rounded-3xl p-5 flex flex-col overflow-hidden">
+    <section class="col-span-7 bg-slate-900 border border-slate-800 rounded-3xl p-5 flex flex-col overflow-hidden">
       <div class="flex items-center justify-between mb-4 px-1">
         <h3 class="text-base font-black text-white">برنامه امروز</h3>
         <span class="text-xs font-bold text-slate-500">${openCount ? `${fd(openCount)} کار باز` : ''}${openCount && d.planned ? `، ${formatDuration(d.planned)}` : ''}</span>
       </div>
-      ${list.length ? `<div class="tv-list flex-1 overflow-y-auto space-y-2" data-scroll="tv-tasks">${list.join('')}</div>${TV_MORE}` : empty}
+      ${list.length ? `<div class="tv-list flex-1 overflow-y-auto space-y-2" data-scroll="tv-tasks">${list.join('')}</div>` : empty}
     </section>`;
 }
 function tvStreakCard(){
@@ -143,9 +187,12 @@ function tvDueCard(){
   const due = (briefSections().find(s => s.label === 'سررسیدها') || {}).rows || [];
   if(!due.length) return '';
   return `
-    <div class="tv-grow relative bg-slate-900 border border-slate-800 rounded-3xl p-4 flex flex-col">
-      <p class="text-xs font-black text-slate-600 px-1 pb-2">سررسیدها</p>
-      <div class="tv-list flex-1 overflow-y-auto space-y-1" data-scroll="tv-due">
+    <div class="tv-grow bg-slate-900 border border-slate-800 rounded-3xl p-4 flex flex-col">
+      <div class="flex items-center justify-between px-1 pb-2">
+        <p class="text-xs font-black text-slate-600">سررسیدها</p>
+        <span class="tv-dots" data-tv-dots></span>
+      </div>
+      <div class="tv-list flex-1 overflow-y-auto space-y-1" data-scroll="tv-due" data-pages>
         ${due.map(r => `
           <div tabindex="-1" data-tvnav="due" class="tv-focus flex items-center gap-4 px-3 py-2.5 rounded-2xl">
             <span class="w-9 h-9 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-center shrink-0">${fa(r.icon, `text-sm ${r.tone}`)}</span>
@@ -154,8 +201,8 @@ function tvDueCard(){
               ${r.sub ? `<span class="block text-xs font-bold ${r.subTone || 'text-slate-500'} mt-0.5 truncate">${r.sub}</span>` : ''}
             </span>
           </div>`).join('')}
+        <div data-tv-spacer></div>
       </div>
-      ${TV_MORE}
     </div>`;
 }
 function renderTv(){
@@ -211,8 +258,10 @@ function tvKey(e){
   }
   tvLastAt[next.dataset.tvnav] = items.filter(el => el.dataset.tvnav === next.dataset.tvnav).indexOf(next);
   next.focus({ preventScroll:true });
-  next.scrollIntoView({ block:'nearest' });
   tvAfterRender();
+  const paged = next.closest('.tv-list[data-pages]');
+  if(paged) tvShowPageOf(paged, next);
+  else next.scrollIntoView({ block:'nearest' });
   clearTimeout(tvIdleTimer);
   tvIdleTimer = setTimeout(() => {
     if(document.activeElement && document.activeElement.dataset.tvnav != null){ document.activeElement.blur(); tvAfterRender(); }
