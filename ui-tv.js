@@ -144,10 +144,7 @@ function tvDueCard(){
   if(!due.length) return '';
   return `
     <div class="tv-grow relative bg-slate-900 border border-slate-800 rounded-3xl p-4 flex flex-col">
-      <div class="flex items-center justify-between px-1 pb-2">
-        <p class="text-xs font-black text-slate-600">سررسیدها</p>
-        <span class="text-xs font-bold text-slate-500">${fd(due.length)} مورد</span>
-      </div>
+      <p class="text-xs font-black text-slate-600 px-1 pb-2">سررسیدها</p>
       <div class="tv-list flex-1 overflow-y-auto space-y-1" data-scroll="tv-due">
         ${due.map(r => `
           <div tabindex="-1" data-tvnav="due" class="tv-focus flex items-center gap-4 px-3 py-2.5 rounded-2xl">
