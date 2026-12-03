@@ -2,6 +2,7 @@ package app.madar.lock
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrix
@@ -11,6 +12,7 @@ import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
@@ -25,8 +27,9 @@ import kotlin.math.sin
  * front of it; a crimson glow breathes behind it all. Drawn, not an image: sharp at any size.
  * [icon] is the app's own; without one, [glyph] (a site, the phone, a settings page) in its place.
  */
-class BlockArt(context: Context, private val icon: Drawable?, private val glyph: Drawable?, private val lock: Drawable?) : View(context) {
+class BlockArt(context: Context, appIcon: Drawable?, private val glyph: Drawable?, private val lock: Drawable?) : View(context) {
   private val d = resources.displayMetrics.density
+  private val icon: Drawable? = appIcon?.let { bounded(it) }
   private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
   private val back = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2 * d; color = 0x55F06868 }
   private val front = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3 * d; strokeCap = Paint.Cap.ROUND }
@@ -60,6 +63,18 @@ class BlockArt(context: Context, private val icon: Drawable?, private val glyph:
     interpolator = AccelerateDecelerateInterpolator()
     addUpdateListener { breath = it.animatedValue as Float }
   }
+
+  /**
+   * Another app's icon, drawn once into a small bitmap of our own: a broken or enormous one comes out
+   * as nothing (the glyph shows instead) rather than taking the lock service down with it.
+   */
+  private fun bounded(src: Drawable): Drawable? = runCatching {
+    val px = 192
+    val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+    src.setBounds(0, 0, px, px)
+    src.draw(Canvas(bmp))
+    BitmapDrawable(resources, bmp)
+  }.getOrNull()
 
   init {
     icon?.mutate()?.let {

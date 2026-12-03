@@ -228,12 +228,14 @@ class LockService : AccessibilityService() {
     if (hit is Hit.Tampering) {
       return screen.show(BlockScreen.Block(getString(R.string.lock_tamper_title), glyph = R.drawable.lock_glyph_shield, note = getString(R.string.lock_tamper_text)))
     }
-    val name = when (hit) {
-      is Hit.Closed -> hit.rule.label
-      is Hit.Site -> hit.rule.label
-      is Hit.UnreadableBrowser -> hit.label
-      else -> getString(R.string.lock_phone)
-    }
+    val name = plain(
+      when (hit) {
+        is Hit.Closed -> hit.rule.label
+        is Hit.Site -> hit.rule.label
+        is Hit.UnreadableBrowser -> hit.label
+        else -> getString(R.string.lock_phone)
+      },
+    )
     val title = getString(R.string.lock_closed_title, name)
     screen.show(
       when (hit) {
@@ -252,6 +254,14 @@ class LockService : AccessibilityService() {
   }
 
   private fun appIcon(pkg: String) = runCatching { packageManager.getApplicationIcon(pkg) }.getOrNull()
+
+  /**
+   * An app's name goes on Madar's own page: no line breaks or direction marks that could set it out as
+   * a message of Madar's, and not too long. The half-space (ZWNJ) of Persian names stays.
+   */
+  private fun plain(name: String): String =
+    name.filter { !it.isISOControl() && it !in "\u061C\u200E\u200F\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069" }
+      .trim().take(40).ifEmpty { "?" }
 
   private fun floating(w: AccessibilityWindowInfo): Boolean {
     val r = Rect().also { w.getBoundsInScreen(it) }
