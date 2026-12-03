@@ -331,6 +331,7 @@ const TV_NOTICE_TONE = { // the badge's colours and its glyph when the toast nam
   muted:['minus', 'bg-slate-800 border-slate-700'],
 };
 function tvNotice(){
+  if(tvGuestUntil()) return ''; // guest mode shows the clock alone (a notice can name a task)
   const n = state.saveError ? { icon:'triangle-exclamation', tone:'error', ...state.saveError }
     : state.infoToast ? state.infoToast : null;
   if(!n) return '';
