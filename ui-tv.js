@@ -18,7 +18,7 @@ const TV_W = 960, TV_H = 540;
 const TV_PAIR_ID = /^[A-Za-z0-9_-]{16}$/;
 const TV_QR_LIB = 'https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js';
 const TV_QR_SRI = 'sha384-e9EFD6BGC90bkW9aDV5xbbBfzwN7G8YImHao2lfLVKV/hPB0E0go+H3I64h7oHtA';
-const TV_PAGE_MS = 10000; // the due list turns a page this often while the remote is elsewhere (tvTurnPages)
+const TV_PAGE_MS = 20000; // the due list turns a page this often while the remote is elsewhere (tvTurnPages)
 
 if(IN_TV_APP){
   const fit = () => document.documentElement.style.setProperty('--tv-zoom', String(Math.min(innerWidth / TV_W, innerHeight / TV_H)));
