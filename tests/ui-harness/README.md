@@ -18,7 +18,7 @@ are only collected in `window.__writes` so flows can be checked.
   `&app=tv` also brings a fake of the TV app's `MadarTV` bridge (android/tv TvBridge; `MadarTV.log` = what the page asked,
   `window.__tvSync` = the last reminders sync): `&tvapp=0` = the 1.0 app with no bridge, `&tvlockpw=1` = the TV lock has a
   password (a loosening «asks» and is approved 600 ms later), `&tvlock=0` = its service is off, `&voice=<words>` = what the
-  microphone hears. On the emulator the real app's bridge wins (the fake only fills in when there's none).
+  microphone hears (half a sentence after 500 ms, all of it after `&voicems=` ms, default 1500). On the emulator the real app's bridge wins (the fake only fills in when there's none).
 - `/compare.html?ref=/refs/desktop/<id>.html&app=/app%3Fview%3D<view>&s=0.5&x=640&w=400&h=450`
   — reference (left) and app (right) cropped to the same region; desktop pages
   are 1440×900, phone pages use `pw=375&ph=812&w=375&h=500`.

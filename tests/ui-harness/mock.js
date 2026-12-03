@@ -40,7 +40,17 @@
       switch(m.op){
         case 'hello': return answer({ version:3, voice:true, lock:true });
         case 'sync': window.__tvSync = a; return answer({});
-        case 'voice': return setTimeout(() => bridge.onmessage({ data:JSON.stringify({ id:m.id, ok: opts.voice ? { text:opts.voice } : { error:'none' } }) }), 400);
+        case 'voice': { // a few words as they come (the event «voice»), then the whole sentence
+          const words = String(opts.voice || '').split(' ');
+          if(opts.voice) bridge.listen = [setTimeout(() => bridge.onmessage({ data:JSON.stringify({ event:'voice', text:words.slice(0, 2).join(' ') }) }), 500)];
+          else bridge.listen = [];
+          bridge.listen.push(setTimeout(() => { bridge.listen = null; bridge.onmessage({ data:JSON.stringify({ id:m.id, ok: opts.voice ? { text:opts.voice } : { error:'none' } }) }); }, Number(opts.voicems) || 1500));
+          bridge.listenId = m.id;
+          return;
+        }
+        case 'voice.stop':
+          if(bridge.listen){ bridge.listen.forEach(clearTimeout); bridge.listen = null; setTimeout(() => bridge.onmessage({ data:JSON.stringify({ id:bridge.listenId, ok:{ text:'', error:'cancel' } }) }), 60); }
+          return answer({});
         case 'lock.state': return answer(snap());
         case 'lock.apps': return answer({ apps });
         case 'lock.set': {

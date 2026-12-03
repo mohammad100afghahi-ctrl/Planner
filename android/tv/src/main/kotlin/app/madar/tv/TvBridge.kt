@@ -29,7 +29,7 @@ import java.io.ByteArrayOutputStream
  * own address get (an origin rule, so no other page or frame can talk to it). Messages are JSON
  * {id, op, args}; the answer is {id, ok} or {id, error}, and the app's own news is {event}.
  *  - sync: the reminders for the cards over other apps, guest mode and the line for the nudge (Reminders)
- *  - voice: speech to text, in Persian (TvActivity.listen)
+ *  - voice: speech to text, in Persian (TvActivity.listen), its words so far as the event «voice»; voice.stop
  *  - lock.*: the TV's lock (TvLock). What loosens it never comes from the page: the page asks,
  *    the app's own password dialog says what would open, and only then is it saved ({needPassword}
  *    now, the event «lock» once it's done or cancelled).
@@ -63,7 +63,7 @@ class TvBridge(private val activity: TvActivity) : WebViewCompat.WebMessageListe
 
   private fun reply(id: Int, ok: JSONObject) = send(JSONObject().put("id", id).put("ok", ok))
 
-  fun event(name: String) = send(JSONObject().put("event", name))
+  fun event(name: String, data: JSONObject = JSONObject()) = send(data.put("event", name))
 
   private fun send(o: JSONObject) {
     main.post { runCatching { proxy?.postMessage(o.toString()) } }
@@ -76,7 +76,10 @@ class TvBridge(private val activity: TvActivity) : WebViewCompat.WebMessageListe
         Reminders.save(activity, a.optJSONArray("items") ?: JSONArray(), a.optLong("guestUntil"), a.optString("next"))
         done(JSONObject())
       }
-      "voice" -> activity.listen { text, error -> done(JSONObject().put("text", text).put("error", error)) }
+      "voice" -> activity.listen({ text, error -> done(JSONObject().put("text", text).put("error", error)) }) { words ->
+        event("voice", JSONObject().put("text", words))
+      }
+      "voice.stop" -> { activity.stopListening(); done(JSONObject()) }
       "lock.state" -> done(lockState())
       "lock.apps" -> Thread { runCatching { done(JSONObject().put("apps", apps())) }.onFailure { done(JSONObject().put("apps", JSONArray())) } }.start()
       "lock.set" -> main.post { set(a, done) }

@@ -311,7 +311,7 @@ function renderTv(){
           </aside>
         </div>
       </div>
-      ${state.tvVoice ? renderTvVoice(state.tvVoice) : ''}
+      ${state.tvListen ? renderTvListen(state.tvListen) : state.tvVoice ? renderTvVoice(state.tvVoice) : ''}
     </div>`;
 }
 
@@ -441,7 +441,7 @@ function tvKey(e){
   }
   const dir = { ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right' }[k];
   if(!dir) return;
-  const items = [...document.querySelectorAll('[data-tvnav]')];
+  const items = [...tvScope().querySelectorAll('[data-tvnav]')];
   if(!items.length) return;
   e.preventDefault();
   const cur = items.includes(document.activeElement) ? document.activeElement : null;
@@ -450,9 +450,13 @@ function tvKey(e){
 }
 // nothing highlighted yet: left goes to the due list, the other arrows to the tasks, else the screen's first thing
 function tvEntry(dir, items){
-  const list = document.querySelector(`.tv-list[data-scroll="${dir === 'left' ? 'tv-due' : 'tv-tasks'}"]`);
+  const list = tvScope().querySelector(`.tv-list[data-scroll="${dir === 'left' ? 'tv-due' : 'tv-tasks'}"]`);
   if(list && tvRows(list).length) return tvRemembered(list);
-  return document.querySelector('[data-tvdefault]') || items[0];
+  return tvScope().querySelector('[data-tvdefault]') || items[0];
+}
+// an open window (.tv-modal) keeps the remote inside it; the screen behind stays where it was
+function tvScope(){
+  return document.querySelector('.tv-modal') || document;
 }
 function tvNeighbour(cur, dir, items){
   const list = tvListOf(cur);
@@ -513,13 +517,16 @@ function tvFocusRestore(saved){
     el = rows[Math.min(saved.i, rows.length - 1)] || null;
   } else if(saved) el = document.querySelector(`[data-tvnav="${saved.nav}"]`);
   tvFocusWant = null;
-  if(!el) el = document.querySelector('[data-tvdefault]');
+  const scope = tvScope();
+  if(el && !scope.contains(el)) el = null;
+  if(!el) el = scope.querySelector('[data-tvdefault]') || scope.querySelector('[data-tvnav]');
   if(!el) return;
   el.focus({ preventScroll:true });
   if(tvListOf(el) || el.closest('.tv-scroll')) el.scrollIntoView({ block:'nearest' });
 }
 // the app's Back button (android/tv TvActivity asks this first): true = handled here, false = مدار goes behind the home screen
 function tvBack(){
+  if(state.tvListen){ tvVoiceStop(); return true; }
   if(state.tvVoice){ tvVoiceClose(); return true; }
   if(state.tvLockPick){ tvLockPickClose(); return true; }
   if(state.tvView === 'lock'){ tvCloseLock(); return true; }
@@ -696,7 +703,7 @@ if(tvHasApp()){
   window.MadarTV.onmessage = e => {
     let m;
     try{ m = JSON.parse(e.data); }catch(_e){ return; }
-    if(m.event) return tvAppEvent(m.event);
+    if(m.event) return tvAppEvent(m.event, m);
     const w = tvApp.wait.get(m.id);
     if(!w) return;
     tvApp.wait.delete(m.id);
@@ -706,8 +713,9 @@ if(tvHasApp()){
   tvCall('hello').then(h => { tvApp.hello = h; if(state.tasks) render(); }).catch(() => {});
   document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible' && state.tvView === 'lock') tvLockRefresh(); });
 }
-function tvAppEvent(name){
+function tvAppEvent(name, m){
   if(name === 'lock') tvLockRefresh();
+  if(name === 'voice' && state.tvListen){ state.tvListen.text = String(m.text || '').slice(0, 200); render(); }
 }
 
 /* What the app needs while مدار is behind another app: the reminders still
@@ -739,17 +747,37 @@ function tvSyncNative(){
    back is read here (tvParseSpoken: when, at what time, what) and shown once
    for OK before it's saved, with its reminder. */
 async function tvVoiceStart(){
-  if(!tvAppHas('voice') || tvGuestUntil() || state.tvView || state.tvVoice) return;
+  if(!tvAppHas('voice') || tvGuestUntil() || state.tvView || state.tvVoice || state.tvListen) return;
+  state.tvListen = { text:'' };
+  render();
   let r;
   try{ r = await tvCall('voice', {}, 180_000); }catch(_e){ r = {}; }
+  state.tvListen = null;
   if(!r.text){
     tvFocusWant = 'voice'; // the recognizer had the screen: the remote comes back to the microphone
     const why = { unavailable:'تشخیص گفتار روی این تلویزیون نیست', none:'چیزی نشنیدم', network:'تشخیص گفتار به اینترنت نرسید؛ دوباره بزن',
-      failed:'تشخیص گفتار کار نکرد؛ دوباره بزن', denied:'برای گفتن، مدار اجازهٔ میکروفون می‌خواد؛ دوباره بزن و «Allow» رو انتخاب کن' }[r.error];
+      failed:'تشخیص گفتار کار نکرد؛ دوباره بزن', language:'تشخیص گفتار این تلویزیون فارسی نداره', denied:'برای گفتن، مدار اجازهٔ میکروفون می‌خواد؛ دوباره بزن و «Allow» رو انتخاب کن' }[r.error];
     return why ? showInfoToast(why) : render();
   }
   state.tvVoice = { heard:r.text, ...tvParseSpoken(r.text, new Date()) };
   render();
+}
+function tvVoiceStop(){
+  tvCall('voice.stop').catch(() => {}); // the pending «voice» answers "cancel" and closes the window
+}
+/* While the TV listens (TvActivity.listen): the words so far, or how to say it. */
+function renderTvListen(l){
+  return `
+    <div class="tv-modal">
+      <div class="tv-modal-card bg-slate-900 border border-slate-800 rounded-3xl p-8 flex flex-col items-center text-center">
+        <div class="w-14 h-14 rounded-full bg-indigo-600 text-white flex items-center justify-center mb-5 animate-pulse">${fa('microphone', 'text-2xl')}</div>
+        <p class="text-xs font-black text-slate-500 mb-3">دارم گوش می‌دم…</p>
+        ${l.text
+          ? `<p class="text-2xl font-black text-white leading-tight mb-6" dir="auto">${esc(l.text)}</p>`
+          : '<p class="text-base font-bold text-slate-400 mb-6">بگو چی کار و کی، مثلاً «فردا ساعت پنج نون بخرم»</p>'}
+        <button type="button" data-tvnav="listen-cancel" data-tvdefault onclick="tvVoiceStop()" class="tv-focus px-6 py-3 rounded-2xl text-base font-black flex items-center gap-3 bg-slate-950 border border-slate-800 text-slate-400">${fa('xmark')} لغو</button>
+      </div>
+    </div>`;
 }
 function tvVoiceClose(){
   state.tvVoice = null;

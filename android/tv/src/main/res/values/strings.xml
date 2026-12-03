@@ -58,5 +58,4 @@
   <string name="pw_what_hours">ساعت‌های بسته می‌شن %1$s تا %2$s</string>
 
   <!-- adding a task by voice (TvActivity.listen) -->
-  <string name="voice_prompt">بگو چی کار و کی، مثلاً «فردا ساعت پنج نون بخرم»</string>
 </resources>

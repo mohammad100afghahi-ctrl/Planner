@@ -11,8 +11,11 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
+import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.util.Log
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -40,6 +43,9 @@ class TvActivity : Activity() {
   private val main = Handler(Looper.getMainLooper())
   private var offline = false
   private var heard: ((String, String) -> Unit)? = null
+  private var partial: ((String) -> Unit)? = null
+  private var recognizer: SpeechRecognizer? = null
+  private var lastKeyAt = 0L // the last key from the remote: the microphone starts only right after one
 
   @SuppressLint("SetJavaScriptEnabled")
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -76,33 +82,80 @@ class TvActivity : Activity() {
     }
   }
 
-  /** Speech to text in Persian, through the TV's own recognizer (Google's on Google TV). */
-  fun canListen() = speech().resolveActivity(packageManager) != null
+  /**
+   * Speech to text in Persian, from the TV's own speech recognition service (Google's on Google TV),
+   * asked directly: its «speech input» window (RecognizerIntent) refuses other apps on Android 11 TVs
+   * («call for recognition service without RECORD_AUDIO permissions», with the asking app's own
+   * permission granted). The page shows its own «listening» window, with [onPartial] as words come.
+   */
+  fun canListen() = SpeechRecognizer.isRecognitionAvailable(this)
 
   private fun speech() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
     .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
     .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
     .putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "fa-IR")
-    .putExtra(RecognizerIntent.EXTRA_PROMPT, getString(R.string.voice_prompt))
+    .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
     .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+    .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
 
   /**
    * [onHeard] gets the words, or "" and why not: cancel / none / unavailable / denied (no microphone
-   * permission) / network / failed. Google TV's voice input records for the app that asks, so the
-   * first time the TV asks the user to allow the microphone (once, with the remote).
+   * permission) / network / language / failed. Only right after a key on the remote (the microphone
+   * button or the search key): the page alone can't start the microphone. The first time, the TV asks
+   * the user to allow the microphone (once, with the remote).
    */
-  fun listen(onHeard: (String, String) -> Unit) = main.post {
+  fun listen(onHeard: (String, String) -> Unit, onPartial: (String) -> Unit) = main.post {
+    if (SystemClock.uptimeMillis() - lastKeyAt > PRESS_MS || recognizer != null) return@post onHeard("", "cancel")
     heard?.invoke("", "cancel")
     heard = onHeard
+    partial = onPartial
     if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) recognize()
     else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC)
   }
 
+  /** The page's «لغو» (or Back): the answer is "cancel". */
+  fun stopListening() = main.post {
+    recognizer?.cancel()
+    done("", "cancel")
+  }
+
   private fun recognize() {
-    if (runCatching { startActivityForResult(speech(), VOICE) }.isFailure) done("", "unavailable")
+    if (!SpeechRecognizer.isRecognitionAvailable(this)) return done("", "unavailable")
+    val r = runCatching { SpeechRecognizer.createSpeechRecognizer(this) }.getOrNull() ?: return done("", "unavailable")
+    recognizer = r
+    r.setRecognitionListener(object : RecognitionListener {
+      private fun first(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
+      override fun onResults(results: Bundle?) {
+        val text = first(results)
+        Log.i(TAG, "voice: ${text.length} chars")
+        done(text, if (text.isEmpty()) "none" else "")
+      }
+      override fun onPartialResults(partialResults: Bundle?) {
+        first(partialResults).takeIf { it.isNotEmpty() }?.let { partial?.invoke(it) }
+      }
+      override fun onError(error: Int) {
+        Log.i(TAG, "voice error $error")
+        done("", when (error) {
+          SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "none"
+          SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER -> "network"
+          SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "denied"
+          LANGUAGE_NOT_SUPPORTED, LANGUAGE_UNAVAILABLE -> "language"
+          else -> "failed"
+        })
+      }
+      override fun onReadyForSpeech(params: Bundle?) { Log.i(TAG, "voice: listening") }
+      override fun onBeginningOfSpeech() = Unit
+      override fun onRmsChanged(rmsdB: Float) = Unit
+      override fun onBufferReceived(buffer: ByteArray?) = Unit
+      override fun onEndOfSpeech() = Unit
+      override fun onEvent(eventType: Int, params: Bundle?) = Unit
+    })
+    runCatching { r.startListening(speech()) }.onFailure { done("", "failed") }
   }
 
   private fun done(text: String, error: String) {
+    recognizer?.let { r -> recognizer = null; main.post { runCatching { r.destroy() } } }
+    partial = null
     val cb = heard ?: return
     heard = null
     cb(text, error)
@@ -112,21 +165,6 @@ class TvActivity : Activity() {
     super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     if (requestCode != MIC) return
     if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) recognize() else done("", "denied")
-  }
-
-  @Deprecated("Deprecated in Java")
-  override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-    super.onActivityResult(requestCode, resultCode, data)
-    if (requestCode != VOICE) return
-    val text = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty().trim()
-    Log.i(TAG, "voice result $resultCode, ${text.length} chars")
-    done(text, when (resultCode) {
-      RESULT_OK -> if (text.isEmpty()) "none" else ""
-      RecognizerIntent.RESULT_NO_MATCH -> "none"
-      RecognizerIntent.RESULT_NETWORK_ERROR, RecognizerIntent.RESULT_SERVER_ERROR -> "network"
-      RecognizerIntent.RESULT_AUDIO_ERROR, RecognizerIntent.RESULT_CLIENT_ERROR -> "failed"
-      else -> "cancel"
-    })
   }
 
   override fun onSaveInstanceState(outState: Bundle) {
@@ -142,6 +180,9 @@ class TvActivity : Activity() {
   override fun onStop() {
     super.onStop()
     onScreen = false
+    // gone from the screen (home, another app) while listening: stop the microphone. Not on pause, so
+    // a see-through window of the TV's own over مدار doesn't cut it off.
+    if (recognizer != null) { recognizer?.cancel(); done("", "cancel") }
   }
 
   override fun onResume() {
@@ -165,6 +206,7 @@ class TvActivity : Activity() {
   override fun onBackPressed() = back()
 
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    lastKeyAt = SystemClock.uptimeMillis()
     // the remote's search / microphone key: add a task by voice (when the remote sends it to apps at all)
     if (event.keyCode == KeyEvent.KEYCODE_SEARCH) {
       if (event.action == KeyEvent.ACTION_UP && !offline) web.evaluateJavascript("typeof tvVoiceStart === 'function' && tvVoiceStart()", null)
@@ -231,8 +273,11 @@ class TvActivity : Activity() {
   companion object {
     private const val TAG = "MadarTv"
     private const val RETRY_MS = 15_000L
-    private const val VOICE = 7
     private const val MIC = 8
+    private const val PRESS_MS = 4_000L
+    // SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED / ERROR_LANGUAGE_UNAVAILABLE (API 31; older TVs never send them)
+    private const val LANGUAGE_NOT_SUPPORTED = 12
+    private const val LANGUAGE_UNAVAILABLE = 13
 
     /** StayService only brings the app back when it isn't already on screen. */
     @Volatile var onScreen = false
