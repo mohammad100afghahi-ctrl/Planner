@@ -744,7 +744,9 @@ async function tvVoiceStart(){
   try{ r = await tvCall('voice', {}, 180_000); }catch(_e){ r = {}; }
   if(!r.text){
     tvFocusWant = 'voice'; // the recognizer had the screen: the remote comes back to the microphone
-    return r.error === 'unavailable' ? showInfoToast('تشخیص گفتار روی این تلویزیون نیست') : r.error === 'none' ? showInfoToast('چیزی نشنیدم') : render();
+    const why = { unavailable:'تشخیص گفتار روی این تلویزیون نیست', none:'چیزی نشنیدم', network:'تشخیص گفتار به اینترنت نرسید؛ دوباره بزن',
+      failed:'تشخیص گفتار کار نکرد؛ دوباره بزن', denied:'برای گفتن، مدار اجازهٔ میکروفون می‌خواد؛ دوباره بزن و «Allow» رو انتخاب کن' }[r.error];
+    return why ? showInfoToast(why) : render();
   }
   state.tvVoice = { heard:r.text, ...tvParseSpoken(r.text, new Date()) };
   render();

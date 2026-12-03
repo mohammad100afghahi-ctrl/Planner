@@ -19,6 +19,9 @@
   <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
   <!-- the TV's lock: the apps to choose from, and the settings app's own words (lock/Guard) -->
   <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+  <!-- a task by voice (TvActivity.listen): Google TV's voice input checks that the app asking may record -->
+  <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
   <application
     android:allowBackup="false"

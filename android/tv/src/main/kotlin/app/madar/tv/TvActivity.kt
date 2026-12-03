@@ -1,9 +1,11 @@
 package app.madar.tv
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -84,14 +86,32 @@ class TvActivity : Activity() {
     .putExtra(RecognizerIntent.EXTRA_PROMPT, getString(R.string.voice_prompt))
     .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
 
-  /** [onHeard] gets the words, or "" and why not: cancel / none / unavailable. */
+  /**
+   * [onHeard] gets the words, or "" and why not: cancel / none / unavailable / denied (no microphone
+   * permission) / network / failed. Google TV's voice input records for the app that asks, so the
+   * first time the TV asks the user to allow the microphone (once, with the remote).
+   */
   fun listen(onHeard: (String, String) -> Unit) = main.post {
     heard?.invoke("", "cancel")
     heard = onHeard
-    if (runCatching { startActivityForResult(speech(), VOICE) }.isFailure) {
-      heard = null
-      onHeard("", "unavailable")
-    }
+    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) recognize()
+    else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC)
+  }
+
+  private fun recognize() {
+    if (runCatching { startActivityForResult(speech(), VOICE) }.isFailure) done("", "unavailable")
+  }
+
+  private fun done(text: String, error: String) {
+    val cb = heard ?: return
+    heard = null
+    cb(text, error)
+  }
+
+  override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    if (requestCode != MIC) return
+    if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) recognize() else done("", "denied")
   }
 
   @Deprecated("Deprecated in Java")
@@ -99,9 +119,14 @@ class TvActivity : Activity() {
     super.onActivityResult(requestCode, resultCode, data)
     if (requestCode != VOICE) return
     val text = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty().trim()
-    val cb = heard ?: return
-    heard = null
-    cb(text, if (resultCode != RESULT_OK) "cancel" else if (text.isEmpty()) "none" else "")
+    Log.i(TAG, "voice result $resultCode, ${text.length} chars")
+    done(text, when (resultCode) {
+      RESULT_OK -> if (text.isEmpty()) "none" else ""
+      RecognizerIntent.RESULT_NO_MATCH -> "none"
+      RecognizerIntent.RESULT_NETWORK_ERROR, RecognizerIntent.RESULT_SERVER_ERROR -> "network"
+      RecognizerIntent.RESULT_AUDIO_ERROR, RecognizerIntent.RESULT_CLIENT_ERROR -> "failed"
+      else -> "cancel"
+    })
   }
 
   override fun onSaveInstanceState(outState: Bundle) {
@@ -207,6 +232,7 @@ class TvActivity : Activity() {
     private const val TAG = "MadarTv"
     private const val RETRY_MS = 15_000L
     private const val VOICE = 7
+    private const val MIC = 8
 
     /** StayService only brings the app back when it isn't already on screen. */
     @Volatile var onScreen = false
