@@ -22,6 +22,8 @@
   <string name="lock_service_description">مدار با این دسترسی اپ‌ها و سایت‌هایی رو که خودت انتخاب کردی می‌بنده. فقط اسم پنجره‌های روی صفحه، آدرس مرورگر و عنوان صفحه‌ها رو می‌خونه؛ چیزی ذخیره یا فرستاده نمی‌شه.</string>
   <string name="lock_admin_description">نمی‌ذاره قفل مدار بدون رمز حذف یا متوقف بشه. هیچ دسترسی دیگه‌ای به گوشی نداره.</string>
   <string name="lock_closed_title">%1$s بسته‌ست</string>
+  <string name="lock_brand">مَدار</string>
+  <string name="lock_always">همیشه بسته</string>
   <string name="lock_until">تا ساعت %1$s</string>
   <string name="lock_limit_done">%1$s دقیقهٔ امروزت تموم شد</string>
   <string name="lock_browser_text">آدرس سایت توی این مرورگر خونده نمی‌شه؛ از Chrome یا مرورگر سامسونگ استفاده کن.</string>

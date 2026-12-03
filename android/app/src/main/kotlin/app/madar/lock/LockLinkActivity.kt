@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.admin.DevicePolicyManager
 import android.content.Intent
 import android.content.res.ColorStateList
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Build
@@ -242,7 +241,7 @@ class LockLinkActivity : Activity() {
     isSingleLine = true
     // isSingleLine resets the dots of a password field
     transformationMethod = PasswordTransformationMethod.getInstance()
-    typeface = Typeface.DEFAULT // a password field turns monospace, hint and all
+    typeface = Fonts.get(this@LockLinkActivity, 400) // a password field turns monospace, hint and all
     textSize = 14f
     setTextColor(0xFFE4E4E8.toInt())
     setHintTextColor(SLATE_600)
@@ -266,7 +265,7 @@ class LockLinkActivity : Activity() {
   private fun note() = Note(this).apply {
     textSize = 12f
     setTextColor(Ui.CRIMSON_TEXT)
-    typeface = Typeface.DEFAULT_BOLD
+    typeface = Fonts.get(this@LockLinkActivity, 700)
     textDirection = View.TEXT_DIRECTION_RTL
     textAlignment = View.TEXT_ALIGNMENT_VIEW_START
     visibility = View.GONE

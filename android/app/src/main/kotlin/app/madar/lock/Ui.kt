@@ -29,6 +29,19 @@ object Fa {
   }
 }
 
+/** The site's font, Vazirmatn (variable; SIL OFL, licence next to it in assets/fonts), at any weight. */
+object Fonts {
+  private val made = HashMap<Int, Typeface>()
+
+  fun get(context: Context, weight: Int): Typeface = synchronized(made) {
+    made.getOrPut(weight) {
+      runCatching {
+        Typeface.Builder(context.assets, "fonts/Vazirmatn.ttf").setFontVariationSettings("'wght' $weight").setWeight(weight).build()
+      }.getOrNull() ?: Typeface.create(Typeface.DEFAULT, if (weight >= 600) Typeface.BOLD else Typeface.NORMAL)
+    }
+  }
+}
+
 /** The site's cards and buttons, as plain views. */
 class Ui(private val context: Context) {
   fun dp(v: Int) = (context.resources.displayMetrics.density * v).toInt()
@@ -38,11 +51,11 @@ class Ui(private val context: Context) {
     ViewGroup.LayoutParams.WRAP_CONTENT,
   ).apply { topMargin = dp(top); marginStart = dp(start) }
 
-  fun text(s: CharSequence, size: Float, color: Int, bold: Boolean = false, center: Boolean = false) = TextView(context).apply {
+  fun text(s: CharSequence, size: Float, color: Int, bold: Boolean = false, center: Boolean = false, weight: Int = if (bold) 800 else 400) = TextView(context).apply {
     text = s
     textSize = size
     setTextColor(color)
-    if (bold) typeface = Typeface.DEFAULT_BOLD
+    typeface = Fonts.get(context, weight)
     textDirection = View.TEXT_DIRECTION_RTL
     textAlignment = if (center) View.TEXT_ALIGNMENT_CENTER else View.TEXT_ALIGNMENT_VIEW_START
     setLineSpacing(0f, 1.25f)

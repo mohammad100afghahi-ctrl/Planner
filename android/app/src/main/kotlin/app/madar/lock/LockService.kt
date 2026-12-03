@@ -225,18 +225,33 @@ class LockService : AccessibilityService() {
     if (n > 1) return
 
     Log.i(TAG, "stop $n ${hit.javaClass.simpleName} pkg=$pkg pip=$pip")
-    if (hit is Hit.Tampering) return screen.show(getString(R.string.lock_tamper_title), getString(R.string.lock_tamper_text))
-    val (name, text) = when (hit) {
-      is Hit.Closed -> hit.rule.label to why(hit.rule)
-      is Hit.Site -> hit.rule.label to why(hit.rule)
-      is Hit.UnreadableBrowser -> hit.label to getString(R.string.lock_browser_text)
-      else -> getString(R.string.lock_phone) to getString(R.string.lock_until, Fa.time(this, LockStore.lockUntil(this)))
+    if (hit is Hit.Tampering) {
+      return screen.show(BlockScreen.Block(getString(R.string.lock_tamper_title), glyph = R.drawable.lock_glyph_shield, note = getString(R.string.lock_tamper_text)))
     }
-    screen.show(getString(R.string.lock_closed_title, name), text)
+    val name = when (hit) {
+      is Hit.Closed -> hit.rule.label
+      is Hit.Site -> hit.rule.label
+      is Hit.UnreadableBrowser -> hit.label
+      else -> getString(R.string.lock_phone)
+    }
+    val title = getString(R.string.lock_closed_title, name)
+    screen.show(
+      when (hit) {
+        is Hit.Closed -> why(hit.rule).let { (chip, glyph) -> BlockScreen.Block(title, icon = appIcon(hit.rule.target), glyph = R.drawable.lock_glyph_lock, chip = chip, chipGlyph = glyph) }
+        is Hit.Site -> why(hit.rule).let { (chip, glyph) -> BlockScreen.Block(title, glyph = R.drawable.lock_glyph_globe, chip = chip, chipGlyph = glyph) }
+        is Hit.UnreadableBrowser -> BlockScreen.Block(title, icon = appIcon(pkg), glyph = R.drawable.lock_glyph_globe, note = getString(R.string.lock_browser_text))
+        else -> BlockScreen.Block(
+          title, glyph = R.drawable.lock_glyph_phone,
+          chip = getString(R.string.lock_until, Fa.time(this, LockStore.lockUntil(this))), chipGlyph = R.drawable.lock_glyph_clock,
+        )
+      },
+    )
     val t = SystemClock.elapsedRealtime()
     if (lastStop.first != name || t - lastStop.second > 10_000) LockStore.countStop(this)
     lastStop = name to t
   }
+
+  private fun appIcon(pkg: String) = runCatching { packageManager.getApplicationIcon(pkg) }.getOrNull()
 
   private fun floating(w: AccessibilityWindowInfo): Boolean {
     val r = Rect().also { w.getBoundsInScreen(it) }
@@ -244,10 +259,11 @@ class LockService : AccessibilityService() {
     return r.width().toLong() * r.height() * 10 < d.widthPixels.toLong() * d.heightPixels * 8
   }
 
-  private fun why(rule: Rule): String = when (rule.mode) {
-    Mode.ALWAYS -> ""
-    Mode.LIMIT -> getString(R.string.lock_limit_done, Fa.digits(rule.minutes))
-    Mode.HOURS -> getString(R.string.lock_until, Fa.clock(rule.to))
+  /** The reason in a word or two, and its little picture. */
+  private fun why(rule: Rule): Pair<String, Int> = when (rule.mode) {
+    Mode.ALWAYS -> getString(R.string.lock_always) to R.drawable.lock_glyph_lock
+    Mode.LIMIT -> getString(R.string.lock_limit_done, Fa.digits(rule.minutes)) to R.drawable.lock_glyph_hourglass
+    Mode.HOURS -> getString(R.string.lock_until, Fa.clock(rule.to)) to R.drawable.lock_glyph_clock
   }
 
   private fun blankPage(pkg: String) {
