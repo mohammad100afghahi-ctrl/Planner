@@ -1,11 +1,9 @@
 package app.madar.tv.lock
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -16,7 +14,6 @@ import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.TextView
 import app.madar.tv.R
 import app.madar.tv.TvActivity
 
@@ -111,15 +108,17 @@ class BlockActivity : Activity() {
       )
       addView(ui.text(chip, 14f, Ui.CRIMSON_TEXT, weight = 700))
     }
-    val home = button(ui, getString(R.string.block_to_madar), primary = true) { toMadar() }
-    val more = button(ui, getString(if (why == TAMPER) R.string.block_open_settings else R.string.block_more), primary = false) {
+    // the remote moves between these; the one it's on has the dashboard's crimson ring
+    val home = ui.tvButton(getString(R.string.block_to_madar), primary = true) { toMadar() }
+    val more = ui.tvButton(getString(if (why == TAMPER) R.string.block_open_settings else R.string.block_more), primary = false) {
       if (why == TAMPER) openSettings() else moreTime()
     }
+    val ring = ui.dp(Ui.RING)
     val buttons = LinearLayout(this).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER
-      addView(home, LinearLayout.LayoutParams(ui.dp(230), ViewGroup.LayoutParams.WRAP_CONTENT))
-      addView(more, LinearLayout.LayoutParams(ui.dp(230), ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(14) })
+      addView(home, LinearLayout.LayoutParams(ui.dp(230) + 2 * ring, ViewGroup.LayoutParams.WRAP_CONTENT))
+      addView(more, LinearLayout.LayoutParams(ui.dp(230) + 2 * ring, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(14) - 2 * ring })
     }
     val column = LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
@@ -152,43 +151,26 @@ class BlockActivity : Activity() {
     }
   }
 
-  /** The remote moves between these; the one it's on has a crimson ring. */
-  private fun button(ui: Ui, label: String, primary: Boolean, onClick: () -> Unit): TextView {
-    fun shape(fill: Int, line: Int, width: Int) = GradientDrawable().apply {
-      setColor(fill)
-      cornerRadius = ui.dp(16).toFloat()
-      setStroke(ui.dp(width), line)
-    }
-    val fill = if (primary) Ui.CRIMSON else Ui.LINE
-    return ui.text(label, 16f, Ui.WHITE, center = true, weight = 800).apply {
-      gravity = Gravity.CENTER
-      minHeight = ui.dp(54)
-      setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
-      background = StateListDrawable().apply {
-        addState(intArrayOf(android.R.attr.state_focused), shape(fill, Ui.WHITE, 3))
-        addState(intArrayOf(), shape(fill, if (primary) Ui.CRIMSON else 0xFF36363C.toInt(), 1))
-      }
-      isFocusable = true
-      isClickable = true
-      setOnClickListener { onClick() }
-    }
+  /** How much more: three choices, each saying until when; then the password says it again. */
+  private fun moreTime() {
+    val now = TvClock.now(this)
+    lateinit var p: Panel
+    p = Panel(this, R.drawable.lock_glyph_hourglass, getString(R.string.block_more))
+      .title(getString(R.string.more_title))
+      .choices(*intArrayOf(15, 30, 60).map { min ->
+        Triple(Fa.length(min * 60_000L), getString(R.string.more_until, Fa.time(this, now + min * 60_000L))) { p.close(); more(min) }
+      }.toTypedArray())
+      .show()
   }
 
-  private fun moreTime() {
-    val choices = intArrayOf(15, 30, 60)
-    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-      .setTitle(R.string.block_more)
-      .setItems(choices.map { Fa.length(it * 60_000L) }.toTypedArray()) { _, i ->
-        val until = TvClock.now(this) + choices[i] * 60_000L
-        Password.ask(this, getString(R.string.pw_what_more, Fa.time(this, until))) {
-          TvLock.setOpenUntil(this, until)
-          val back = packageManager.getLeanbackLaunchIntentForPackage(pkg) ?: packageManager.getLaunchIntentForPackage(pkg)
-          if (back != null) runCatching { startActivity(back.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-          finish()
-        }
-      }
-      .create().apply { setOnShowListener { window?.decorView?.layoutDirection = View.LAYOUT_DIRECTION_RTL } }
-      .show()
+  private fun more(minutes: Int) {
+    val until = TvClock.now(this) + minutes * 60_000L
+    Password.ask(this, getString(R.string.pw_what_more, Fa.time(this, until))) {
+      TvLock.setOpenUntil(this, until)
+      val back = packageManager.getLeanbackLaunchIntentForPackage(pkg) ?: packageManager.getLaunchIntentForPackage(pkg)
+      if (back != null) runCatching { startActivity(back.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+      finish()
+    }
   }
 
   private fun openSettings() {

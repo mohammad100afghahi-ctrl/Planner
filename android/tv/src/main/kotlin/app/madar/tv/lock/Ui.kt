@@ -4,8 +4,9 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
-import android.content.res.ColorStateList
+import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.StateListDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -40,6 +41,34 @@ object Fa {
   }
 }
 
+/**
+ * An app's name as it may stand in a sentence of مدار's own (the password window says what opens):
+ * apps name themselves, so no line breaks, direction marks or other invisible characters, no «» that
+ * would end the quote it stands in, and not too long. The half-space (ZWNJ) of Persian names stays.
+ * As the phone's plainName (android/app lock/Rules.kt).
+ */
+fun plainName(name: String): String {
+  val out = StringBuilder()
+  var n = 0
+  var i = 0
+  while (i < name.length && n < 40) {
+    val cp = name.codePointAt(i)
+    i += Character.charCount(cp)
+    if (Character.isWhitespace(cp) || Character.isSpaceChar(cp)) {
+      if (out.isEmpty() || out.last() == ' ') continue
+      out.append(' ')
+    } else {
+      if (cp == '«'.code || cp == '»'.code || cp != ZWNJ && Character.getType(cp).toByte() in INVISIBLE) continue
+      out.appendCodePoint(cp)
+    }
+    n++
+  }
+  return out.trim { it == ' ' || it.code == ZWNJ }.toString().ifEmpty { "?" }
+}
+
+private const val ZWNJ = 0x200C
+private val INVISIBLE = setOf(Character.CONTROL, Character.FORMAT, Character.SURROGATE, Character.PRIVATE_USE, Character.UNASSIGNED)
+
 /** The site's font, Vazirmatn (variable; SIL OFL, licence next to it in assets/fonts), at any weight. */
 object Fonts {
   private val made = HashMap<Int, Typeface>()
@@ -72,44 +101,48 @@ class Ui(private val context: Context) {
     setLineSpacing(0f, 1.25f)
   }
 
-  private fun shape(fill: Int, line: Int, radius: Int) = GradientDrawable().apply {
+  private fun shape(fill: Int, line: Int, radius: Float) = GradientDrawable().apply {
     setColor(fill)
-    cornerRadius = dp(radius).toFloat()
-    setStroke(dp(1), line)
+    cornerRadius = radius
+    if (line != 0) setStroke(dp(1), line)
   }
 
-  fun button(label: String, primary: Boolean = false, onClick: () -> Unit) = text(label, 14f, WHITE, bold = true, center = true).apply {
-    gravity = Gravity.CENTER
-    minHeight = dp(48)
-    setPadding(dp(16), dp(12), dp(16), dp(12))
-    background = RippleDrawable(
-      ColorStateList.valueOf(0x33FFFFFF), if (primary) shape(CRIMSON, CRIMSON, 16) else shape(LINE, 0xFF36363C.toInt(), 16), null,
-    )
-    isClickable = true
-    isFocusable = true
-    setOnClickListener { onClick() }
-  }
-
-  fun card() = LinearLayout(context).apply {
-    orientation = LinearLayout.VERTICAL
-    background = shape(CARD, LINE, 24)
-    setPadding(dp(18), dp(16), dp(18), dp(16))
-  }
-
-  fun row(title: String, sub: String, subColor: Int = MUTED, icon: View? = null, onClick: (() -> Unit)?) = LinearLayout(context).apply {
-    orientation = LinearLayout.HORIZONTAL
-    gravity = Gravity.CENTER_VERTICAL
-    minimumHeight = dp(56)
-    setPadding(0, dp(8), 0, dp(8))
-    icon?.let { addView(it, LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(12) }) }
-    addView(text(title, 14f, WHITE, bold = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-    addView(text(sub, 12f, subColor), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(12) })
-    if (onClick != null) {
-      background = RippleDrawable(ColorStateList.valueOf(0x22FFFFFF), null, shape(Color.WHITE, Color.WHITE, 12))
-      isClickable = true
-      isFocusable = true
-      setOnClickListener { onClick() }
+  /**
+   * The site's .tv-focus on a native control: its face is [RING] in from the edge, and the one the
+   * remote is on gets the crimson ring round it (3 wide, 2 off the face), as on the dashboard.
+   */
+  fun ringed(fill: Int, line: Int, radius: Int) = StateListDrawable().apply {
+    val r = dp(radius).toFloat()
+    val inset = dp(RING)
+    fun face() = InsetDrawable(shape(fill, line, r), inset)
+    val ring = GradientDrawable().apply {
+      setColor(Color.TRANSPARENT)
+      cornerRadius = r + inset
+      setStroke(dp(3), FOCUS)
     }
+    addState(intArrayOf(android.R.attr.state_focused), LayerDrawable(arrayOf(ring, face())))
+    addState(intArrayOf(), face())
+  }
+
+  /** The TV page's buttons: rounded-2xl, font-black; crimson for the one that does it, slate-950 for the rest. */
+  fun tvButton(label: String, primary: Boolean, size: Float = 16f, onClick: () -> Unit) =
+    text(label, size, if (primary) WHITE else TEXT_400, center = true, weight = 900).apply {
+      gravity = Gravity.CENTER
+      maxLines = 1
+      val ring = dp(RING)
+      minHeight = dp(52) + 2 * ring
+      background = ringed(if (primary) CRIMSON else PAGE, if (primary) 0 else BORDER, 16)
+      setPadding(dp(18) + ring, dp(12) + ring, dp(18) + ring, dp(12) + ring) // after the background, which brings its own
+      isFocusable = true
+      isClickable = true
+      setOnClickListener { if (isEnabled) onClick() }
+    }
+
+  /** A row of controls drawn with [ringed]: pulled out by the ring so their faces line up with the text. */
+  fun ringRow(top: Int = 0) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+    topMargin = dp(top) - dp(RING)
+    marginStart = -dp(RING)
+    marginEnd = -dp(RING)
   }
 
   companion object {
@@ -121,5 +154,14 @@ class Ui(private val context: Context) {
     const val CRIMSON = 0xFF8E101C.toInt()
     const val CRIMSON_TEXT = 0xFFF06868.toInt()
     const val GREEN = 0xFF34D399.toInt()
+    // the rest of themes.css the TV's own windows use
+    const val BORDER = 0xFF2E2E34.toInt() // border-slate-800
+    const val TEXT_300 = 0xFFE4E4E8.toInt()
+    const val TEXT_400 = 0xFFD4D4D8.toInt()
+    const val TEXT_700 = 0xFF96969C.toInt()
+    const val FOCUS = 0xFFE24E50.toInt() // the ring: indigo-500 (crimson)
+
+    /** How far a [ringed] face sits in from its view's edge. */
+    const val RING = 5
   }
 }

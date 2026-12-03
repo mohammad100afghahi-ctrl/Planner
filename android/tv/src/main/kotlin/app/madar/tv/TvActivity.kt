@@ -3,7 +3,6 @@ package app.madar.tv
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -17,15 +16,19 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
+import android.graphics.Bitmap
 import android.view.KeyEvent
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.window.OnBackInvokedDispatcher
 import androidx.core.content.edit
+import app.madar.tv.lock.Panel
 
 /**
  * The whole app: the site in a full-screen WebView. The site sees "MadarTV/<code>"
@@ -40,8 +43,12 @@ import androidx.core.content.edit
 class TvActivity : Activity() {
 
   private lateinit var web: WebView
+  private lateinit var root: FrameLayout
   private val main = Handler(Looper.getMainLooper())
   private var offline = false
+  private var failed = false // the page now loading didn't come
+  private var offlineView: OfflineView? = null
+  private val retry = Runnable { web.loadUrl(BuildConfig.SITE_URL) }
   private var heard: ((String, String) -> Unit)? = null
   private var partial: ((String) -> Unit)? = null
   private var recognizer: SpeechRecognizer? = null
@@ -65,7 +72,10 @@ class TvActivity : Activity() {
       isFocusable = true
       isFocusableInTouchMode = true
     }
-    setContentView(web)
+    root = FrameLayout(this).apply {
+      addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+    setContentView(root)
     web.requestFocus()
     // before the first page: the site's MadarTV object is put on each page as it starts
     TvBridge(this).install(web)
@@ -237,25 +247,40 @@ class TvActivity : Activity() {
     // many TVs have no such page; there it's granted once over adb (see PROJECT_CONTEXT.md)
     if (settings.resolveActivity(packageManager) == null) return
     prefs.edit { putBoolean("overlay_asked", true) }
-    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-      .setTitle(R.string.overlay_title)
-      .setMessage(R.string.overlay_text)
-      .setPositiveButton(R.string.overlay_go) { _, _ -> runCatching { startActivity(settings) } }
-      .setNegativeButton(R.string.overlay_later, null)
+    lateinit var p: Panel
+    p = Panel(this, R.drawable.card_glyph_tv, getString(R.string.app_name))
+      .title(getString(R.string.overlay_title))
+      .text(getString(R.string.overlay_text))
+      .buttons(
+        getString(R.string.overlay_go) to { p.close(); runCatching { startActivity(settings) } },
+        getString(R.string.overlay_later) to { p.cancel() },
+      )
       .show()
   }
 
+  /**
+   * The site didn't come (the very first open, before the service worker has it): مدار's own page
+   * over the WebView's, and another try every [RETRY_MS] until one comes.
+   */
   private fun showOffline() {
     offline = true
-    val text = getString(R.string.offline_text)
-    web.loadDataWithBaseURL(
-      null,
-      """<!doctype html><html dir="rtl"><body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;
-        background:#131316;color:#94a3b8;font:600 18px sans-serif">$text</body></html>""",
-      "text/html", "utf-8", null,
-    )
-    main.removeCallbacksAndMessages(null)
-    main.postDelayed({ offline = false; web.loadUrl(BuildConfig.SITE_URL) }, RETRY_MS)
+    val v = offlineView ?: OfflineView(this, RETRY_MS).also {
+      offlineView = it
+      root.addView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+      it.alpha = 0f
+      it.animate().alpha(1f).setDuration(240).start()
+    }
+    v.countdown(RETRY_MS)
+    main.removeCallbacks(retry)
+    main.postDelayed(retry, RETRY_MS)
+  }
+
+  private fun hideOffline() {
+    offline = false
+    main.removeCallbacks(retry)
+    val v = offlineView ?: return
+    offlineView = null
+    v.animate().alpha(0f).setDuration(240).withEndAction { root.removeView(v) }.start()
   }
 
   private inner class Client : WebViewClient() {
@@ -263,12 +288,21 @@ class TvActivity : Activity() {
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
       !request.url.toString().startsWith(BuildConfig.SITE_URL)
 
+    override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+      failed = false
+    }
+
     override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
       // the service worker serves the site offline once it has been opened; this is the very first open
-      if (request.isForMainFrame && !offline) {
+      if (request.isForMainFrame) {
         Log.w(TAG, "load failed: ${error.errorCode} ${error.description}")
+        failed = true
         showOffline()
       }
+    }
+
+    override fun onPageFinished(view: WebView, url: String?) {
+      if (offline && !failed) hideOffline()
     }
 
     // a WebView renderer that crashed or was killed for memory: start over with a fresh page

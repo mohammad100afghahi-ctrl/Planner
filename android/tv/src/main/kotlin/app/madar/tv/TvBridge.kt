@@ -20,6 +20,7 @@ import app.madar.tv.lock.Password
 import app.madar.tv.lock.TvClock
 import app.madar.tv.lock.TvLock
 import app.madar.tv.lock.TvLockService
+import app.madar.tv.lock.plainName
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -137,7 +138,7 @@ class TvBridge(private val activity: TvActivity) : WebViewCompat.WebMessageListe
     val labels = installed().associate { it.first to it.second }
     val parts = ArrayList<String>()
     val gone = o.apps.filter { it !in n.apps }
-    if (gone.isNotEmpty()) parts += activity.getString(R.string.pw_what_apps, gone.joinToString("، ") { labels[it] ?: it })
+    if (gone.isNotEmpty()) parts += activity.getString(R.string.pw_what_apps, gone.joinToString("، ") { plainName(labels[it] ?: it) })
     if (o.limitMin > 0 && (n.limitMin == 0 || n.limitMin > o.limitMin)) {
       parts += if (n.limitMin == 0) activity.getString(R.string.pw_what_no_limit)
       else activity.getString(R.string.pw_what_limit, Fa.length(o.limitMin * 60_000L), Fa.length(n.limitMin * 60_000L))

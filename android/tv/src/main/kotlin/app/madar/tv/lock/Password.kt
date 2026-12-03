@@ -1,83 +1,71 @@
 package app.madar.tv.lock
 
 import android.app.Activity
-import android.app.AlertDialog
-import android.text.InputType
-import android.view.View
-import android.widget.EditText
-import android.widget.LinearLayout
 import app.madar.tv.R
+import kotlin.concurrent.thread
 
 /**
- * The only place the lock's password is typed: the app's own dialog, never the web page (the
+ * The only place the lock's password is typed: the app's own window (Panel), never the web page (the
  * phone's rule). Each loosening asks on its own and says exactly what it lets through, so whoever
  * holds the password sees what they're agreeing to. Without a password nothing is asked.
+ * The password is checked off the main thread (PBKDF2 takes a moment on a TV); meanwhile nothing in
+ * the window can be pressed again.
  */
 object Password {
 
-  private fun field(a: Activity, hint: Int) = EditText(a).apply {
-    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-    setHint(hint)
-    textDirection = View.TEXT_DIRECTION_LTR
-    typeface = Fonts.get(a, 500)
-  }
-
-  private fun box(a: Activity, message: String, vararg views: View): LinearLayout {
-    val ui = Ui(a)
-    return LinearLayout(a).apply {
-      orientation = LinearLayout.VERTICAL
-      layoutDirection = View.LAYOUT_DIRECTION_RTL
-      setPadding(ui.dp(24), ui.dp(8), ui.dp(24), 0)
-      if (message.isNotEmpty()) addView(ui.text(message, 15f, Ui.MUTED, weight = 500))
-      views.forEach { addView(it, ui.margins(top = 12)) }
-    }
-  }
-
-  private fun dialog(a: Activity, title: Int, body: View) = AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-    .setTitle(title).setView(body)
-
-  private fun AlertDialog.rtl() = apply {
-    setOnShowListener { window?.decorView?.layoutDirection = View.LAYOUT_DIRECTION_RTL }
-  }
+  private fun alive(a: Activity) = !a.isFinishing && !a.isDestroyed
 
   private fun waitNote(a: Activity, ms: Long) {
-    AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-      .setTitle(R.string.pw_title).setMessage(a.getString(R.string.pw_wait, Fa.span(ms)))
-      .setPositiveButton(R.string.ok, null).create().rtl().show()
+    lateinit var p: Panel
+    p = Panel(a, R.drawable.lock_glyph_hourglass, a.getString(R.string.pw_title))
+      .title(a.getString(R.string.pw_wait_title))
+      .text(a.getString(R.string.pw_wait, Fa.span(ms)))
+      .buttons(a.getString(R.string.ok) to { p.close() })
+      .show()
   }
 
   /** [what] is shown as it is: «با این رمز …» — the exact thing that opens. */
   fun ask(a: Activity, what: String, onOk: () -> Unit) {
     if (!TvLock.guarded(a)) return onOk()
     TvLock.waitMs(a).takeIf { it > 0 }?.let { return waitNote(a, it) }
-    val pw = field(a, R.string.pw_hint)
-    val error = Ui(a).text("", 13f, Ui.CRIMSON_TEXT, weight = 700)
-    val d = dialog(a, R.string.pw_title, box(a, a.getString(R.string.pw_what, what), pw, error))
-      .setPositiveButton(R.string.pw_open, null)
-      .setNegativeButton(R.string.cancel, null)
-      .setNeutralButton(R.string.pw_lost, null)
-      .create()
-    d.setOnShowListener {
-      d.window?.decorView?.layoutDirection = View.LAYOUT_DIRECTION_RTL
-      pw.requestFocus()
-      d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-        if (TvLock.check(a, pw.text.toString())) {
-          d.dismiss()
-          onOk()
-          return@setOnClickListener
-        }
-        pw.text.clear()
-        val wait = TvLock.waitMs(a)
-        if (wait > 0) {
-          d.dismiss()
-          waitNote(a, wait)
-        } else {
-          error.text = a.getString(R.string.pw_wrong)
+    lateinit var p: Panel
+    p = Panel(a, R.drawable.lock_glyph_lock, a.getString(R.string.pw_title))
+      .link(a.getString(R.string.pw_lost)) { p.close(); lost(a) }
+      .title(a.getString(R.string.pw_what, what))
+    val pw = p.field(a.getString(R.string.pw_hint))
+    p.note()
+    val open: () -> Unit = open@{
+      val typed = pw.text.toString()
+      // an empty OK is a slip of the remote, not a wrong try
+      if (typed.isEmpty()) {
+        pw.requestFocus()
+        return@open
+      }
+      p.busy(true)
+      thread {
+        val right = TvLock.check(a, typed)
+        a.runOnUiThread {
+          if (!alive(a) || !p.showing) return@runOnUiThread
+          p.busy(false)
+          if (right) {
+            p.close()
+            onOk()
+            return@runOnUiThread
+          }
+          pw.text.clear()
+          val wait = TvLock.waitMs(a)
+          if (wait > 0) {
+            p.close()
+            waitNote(a, wait)
+          } else {
+            p.say(a.getString(R.string.pw_wrong))
+            pw.requestFocus()
+          }
         }
       }
-      d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { d.dismiss(); lost(a) }
     }
-    d.show()
+    p.buttons(a.getString(R.string.pw_open) to open, a.getString(R.string.cancel) to { p.cancel() })
+    p.show()
   }
 
   /** A new password (the person who holds it types it); changing one asks for the old one first. */
@@ -87,46 +75,60 @@ object Password {
   }
 
   private fun choose(a: Activity, onDone: () -> Unit) {
-    val one = field(a, R.string.pw_new)
-    val two = field(a, R.string.pw_again)
-    val error = Ui(a).text("", 13f, Ui.CRIMSON_TEXT, weight = 700)
-    val d = dialog(a, R.string.pw_set_title, box(a, a.getString(R.string.pw_set_text, Fa.digits(TvLock.MIN_PASSWORD)), one, two, error))
-      .setPositiveButton(R.string.pw_save, null)
-      .setNegativeButton(R.string.cancel, null)
-      .create()
-    d.setOnShowListener {
-      d.window?.decorView?.layoutDirection = View.LAYOUT_DIRECTION_RTL
-      one.requestFocus()
-      d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-        val p = one.text.toString()
-        error.text = when {
-          p.length < TvLock.MIN_PASSWORD -> a.getString(R.string.pw_short, Fa.digits(TvLock.MIN_PASSWORD))
-          p != two.text.toString() -> a.getString(R.string.pw_mismatch)
-          else -> {
-            TvLock.setPassword(a, p)
-            d.dismiss()
-            onDone()
-            ""
-          }
+    lateinit var p: Panel
+    p = Panel(a, R.drawable.lock_glyph_lock, a.getString(R.string.pw_title))
+      .title(a.getString(R.string.pw_set_title))
+      .text(a.getString(R.string.pw_set_text, Fa.digits(TvLock.MIN_PASSWORD)))
+    val one = p.field(a.getString(R.string.pw_new), last = false)
+    val two = p.field(a.getString(R.string.pw_again))
+    p.note()
+    val save: () -> Unit = save@{
+      val pw = one.text.toString()
+      if (pw.length < TvLock.MIN_PASSWORD) {
+        p.say(a.getString(R.string.pw_short, Fa.digits(TvLock.MIN_PASSWORD)))
+        one.requestFocus()
+        return@save
+      }
+      if (pw != two.text.toString()) {
+        p.say(a.getString(R.string.pw_mismatch))
+        two.text.clear()
+        two.requestFocus()
+        return@save
+      }
+      p.busy(true)
+      thread {
+        TvLock.setPassword(a, pw)
+        a.runOnUiThread {
+          if (!alive(a)) return@runOnUiThread
+          p.close()
+          onDone()
         }
       }
     }
-    d.show()
+    p.buttons(a.getString(R.string.pw_save) to save, a.getString(R.string.cancel) to { p.cancel() })
+    p.show()
   }
 
   /** Lost password: it falls away a week after this, so nobody stays locked out for good. */
   fun lost(a: Activity, onChange: () -> Unit = {}) {
     val at = TvLock.resetAt(a)
-    val b = AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(R.string.pw_lost)
+    lateinit var p: Panel
+    p = Panel(a, R.drawable.lock_glyph_hourglass, a.getString(R.string.pw_lost))
     if (at == 0L) {
-      b.setMessage(R.string.pw_lost_text)
-        .setPositiveButton(R.string.pw_lost_start) { _, _ -> TvLock.startReset(a); onChange() }
-        .setNegativeButton(R.string.cancel, null)
+      p.title(a.getString(R.string.pw_lost_title))
+        .text(a.getString(R.string.pw_lost_text))
+        .buttons(
+          a.getString(R.string.pw_lost_start) to { p.close(); TvLock.startReset(a); onChange() },
+          a.getString(R.string.cancel) to { p.cancel() },
+        )
     } else {
-      b.setMessage(a.getString(R.string.pw_lost_running, Fa.span(at - TvClock.now(a))))
-        .setPositiveButton(R.string.ok, null)
-        .setNegativeButton(R.string.pw_lost_cancel) { _, _ -> TvLock.cancelReset(a); onChange() }
+      p.title(a.getString(R.string.pw_lost_running, Fa.span(at - TvClock.now(a))))
+        .text(a.getString(R.string.pw_lost_running_text))
+        .buttons(
+          a.getString(R.string.ok) to { p.close() },
+          a.getString(R.string.pw_lost_cancel) to { p.close(); TvLock.cancelReset(a); onChange() },
+        )
     }
-    b.create().rtl().show()
+    p.show()
   }
 }
