@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- the glass card's corners: the site's rounded-3xl on the «شیشه‌ای» skin (28px) -->
+  <dimen name="widget_radius">26dp</dimen>
+</resources>

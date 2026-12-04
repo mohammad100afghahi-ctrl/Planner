@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <style name="Theme.Madar" parent="@android:style/Theme.Translucent.NoTitleBar">
-    <item name="android:windowSplashScreenBackground">@color/background</item>
+  <!-- Android 12+: what's behind the add sheet is blurred, like the skin's frosted dialogs -->
+  <style name="Theme.Madar.Sheet" parent="@android:style/Theme.Translucent.NoTitleBar">
+    <item name="android:windowAnimationStyle">@null</item>
+    <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+    <item name="android:statusBarColor">@android:color/transparent</item>
+    <item name="android:navigationBarColor">@android:color/transparent</item>
+    <item name="android:colorAccent">@color/crimson_text</item>
+    <item name="android:textColorHighlight">#668E101C</item>
+    <item name="android:windowBlurBehindEnabled">true</item>
+    <item name="android:windowBlurBehindRadius">24dp</item>
   </style>
 </resources>

@@ -403,6 +403,7 @@ global.jalaali = {
 <script src="./ui-system.js"></script>
 <script src="./ui-lock.js"></script>
 <script src="./ui-tv.js"></script>
+<script src="./ui-widget.js"></script>
 <!-- هوشاور: the tab, then one file per exercise (remove an exercise = drop its line) -->
 <script src="./hooshavar.js"></script>
 <script>
@@ -2297,7 +2298,7 @@ async function toggleTaskDone(taskId, evt){
     const { error: subErr } = await sb.from('subtasks').update({ done:t.done }).eq('task_id', taskId);
     if(subErr) writeFailed('subtask sync', subErr);
   }
-  if(turningDone && !IN_TV_APP){ // the TV only ticks: «how long did it take» belongs to the phone
+  if(turningDone && !IN_TV_APP && !IN_WIDGET_APP){ // the TV and the widgets only tick: «how long did it take» is asked in the app
     state.taskCompletionModal = { taskId, minutes:null };
     render();
   }
@@ -6029,6 +6030,7 @@ async function signOut(){
     ? `\n\n${toFaDigits(outbox.length)} تغییر هنوز روی سرور ذخیره نشده و با خروج از بین می‌ره.`
     : '';
   if(!confirm('از حسابت خارج بشی؟' + unsynced)) return;
+  await widgetSignOut();
   // the outbox and the snapshot belong to this account — don't leave them for the next one
   dataLoaded = false;
   clearTimeout(snapshotTimer); snapshotTimer = null;
@@ -6050,7 +6052,8 @@ sb.auth.onAuthStateChange((event, session) => {
    (controllerchange) the page reloads into it — right away if nothing is being
    typed or edited, otherwise the next time the app goes to the background — so
    an update shows within seconds instead of on the next launch. */
-if('serviceWorker' in navigator){
+// not in the widgets' hidden page (ui-widget.js): it lives for seconds, and a reload mid-job would only cut it short
+if('serviceWorker' in navigator && !IN_WIDGET_APP){
   const hadController = !!navigator.serviceWorker.controller;
   let updatePending = false;
   const editing = () => !!(preservedFieldFocused() || document.querySelector('.modal-overlay')

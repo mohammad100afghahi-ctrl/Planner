@@ -9,4 +9,13 @@
   <color name="line">#26262B</color>
   <color name="crimson">#8E101C</color>
   <color name="crimson_text">#F06868</color>
+  <!-- the widgets (widget/): themes.css text colours on the «شیشه‌ای» skin -->
+  <color name="w_text">#F4F4F5</color>
+  <color name="w_text2">#D4D4D8</color>
+  <color name="w_muted">#A1A1AA</color>
+  <color name="w_faint">#71717A</color>
+  <color name="w_rose">#FB7185</color>
+  <color name="w_amber">#F59E0B</color>
+  <color name="w_amber2">#FBBF24</color>
+  <color name="w_emerald">#10B981</color>
 </resources>

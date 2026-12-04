@@ -16,7 +16,16 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
    The id comes from a link, and anyone can start a pairing and send that link
    to someone. So approve also wants the 4-digit code the TV shows next to the
    QR (never in the QR or the link): it proves the person saying yes is looking
-   at the screen that is waiting. 5 wrong codes and the pairing is gone. */
+   at the screen that is waiting. 5 wrong codes and the pairing is gone.
+
+     {action:"device"}                phone app, user JWT → {token_hash}
+   The phone app's home-screen widgets (android/app widget/, ui-widget.js) run
+   the site in a hidden WebView that needs a session of its own: sharing the
+   site's would break, since a refresh token is good for one refresh and the
+   two would keep pushing each other out. The site, signed in inside the app,
+   asks here and hands the token to the app over its message channel; the app
+   turns it into that session with verifyOtp. Same rule as approve: never for
+   an AI's token. */
 
 const TTL_MS = 10 * 60_000;
 const MAX_OPEN_PER_IP = 10; // codes waiting from one address — a TV makes a new one every ~10 minutes
@@ -135,6 +144,18 @@ Deno.serve(async (req: Request) => {
       if (upErr) throw upErr;
       if (!done || !done.length) return json({ error: "این کد قبلاً تأیید شده." }, 409);
       return json({ ok: true });
+    }
+
+    if (action === "device") {
+      const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+      const { data: { user } } = await sb.auth.getUser(token);
+      if (!user || !user.email) return json({ error: "برای این کار باید وارد حسابت شده باشی." }, 401);
+      if (jwtClaims(token).client_id) return json({ error: "forbidden" }, 403);
+      const { data: link, error: linkErr } = await sb.auth.admin.generateLink({ type: "magiclink", email: user.email });
+      if (linkErr) throw linkErr;
+      const hashed = link?.properties?.hashed_token;
+      if (!hashed) throw new Error("no hashed_token from generateLink");
+      return json({ token_hash: hashed });
     }
 
     return json({ error: "unknown action" }, 400);

@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- a due date or a closed app: icon square, title, and its line (when / how much is left) -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/row"
+  android:layout_width="match_parent"
+  android:layout_height="wrap_content"
+  android:background="@drawable/widget_row"
+  android:gravity="center_vertical"
+  android:layoutDirection="rtl"
+  android:minHeight="46dp"
+  android:orientation="horizontal"
+  android:paddingStart="8dp"
+  android:paddingTop="7dp"
+  android:paddingEnd="12dp"
+  android:paddingBottom="7dp">
+  <FrameLayout
+    android:id="@+id/icon_box"
+    android:layout_width="28dp"
+    android:layout_height="28dp"
+    android:background="@drawable/widget_box">
+    <ImageView
+      android:id="@+id/icon"
+      android:layout_width="14dp"
+      android:layout_height="14dp"
+      android:layout_gravity="center" />
+    <ImageView
+      android:id="@+id/app"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:scaleType="fitCenter"
+      android:visibility="gone" />
+  </FrameLayout>
+  <LinearLayout
+    android:layout_width="0dp"
+    android:layout_height="wrap_content"
+    android:layout_marginStart="10dp"
+    android:layout_weight="1"
+    android:orientation="vertical">
+    <TextView
+      android:id="@+id/title"
+      style="@style/W.Bold"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:textSize="12sp" />
+    <TextView
+      android:id="@+id/sub"
+      style="@style/W.Muted"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:layout_marginTop="3dp"
+      android:textSize="10sp" />
+  </LinearLayout>
+</LinearLayout>

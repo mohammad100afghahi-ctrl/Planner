@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent"
+  android:background="@drawable/widget_glass" android:gravity="center_vertical" android:layoutDirection="rtl" android:orientation="horizontal" android:paddingStart="12dp" android:paddingEnd="16dp">
+  <FrameLayout android:layout_width="40dp" android:layout_height="40dp" android:background="@drawable/widget_pill">
+    <ImageView android:layout_width="20dp" android:layout_height="20dp" android:layout_gravity="center" android:src="@drawable/wi_clock" />
+  </FrameLayout>
+  <TextView style="@style/W.Bold" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:layout_weight="1" android:text="جلسهٔ انگلیسی" />
+  <TextView style="@style/W.Black" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="۴۵ دقیقه" android:textColor="@color/crimson_text" android:textSize="18sp" />
+</LinearLayout>

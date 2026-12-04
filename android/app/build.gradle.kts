@@ -12,6 +12,11 @@ val versionProps = Properties().apply {
 val madarVersionCode = (findProperty("madarVersionCode") as String?)?.toInt()
   ?: versionProps.getProperty("versionCode").toInt()
 
+// The site the widgets' hidden page runs (widget/WidgetPage). -PmadarWidgetUrl=http://10.0.2.2:<port>/?app=widget
+// points a debug build at the UI harness on this Mac (tests/ui-harness), never a release.
+val siteUrl = "https://mohammad100afghahi-ctrl.github.io/Planner/"
+val widgetUrlOverride = findProperty("madarWidgetUrl") as String?
+
 // The release key lives OUTSIDE the repo (never on GitHub). Default folder:
 // ~/Projects/Madar-signing (madar-release.jks + signing.properties), or $MADAR_SIGNING_DIR.
 val signingDir = File(System.getenv("MADAR_SIGNING_DIR") ?: "${System.getProperty("user.home")}/Projects/Madar-signing")
@@ -29,7 +34,9 @@ android {
     targetSdk = 36
     versionCode = madarVersionCode
     versionName = versionProps.getProperty("versionName")
-    buildConfigField("String", "SITE_URL", "\"https://mohammad100afghahi-ctrl.github.io/Planner/\"")
+    buildConfigField("String", "SITE_URL", "\"$siteUrl\"")
+    buildConfigField("String", "WIDGET_URL", "\"$siteUrl\"")
+    manifestPlaceholders["cleartext"] = "false"
     buildConfigField("String", "RELEASES_API", "\"https://api.github.com/repos/mohammad100afghahi-ctrl/Planner/releases/latest\"")
   }
 
@@ -45,6 +52,13 @@ android {
   }
 
   buildTypes {
+    debug {
+      applicationIdSuffix = ".debug"
+      if (widgetUrlOverride != null) {
+        buildConfigField("String", "WIDGET_URL", "\"$widgetUrlOverride\"")
+        manifestPlaceholders["cleartext"] = "true"
+      }
+    }
     release {
       isMinifyEnabled = false
       signingConfig = signingConfigs.findByName("release")
@@ -65,5 +79,7 @@ dependencies {
   implementation(libs.androidx.core.ktx)
   implementation(libs.androidbrowserhelper)
   implementation(libs.androidx.work.runtime.ktx)
+  implementation(libs.androidx.webkit)
+  implementation(libs.androidx.core.remoteviews)
   testImplementation(libs.junit)
 }

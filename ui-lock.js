@@ -43,9 +43,10 @@ function lockOnMessage(data){
     return lockOnMessage(p.data.join(''));
   }
   // remembered on this device: an app that has connected before is new enough (see lockConnectCard)
-  if(m.type === 'hello'){ try{ localStorage.setItem(LOCK_APP_KEY, String(m.version || 1)); }catch(_e){} return; }
+  if(m.type === 'hello'){ try{ localStorage.setItem(LOCK_APP_KEY, String(m.version || 1)); }catch(_e){} widgetPortUp(); return; }
   // madar://lock while the page is up (the icon's shortcut, the warning notification)
-  if(m.type === 'open'){ if(m.view === 'lock') navigateTo('lock'); return; }
+  // a widget opens Madar at its own view (android …/widget/WidgetOpenActivity)
+  if(m.type === 'open'){ if(['lock', 'today', 'brief'].includes(m.view)) navigateTo(m.view); return; }
   if(m.type === 'state'){
     lockSetState(m.data);
     const after = lockLink.after;

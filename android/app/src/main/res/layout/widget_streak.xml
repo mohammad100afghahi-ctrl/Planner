@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- «زنجیره»: the streak, and whether today has counted yet (Widgets.streak) -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@android:id/background"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="@drawable/widget_glass"
+  android:clipToOutline="true"
+  android:gravity="center"
+  android:layoutDirection="rtl"
+  android:orientation="vertical"
+  android:padding="10dp">
+  <ImageView
+    android:id="@+id/icon"
+    android:layout_width="26dp"
+    android:layout_height="26dp"
+    android:src="@drawable/wi_flame"
+    android:tint="@color/w_amber" />
+  <TextView
+    android:id="@+id/days"
+    style="@style/W.Black"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="6dp"
+    android:textAlignment="center"
+    android:textColor="@color/w_amber"
+    android:textSize="26sp" />
+  <TextView
+    android:id="@+id/sub"
+    style="@style/W.Muted"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="6dp"
+    android:maxLines="2"
+    android:textAlignment="center" />
+</LinearLayout>

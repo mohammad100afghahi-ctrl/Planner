@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+  <!-- the widgets' type: the site's font and colours; text sits on the right whatever its language
+       (viewStart in a right-to-left layout), English titles keep their own order -->
+  <style name="W">
+    <item name="android:fontFamily">@font/vazirmatn</item>
+    <item name="android:textColor">@color/w_text</item>
+    <item name="android:textSize">13sp</item>
+    <item name="android:includeFontPadding">false</item>
+    <item name="android:textDirection">firstStrongRtl</item>
+    <item name="android:textAlignment">viewStart</item>
+    <item name="android:maxLines">1</item>
+    <item name="android:ellipsize">end</item>
+  </style>
+  <style name="W.Bold">
+    <item name="android:textStyle">bold</item>
+  </style>
+  <style name="W.Title" parent="W.Bold">
+    <item name="android:textSize">15sp</item>
+  </style>
+  <style name="W.Black">
+    <item name="android:textStyle">bold</item>
+    <item name="android:textFontWeight" tools:targetApi="p">900</item>
+  </style>
+  <style name="W.Muted">
+    <item name="android:textColor">@color/w_muted</item>
+    <item name="android:textSize">11sp</item>
+  </style>
+  <style name="W.Note" parent="W.Muted">
+    <item name="android:textSize">12sp</item>
+    <item name="android:maxLines">3</item>
+    <item name="android:gravity">center</item>
+    <item name="android:textAlignment">center</item>
+  </style>
+</resources>

@@ -35,4 +35,25 @@
   <string name="lock_channel">قفل مدار</string>
   <string name="lock_off_title">قفل مدار خاموش شده</string>
   <string name="lock_off_text">بزن تا دوباره روشنش کنی</string>
+  <!-- the home-screen widgets (widget/) -->
+  <string name="widget_today_title">امروز</string>
+  <string name="widget_today_desc">کارهای امروز با تیک</string>
+  <string name="widget_next_desc">چیز بعدیِ ساعت‌دار امروز و اینکه چقدر مونده</string>
+  <string name="widget_streak_desc">زنجیرهٔ روزها</string>
+  <string name="widget_due_desc">سررسیدهای نزدیک</string>
+  <string name="widget_lock_desc">وقتی که از اپ‌های بسته برای امروز مونده</string>
+  <string name="widget_add_desc">کار تازه، با نوشتن یا گفتن</string>
+  <string name="widget_today_name">امروز</string>
+  <string name="widget_next_name">بعدی</string>
+  <string name="widget_streak_name">زنجیره</string>
+  <string name="widget_due_name">سررسیدها</string>
+  <string name="widget_lock_name">قفل امروز</string>
+  <string name="widget_add_name">افزودن کار</string>
+  <string name="widget_add_hint">مثلاً: فردا ساعت ۵ دندون‌پزشکی</string>
+  <string name="widget_add_save">ثبت</string>
+  <string name="widget_add_voice">گفتن با صدا</string>
+  <string name="widget_add_done">کار تازه ثبت شد</string>
+  <string name="widget_add_title">کار تازه</string>
+  <string name="widget_add_later">ثبت شد؛ با باز کردن مدار فرستاده می‌شه</string>
+  <string name="widget_add_voice_prompt">بگو چه کاری</string>
 </resources>

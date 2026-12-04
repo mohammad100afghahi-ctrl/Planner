@@ -67,6 +67,8 @@ object LockOps {
     "reset.cancel" -> { LockStore.cancelReset(c); state(c) }
     // the page left the view: a request still waiting for the password goes with it
     "leave" -> { pending = null; state(c) }
+    // the home-screen widgets share this channel (widget/Widgets.op): the site's snapshot and the hidden page's sign-in
+    "widget.snapshot", "widget.session", "widget.signout" -> app.madar.widget.Widgets.op(c, op, a)
     else -> fail("unknown op $op")
   }
 

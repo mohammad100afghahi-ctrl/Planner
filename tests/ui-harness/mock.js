@@ -18,6 +18,28 @@
     Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (Linux; Android 14; BRAVIA) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/133.0.0.0 Mobile Safari/537.36 MadarTV/1' });
     if(opts.tvapp !== '0' && !window.MadarTV) fakeTvApp(); // tvapp=0 = the 1.0 app, with no MadarTV bridge; the real app (emulator) brings its own
   }
+  // app=widget: the phone app's hidden page for its widgets (android/app …/widget/WidgetPage, ui-widget.js).
+  // wtick=<taskId>:<0|1> and wadd=<text> are the widget's job; window.__widget = what the page sent back
+  if(opts.app === 'widget'){
+    Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (Linux; Android 16; SM-S938B; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/133.0.0.0 Mobile Safari/537.36 MadarWidget/16' });
+    if(!window.MadarWidget){
+      const got = window.__widget = { calls:[] };
+      const job = { ticks:[], adds:[] };
+      if(opts.wtick){ const [id, d] = opts.wtick.split(':'); job.ticks.push({ id, done:d !== '0' }); }
+      if(opts.wadd) job.adds.push({ id:'widget-add-1', text:opts.wadd });
+      const bridge = { onmessage:null, postMessage(s){
+        const m = JSON.parse(s);
+        got.calls.push(m.op);
+        const answer = ok => setTimeout(() => bridge.onmessage({ data:JSON.stringify({ id:m.id, ok }) }), 40);
+        if(m.op === 'token') return answer({ token_hash:null });
+        if(m.op === 'job') return answer(job);
+        if(m.op === 'snapshot'){ got.snap = m.args.snap; got.handled = m.args.handled; return answer({}); }
+        if(m.op === 'signed-out'){ got.signedOut = true; return answer({}); }
+        setTimeout(() => bridge.onmessage({ data:JSON.stringify({ id:m.id, error:'unknown op' }) }), 40);
+      } };
+      window.MadarWidget = bridge;
+    }
+  }
   // the TV app's side (android/tv TvBridge), in memory. voice=<words> is what the microphone «hears»;
   // tvlockpw=1 = a password is set (a loosening then «asks» and is approved 600 ms later); tvlock=0 = service off
   function fakeTvApp(){
@@ -116,6 +138,10 @@
       if(op === 'off') return gate(op, true, true, () => { st.admin = false; st.password = false; st.lockUntil = 0; st.resetAt = 0; });
       if(op === 'reset.cancel'){ st.resetAt = 0; return snap(); }
       if(op === 'leave'){ pending = null; return snap(); }
+      // the home-screen widgets (android/…/widget, ui-widget.js): the last snapshot and the session handed over
+      if(op === 'widget.snapshot'){ window.__widgetSnap = a; return { needSession: opts.wsession === '0' && !window.__widgetToken }; }
+      if(op === 'widget.session'){ window.__widgetToken = a.token_hash; return {}; }
+      if(op === 'widget.signout'){ window.__widgetSnap = null; window.__widgetToken = null; return {}; }
       fail('unknown op ' + op);
     }
     const ch = new MessageChannel();
@@ -207,6 +233,7 @@
         const q = JSON.parse((init && init.body) || '{}'), a = q.action;
         body = a === 'start' ? { id:'MockPairId000000', secret:'mock-secret', code:'4821', ttl:600000 }
           : a === 'poll' ? (opts.pair === 'approved' ? { state:'approved', token_hash:'mock-hash' } : { state:'waiting' })
+          : a === 'device' ? { token_hash:'mock-device-hash' }
           : a === 'approve' && q.code !== '4821' ? (status = 400, { error:'این عدد با تلویزیون نمی‌خونه — دوباره از روی صفحهٔ تلویزیون نگاهش کن.', retry:true })
           : { ok:true };
       }

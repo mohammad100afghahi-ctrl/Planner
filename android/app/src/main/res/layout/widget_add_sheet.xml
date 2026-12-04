@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- «افزودن» from the home screen: what the task is, typed or said; «ثبت» (widget/AddTaskActivity) -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/root"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="#99131316">
+  <LinearLayout
+    android:id="@+id/sheet"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_gravity="bottom"
+    android:background="@drawable/widget_sheet"
+    android:clickable="true"
+    android:focusable="false"
+    android:layoutDirection="rtl"
+    android:orientation="vertical"
+    android:paddingStart="20dp"
+    android:paddingTop="20dp"
+    android:paddingEnd="20dp"
+    android:paddingBottom="20dp">
+    <TextView
+      style="@style/W.Title"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:paddingStart="4dp"
+      android:text="@string/widget_add_title" />
+    <EditText
+      android:id="@+id/input"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:layout_marginTop="14dp"
+      android:background="@drawable/widget_field"
+      android:fontFamily="@font/vazirmatn"
+      android:gravity="center_vertical|start"
+      android:hint="@string/widget_add_hint"
+      android:imeOptions="actionDone"
+      android:importantForAutofill="no"
+      android:inputType="textCapSentences|textMultiLine"
+      android:maxLength="300"
+      android:maxLines="3"
+      android:minHeight="52dp"
+      android:paddingStart="14dp"
+      android:paddingTop="12dp"
+      android:paddingEnd="14dp"
+      android:paddingBottom="12dp"
+      android:textAlignment="viewStart"
+      android:textColor="@color/w_text"
+      android:textColorHint="@color/w_faint"
+      android:textCursorDrawable="@null"
+      android:textDirection="firstStrongRtl"
+      android:textSize="15sp" />
+    <LinearLayout
+      android:layout_width="match_parent"
+      android:layout_height="48dp"
+      android:layout_marginTop="14dp"
+      android:orientation="horizontal">
+      <TextView
+        android:id="@+id/save"
+        style="@style/W.Bold"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="@drawable/widget_pill"
+        android:gravity="center"
+        android:text="@string/widget_add_save"
+        android:textAlignment="center"
+        android:textColor="#FFFFFF"
+        android:textSize="15sp" />
+      <FrameLayout
+        android:id="@+id/voice"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginStart="10dp"
+        android:background="@drawable/widget_box"
+        android:contentDescription="@string/widget_add_voice">
+        <ImageView
+          android:layout_width="22dp"
+          android:layout_height="22dp"
+          android:layout_gravity="center"
+          android:importantForAccessibility="no"
+          android:src="@drawable/wi_mic"
+          android:tint="@color/w_text2" />
+      </FrameLayout>
+    </LinearLayout>
+  </LinearLayout>
+</FrameLayout>

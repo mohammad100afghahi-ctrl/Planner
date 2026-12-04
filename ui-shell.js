@@ -629,6 +629,8 @@ function render(){
   if(preservedFieldFocused() && !(ev && USER_EVENT_TYPES.has(ev.type))){ renderDeferred = true; return; }
   renderDeferred = false;
   scheduleSnapshot();
+  if(IN_WIDGET_APP) return widgetRender(); // the phone's hidden page for its widgets (ui-widget.js): nothing to draw
+  widgetSchedule();
   const app = document.getElementById('app');
   // boot renders (push status, backups) can arrive before the first data load
   if(!state.tasks){ app.innerHTML = `<div class="min-h-screen flex items-center justify-center text-xs font-bold text-slate-500">در حال بارگذاری…</div>`; return; }
@@ -682,6 +684,7 @@ function toggleLoginPassword(btn){
 }
 function renderLogin(){
   if(IN_TV_APP) return renderTvLogin(); // no keyboard to speak of: a QR code the phone approves
+  if(IN_WIDGET_APP) return widgetSignIn(); // the widgets' hidden page: the session the app was handed
   loginShown = true;
   appStarted = false; // an early-painted local copy must not render over the form
   appBooted = false;

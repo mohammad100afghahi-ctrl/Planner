@@ -7,4 +7,16 @@
     <item name="android:windowAnimationStyle">@null</item>
     <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
   </style>
+
+  <!-- the widgets' add sheet: over whatever is on screen, no window animation (the sheet slides itself) -->
+  <style name="Theme.Madar.Sheet" parent="@android:style/Theme.Translucent.NoTitleBar">
+    <item name="android:windowAnimationStyle">@null</item>
+    <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    <!-- the dim reaches under the bars (the old theme would leave them black) -->
+    <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+    <item name="android:statusBarColor">@android:color/transparent</item>
+    <item name="android:navigationBarColor">@android:color/transparent</item>
+    <item name="android:colorAccent">@color/crimson_text</item>
+    <item name="android:textColorHighlight">#668E101C</item>
+  </style>
 </resources>
