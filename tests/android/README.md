@@ -44,6 +44,25 @@
 `adb shell "echo '_ --disable-digital-asset-link-verification-for-url=https://mohammad100afghahi-ctrl.github.io' > /data/local/tmp/chrome-command-line"`
 و Chrome رو force-stop کن. آخرش فایل رو پاک و فلگ رو Default کن.
 
+## ویجت‌ها
+
+ساخت debug (`app.madar.debug`، کنار release نصب می‌شه) که صفحهٔ پنهانش به‌جای سایت واقعی harness رو باز می‌کنه (دادهٔ نمونه، بدون حساب):
+
+    # harness روشن روی پورت 8773 (launch.json: planner-harness)
+    (cd android && ./gradlew -q assembleDebug -PmadarWidgetUrl=http://10.0.2.2:8773/app?app=widget)
+    adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+    adb shell monkey -p app.madar.debug -c android.intent.category.LAUNCHER 1   # یه بار باز کن، وگرنه اپ «stopped» ـه و ویجتش کشیده نمی‌شه
+    adb logcat -s MadarWidget          # page: token / job / snapshot / signed-out
+
+- گذاشتن ویجت: نگه داشتن روی صفحهٔ خانه ← Widgets ← «مدار» (آخر فهرست). `input draganddrop` شبیه‌ساز رو انداخت؛ کشیدن با
+  `adb shell "input motionevent DOWN x y; sleep 1.5; input motionevent MOVE x y2; sleep 0.4; input motionevent MOVE x y3; sleep 1.2; input motionevent UP x y3"`.
+- نشست بدون ورود: harness خودش «واردشده»ست و توکن نمی‌خواد؛ فقط گوشی باید فکر کنه راه ورود داره: با `adb shell run-as app.madar.debug`
+  توی `shared_prefs/madar_widget.xml` مقدار `session` رو `OK` بذار (ساخت debug assetlinks نداره، پس کانال Chrome بهش نمی‌رسه).
+  روی release و سایت واقعی، با `bridge.mjs`: `tAsk("widget.snapshot", { v:1, at:Date.now(), tasks:[] })` ← `needSession:true` (اگه ویجتی
+  گذاشته شده) و `tAsk("widget.session", { token_hash:"not-a-real-token-abcdefgh" })` ← لاگ `page: token` بعد `page: signed-out`.
+- «قفل امروز» با قاعده‌های آزمایشی: `lock_on` و `rule.put` از `bridge.mjs` (بالا). آخرش سرویس رو خاموش کن.
+- بعد از ریستارت شبیه‌ساز ویجت‌ها خودشون دوباره کشیده می‌شن (`MadarApp`).
+
 ## آپدیت خودکار
 
 یه ساخت با `-PmadarVersionCode=<کمتر از آخرین release>` نصب کن (قبلش uninstall)، باز کن، `updlog`.

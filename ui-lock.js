@@ -10,7 +10,7 @@
    for the password (typed on the phone's sheet, which says what it lets through), labels come from
    the phone, and the lost-password week starts only from the phone's own sheet (lockOpen('reset')). */
 
-const lockLink = { port:null, seq:0, waits:new Map(), state:null, at:0, apps:null, after:null, gaveUp:false, timer:null, ports:0, badOrigin:'' };
+const lockLink = { port:null, seq:0, waits:new Map(), state:null, at:0, apps:null, after:null, gaveUp:false, timer:null };
 const LOCK_APP_KEY = 'medar-lock-app';
 const LOCK_APK = 'https://github.com/mohammad100afghahi-ctrl/Planner/releases/latest/download/madar.apk';
 
@@ -23,8 +23,7 @@ const LOCK_ORIGIN = new RegExp('^android-app://(app\\.madar|' + location.host.re
 window.addEventListener('message', e => {
   const port = e.ports && e.ports[0];
   if(!port || !IN_ANDROID_APP) return;
-  lockLink.ports++;
-  if(!LOCK_ORIGIN.test(e.origin) && e.origin !== location.origin){ lockLink.badOrigin = String(e.origin).slice(0, 60); return; }
+  if(!LOCK_ORIGIN.test(e.origin) && e.origin !== location.origin) return;
   lockLink.port = port;
   port.onmessage = ev => lockOnMessage(ev.data);
   lockLink.gaveUp = false;
@@ -235,13 +234,6 @@ function lockRow({ icon, title, sub, subCls = 'text-slate-500', onclick, end }){
     : `<div class="flex items-center gap-3 py-3 border-b border-slate-800/50 last:border-0">${inner}${end || ''}</div>`;
 }
 
-// one line to read off a screenshot when the phone won't connect: which Chrome, opened by the app or
-// not (the old installed web app has no channel), ports offered, a refused origin, the app last seen
-function lockDiag(known){
-  const chrome = (navigator.userAgent.match(/Chrome\/(\d+)/) || [])[1] || '?';
-  const from = /^android-app:\/\/app\.madar/i.test(document.referrer) ? 'app' : (document.referrer ? document.referrer.slice(0, 30) : 'no-ref');
-  return [`Chrome ${chrome}`, from, `ports ${lockLink.ports}`, lockLink.badOrigin && `origin ${lockLink.badOrigin}`, `v ${known || '-'}`].filter(Boolean).join(' · ');
-}
 // No channel. An app from before the channel (≤ 1.4, its own page instead of this view) never says hello,
 // so on a device where none ever came the app is most likely too old: offer the newest one first.
 function lockConnectCard(mob){
@@ -253,8 +245,7 @@ function lockConnectCard(mob){
     : (known
       ? `<p class="text-[11px] text-slate-400 leading-relaxed mb-4">اگه مدار تازه آپدیت شده یا مدتی بسته بوده، یه بار دوباره وصلش کن.</p>${lockBtn('دوباره وصل شو', "lockOpen('reconnect')", true)}`
       : `<p class="text-[11px] text-slate-400 leading-relaxed mb-4">اپ مدار روی گوشیت قدیمیه. نسخهٔ تازه رو نصب کن، بعد «دوباره وصل شو» رو بزن.</p>
-        <div class="space-y-3">${lockBtn('نصب نسخهٔ تازه', "location.href=LOCK_APK", true)}${lockBtn('دوباره وصل شو', "lockOpen('reconnect')")}</div>`)
-      + `<p dir="ltr" class="text-[9px] text-slate-600 mt-3 text-left">${esc(lockDiag(known))}</p>`;
+        <div class="space-y-3">${lockBtn('نصب نسخهٔ تازه', "location.href=LOCK_APK", true)}${lockBtn('دوباره وصل شو', "lockOpen('reconnect')")}</div>`);
   return lockCard(lockLink.gaveUp ? 'به گوشی وصل نشد' : 'قفل', lockLink.gaveUp ? 'plug-circle-xmark' : 'lock', inner, mob);
 }
 function lockSetupCard(st, mob){

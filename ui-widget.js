@@ -9,7 +9,7 @@
    - The site open in the app (IN_ANDROID_APP) sends the snapshot over the «قفل» message channel
      after its repaints, so a widget follows a change at once.
    - With the app closed, the phone opens this site in a hidden WebView ("MadarWidget/<n>" in its
-     user agent, IN_WIDGET_APP): every half hour, after midnight, and for what was done on a widget
+     user agent, IN_WIDGET_APP): every hour, after midnight, and for what was done on a widget
      (a tick, a new task). Nothing is drawn there: it signs in, loads, does the widget's job with the
      site's own functions (toggleTaskDone, the TV's tvParseSpoken for «فردا ساعت ۵ …»), hands back a
      fresh snapshot and closes. Its session is its own (not the site's: a refresh token serves one
