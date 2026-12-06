@@ -218,6 +218,11 @@ const SECTIONS: Record<string, Section> = {
     about: "Answers to «دیروز کجا گیر کرد؟» for a practice day with nothing logged; id = the missed day. reason null = closed without an answer.",
     fields: { day: "YYYY-MM-DD, required", reason: "'forgot' | 'tired' | 'time' | 'unsure' | 'other' | null", note: "text (for 'other')" },
   },
+  hooshavar_night: {
+    table: "hooshavar_night", label: "هوشاور — گزارش شبانه", key: "day", order: ["day", false], readOnly: true, search: ["did", "step"],
+    about: "Counsellor exercise «گزارش شبانه» (read-only): one short report per day; id = the day (07:00→07:00, so a report written at 02:00 belongs to the day before). A day with no row = no report that day. mood = «حالت امروز از ۰ تا ۱۰ چند بود؟» (0–10, steps of 0.5). did = «یه کاری که امروز کردم»; zero_day = the user tapped «امروز روز صفر بود» instead (did is then null). tomorrow = 'step' («یه قدم کوچیک», step = what) or 'rest' («فردا استراحت»), null = skipped. complete = finished with «ثبت»; false = «فقط عدد کافیه» or left after the number. created_at = first saved, saved_at = last saved (a later edit moves it).",
+    fields: { day: "YYYY-MM-DD", mood: "number 0-10", did: "text", zero_day: "boolean", tomorrow: "'step' | 'rest' | null", step: "text", complete: "boolean", created_at: "timestamp", saved_at: "timestamp" },
+  },
   ai_reports: {
     table: "ai_reports", label: "گزارش‌های هوش مصنوعی", key: "id", order: ["created_at", false], readOnly: true,
     about: "Past AI weekly reports / reviews (read-only).",
@@ -270,7 +275,7 @@ function strip(s: Section, row: any) {
    a row counts, so the entry always holds the state from before the call. */
 const PK: Record<string, string[]> = {
   task_tags: ["task_id", "tag_id"], idea_tags: ["idea_id", "tag_id"], recurring_template_tags: ["template_id", "tag_id"],
-  tag_goals: ["tag_id"], english_practice: ["user_id", "day"], english_misses: ["user_id", "day"],
+  tag_goals: ["tag_id"], english_practice: ["user_id", "day"], english_misses: ["user_id", "day"], hooshavar_night: ["user_id", "day"],
   mother_care: ["user_id"], english_settings: ["user_id"],
 };
 const pkOf = (t: string) => PK[t] || ["id"];

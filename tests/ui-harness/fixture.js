@@ -144,10 +144,20 @@
   const english_sessions = [sess(-7, 30), sess(-6, 20, 'manual'), sess(-4, 20), sess(-4, 15, 'manual'), sess(-2, 15), sess(-9, 30), sess(-10, 30)];
   const english_misses = [];
   const backups = [{ id:'b1', kind:'download', created_at:at(-12, 10), counts:{ tasks:38 } }, { id:'b2', kind:'auto', created_at:at(-4, 3), counts:{ tasks:40 } }];
+  // هوشاور › گزارش شبانه: days run 07:00 → 07:00, like the app (hooshavar-night.js)
+  const nd = n => { const d = new Date(Date.now() - 7 * 3600_000); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const night = (n, o) => Object.assign({ day:nd(n), created_at:at(n + 1, 1, 20), saved_at:at(n + 1, 1, 24), mood:5, did:null, zero_day:false, tomorrow:null, step:null, complete:true }, o);
+  const hooshavar_night = [
+    night(-1, { mood:6.5, did:'با یه دوست تلفنی حرف زدم', tomorrow:'step', step:'ده دقیقه پیاده‌روی' }),
+    night(-2, { mood:4, zero_day:true, tomorrow:'rest' }),
+    night(-3, { mood:7, did:'غذا درست کردم', complete:false }),
+    night(-5, { mood:5.5, did:'اومدم جلسه و تا آخرش موندم، حتی وقتی حوصله‌ش نبود', tomorrow:'step', step:'یه ایمیل' }),
+    night(-6, { mood:3, complete:false }),
+  ];
   window.FIXTURE = {
     encouragement:'هر گام کوچک، بخشی از یک مسیر بزرگ است. تو از دیروزت بهتری.',
     tables:{ tags, tasks, recurring_templates, tag_goals:[{ tag_id:T.design, weekly_minutes:600, reason:'به دلیل ددلاین پروژه مدار' }, { tag_id:T.en, weekly_minutes:300, reason:'برای حفظ زنجیره یادگیری' }],
       ai_reports, purchases, ideas, subscriptions, reminders:[], prompts, wins, mother_care_items, mother_care:[mother_care],
-      home_repairs, home_repair_parts, home_maintenance, ai_health:[], english_settings:[english_settings], english_homework, english_chunks, english_practice, english_sessions, english_misses, backups },
+      home_repairs, home_repair_parts, home_maintenance, ai_health:[], english_settings:[english_settings], english_homework, english_chunks, english_practice, english_sessions, english_misses, backups, hooshavar_night },
   };
 })();

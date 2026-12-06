@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
 import jalaali from "npm:jalaali-js@1.2.8";
+import { hooshavarNightRun } from "./hooshavar-night.ts"; // هوشاور › گزارش شبانه — remove with it
 
 /* ---------- اعلان روی گوشی ----------
    Three ways in:
@@ -11,8 +12,9 @@ import jalaali from "npm:jalaali-js@1.2.8";
      x-cron-secret + {action:"english"}  — the every-10-minutes pg_cron job: «انگلیسی» nudges
                                           that are due right now (see englishFor), and the
                                           21:00 streak warning (see streakFor)
-     x-cron-secret + {action:"tasks"}    — the every-minute pg_cron job: task reminders, and
-                                          English practice timers that ran out (englishTimerRun)
+     x-cron-secret + {action:"tasks"}    — the every-minute pg_cron job: task reminders,
+                                          English practice timers that ran out (englishTimerRun),
+                                          and هوشاور › گزارش شبانه's nightly reminder (hooshavar-night.ts)
      user JWT + {action:"publicKey"}     — the app asks for the VAPID public key before subscribing
      user JWT + {action:"test"}          — «ارسال اعلان آزمایشی»: the caller's digest right now
    The morning digest is one notification for «بریف» (the app's brief page,
@@ -583,7 +585,9 @@ Deno.serve(async (req: Request) => {
         try { tasks = await taskReminderRun(sb); } catch (e) { console.error(e); tasks = { error: String((e as any)?.message ?? e) }; }
         let englishTimers: any;
         try { englishTimers = await englishTimerRun(sb); } catch (e) { console.error(e); englishTimers = { error: String((e as any)?.message ?? e) }; }
-        return json({ ...tasks, englishTimers });
+        let night: any; // هوشاور › گزارش شبانه — remove with it
+        try { night = await hooshavarNightRun(sb, sendTo); } catch (e) { console.error(e); night = { error: String((e as any)?.message ?? e) }; }
+        return json({ ...tasks, englishTimers, night });
       }
       if (action !== "digest" && action !== "english") return json({ error: "unknown action" }, 400);
       const results: any[] = [];
