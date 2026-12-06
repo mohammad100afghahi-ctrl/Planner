@@ -52,12 +52,26 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .pick-chip.on { color: rgb(var(--t-indigo-300)); background-color: rgb(var(--c-indigo-500) / 0.2); border-color: rgb(var(--c-indigo-500) / 0.2); }
 .dragging { opacity: .4; }
 /* «بخش‌ها» sheet: sits just above the tab bar; the list shows two rows (six
-   tabs) and scrolls for the rest — taller while rearranging */
+   tabs) and scrolls for the rest — while rearranging three rows, or four where the
+   screen has the room, so a dragged tile rarely needs the list to scroll */
 .tab-sheet { bottom: calc(env(safe-area-inset-bottom) + 100px); }
 .tab-sheet-enter { animation: tab-sheet-in .18s ease-out; }
 .tab-tile { height: 76px; }
 .tab-sheet-list { max-height: calc(76px * 2 + 8px); }
-.tab-sheet-list--edit { max-height: calc(76px * 3 + 16px); }
+.tab-sheet-list--edit { max-height: max(calc(76px * 3 + 16px), min(calc(76px * 4 + 24px), calc(100dvh - 480px - env(safe-area-inset-bottom)))); }
+/* hold-and-drag (tabPress in ui-shell.js): a held tile selects no text and opens no
+   callout; its place stays as an empty slot while a lifted copy follows the finger */
+.tab-tile { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.tab-slot > * { visibility: hidden; }
+/* #app: the tile's own `relative` (tailwind.css, loaded after this file) must not win.
+   The accent edge is an outline, since every skin repaints a surface's border and
+   shadow; the blur keeps a see-through («شیشه‌ای») lifted tile readable over the others */
+#app .tab-ghost {
+  position: fixed; left: 0; top: 0; z-index: 70; pointer-events: none; transition: scale .15s ease;
+  outline: 2px solid rgb(var(--c-indigo-500) / .7); outline-offset: -1px;
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+}
+#app .tab-ghost--up { scale: 1.08; }
 @keyframes tab-sheet-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 /* خوانایی (همهٔ پوسته‌ها). نوشتهٔ ریز طرح مرجع روی نمایشگر واقعی خونده نمی‌شه،
    پس اندازه‌ها یه پله بالاتر میان. #app از tailwind.css که بعد از این فایل لود می‌شه

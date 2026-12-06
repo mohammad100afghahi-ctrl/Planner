@@ -59,7 +59,6 @@ function navigateTo(view){
   if(state.view !== view) resetScrollOnRender = true;
   state.moreMenuOpen = false;
   state.tabEdit = false;
-  state.tabPick = null;
   if(!isDesk() && state.view !== view) window.scrollTo(0, 0);
   setView(view);
 }
@@ -104,8 +103,8 @@ function renderSidebar(){
    Four tabs plus «بخش‌ها» in the middle, which opens a sheet with every other
    section (no groups — the user asked for a flat list). The order is the
    user's: one list of every view, the first four sit on the bar and the rest
-   fill the sheet; «ویرایش» swaps any two by tapping one then the other. It is a
-   per-phone layout preference, so it lives in localStorage like the today folds. */
+   fill the sheet; holding a tile and dragging it rearranges them (tabPress, below).
+   It is a per-phone layout preference, so it lives in localStorage like the today folds. */
 const ALL_TABS = NAV_GROUPS.flatMap(g => g.items);
 const TAB_SHORT = { calendar:'تقویم', 'ai-reports':'مرور' }; // the bar is narrower than the sidebar
 const tabLabel = (id, label) => TAB_SHORT[id] || label;
@@ -156,28 +155,207 @@ function toggleMoreMenu(){
   state.moreMenuOpen = !state.moreMenuOpen;
   tabSheetEnter = state.moreMenuOpen;
   state.tabEdit = false;
-  state.tabPick = null;
   render();
 }
 // the slide-in plays when the sheet opens, not on every repaint while editing
 let tabSheetEnter = false;
-function toggleTabEdit(){ state.tabEdit = !state.tabEdit; state.tabPick = null; render(); }
-// edit mode: the first tap picks a tab, the second swaps the two places
-function pickTab(id){
-  if(!state.tabPick){ state.tabPick = id; render(); return; }
-  if(state.tabPick !== id){
-    const order = tabOrder();
-    const a = order.indexOf(state.tabPick), b = order.indexOf(id);
-    [order[a], order[b]] = [order[b], order[a]];
-    try{ localStorage.setItem(TAB_ORDER_KEY, JSON.stringify(order)); }catch(_e){}
-  }
-  state.tabPick = null;
-  render();
-}
+function toggleTabEdit(){ state.tabEdit = !state.tabEdit; render(); }
 function resetTabOrder(){
   try{ localStorage.removeItem(TAB_ORDER_KEY); }catch(_e){}
-  state.tabPick = null;
   render();
+}
+/* ---------- rearranging: hold a tile, then drag it (like a phone's home screen) ----------
+   A hold of TAB_HOLD_MS lifts the tile — the sheet switches to its edit layout first if
+   it wasn't there, since that one has the bar row to drop into; a finger that moves
+   before then is scrolling the list instead. The lifted tile is a floating copy (the
+   ghost) under the finger; its own place stays as an empty slot, and the tiles it
+   passes slide aside (tabFlip): it goes between them, not in place of one. Bar and
+   sheet are one list, so dragging into the bar row pushes the bar's last tab down to
+   the start of the sheet. Let go outside the sheet and it goes back where it was.
+   Nothing repaints while a tile is up (render() waits for tabDrop), so the tiles we
+   measure stay the ones on screen.
+   Touch is followed with the tile's own touch events: they keep coming after the
+   repaint into the edit layout takes the tile out of the page, and cancelling them
+   is what keeps the list from scrolling under the drag. A mouse uses pointer events. */
+const TAB_TILE = 'tab-tile relative flex flex-col items-center justify-center gap-1.5 rounded-2xl border';
+const TAB_HOLD_MS = 400, TAB_SLOP = 8, TAB_GAP = 8, TAB_EDGE = 36;
+let tabDrag = null;
+const tabDragging = () => !!(tabDrag && tabDrag.up);
+function tabPress(e, id){
+  if(tabDrag || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  const r = e.currentTarget.getBoundingClientRect();
+  tabDrag = { id, touch: e.pointerType === 'touch', pid: e.pointerId, tid: null,
+    x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY,
+    fx: (e.clientX - r.left) / r.width, fy: (e.clientY - r.top) / r.height,
+    up: false, done: false, timer: setTimeout(tabLift, TAB_HOLD_MS), raf: 0, speed: 0 };
+  if(!tabDrag.touch){
+    document.addEventListener('pointermove', tabPointerMove);
+    document.addEventListener('pointerup', tabPointerEnd);
+    document.addEventListener('pointercancel', tabPointerEnd);
+  }
+}
+function tabPointerMove(e){ if(tabDrag && e.pointerId === tabDrag.pid) tabFollow(e.clientX, e.clientY); }
+function tabPointerEnd(e){ if(tabDrag && e.pointerId === tabDrag.pid) tabDrop(e.type === 'pointercancel'); }
+const tabTouchOf = list => [...list].find(t => tabDrag.tid == null || t.identifier === tabDrag.tid);
+function tabTouchStart(e){
+  if(tabDrag && tabDrag.touch && tabDrag.tid == null) tabDrag.tid = e.changedTouches[0].identifier;
+}
+function tabTouchMove(e){
+  if(!tabDrag || !tabDrag.touch) return;
+  const t = tabTouchOf(e.touches);
+  if(!t) return;
+  if(tabDrag.up && e.cancelable) e.preventDefault();
+  tabFollow(t.clientX, t.clientY);
+}
+function tabTouchEnd(e){
+  if(tabDrag && tabDrag.touch && tabTouchOf(e.changedTouches)) tabDrop(e.type === 'touchcancel');
+}
+function tabDragStop(){
+  if(!tabDrag) return;
+  clearTimeout(tabDrag.timer);
+  cancelAnimationFrame(tabDrag.raf);
+  document.removeEventListener('pointermove', tabPointerMove);
+  document.removeEventListener('pointerup', tabPointerEnd);
+  document.removeEventListener('pointercancel', tabPointerEnd);
+  tabDrag = null;
+}
+const tabTiles = () => [...document.querySelectorAll('.tab-sheet [data-tab]')];
+const tabGrid = name => document.querySelector(`.tab-sheet [data-grid="${name}"]`);
+function tabLift(){
+  const d = tabDrag;
+  if(!d) return;
+  if(!state.tabEdit){ state.tabEdit = true; render(); }
+  const el = document.querySelector(`.tab-sheet [data-tab="${d.id}"]`);
+  if(!el || !tabGrid('bar')) return tabDragStop();
+  try{ if(navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) navigator.vibrate(12); }catch(_e){}
+  const r = el.getBoundingClientRect();
+  const ghost = document.createElement('div');
+  ghost.className = `${TAB_TILE} tab-ghost bg-slate-900 text-indigo-300 border-indigo-400 shadow-2xl shadow-black/60`;
+  ghost.setAttribute('aria-hidden', 'true');
+  el.childNodes.forEach(n => ghost.appendChild(n.cloneNode(true)));
+  ghost.style.width = r.width + 'px';
+  ghost.style.height = r.height + 'px';
+  document.getElementById('app').appendChild(ghost);
+  el.classList.remove('bg-slate-900', 'border-slate-700');
+  el.classList.add('tab-slot', 'bg-indigo-500/10', 'border-indigo-500/40');
+  d.order = tabOrder();
+  d.origin = d.order.slice();
+  d.els = new Map(tabTiles().map(t => [t.dataset.tab, t]));
+  Object.assign(d, { up: true, ghost, w: r.width, h: r.height });
+  tabGhostMove();
+  requestAnimationFrame(() => ghost.classList.add('tab-ghost--up'));
+}
+function tabGhostMove(){
+  const d = tabDrag;
+  d.ghost.style.translate = `${d.x - d.fx * d.w}px ${d.y - d.fy * d.h}px`;
+}
+function tabFollow(x, y){
+  const d = tabDrag;
+  if(d.done) return;
+  d.x = x; d.y = y;
+  if(!d.up){
+    if(Math.hypot(x - d.x0, y - d.y0) > TAB_SLOP) tabDragStop(); // a scroll or a swipe, not a hold
+    return;
+  }
+  tabGhostMove();
+  tabRetarget();
+  tabAutoScroll();
+}
+// the place in the whole order (bar first) under the finger: worked out from the grid's
+// own box, not from the tiles, which are mid-slide; null = not over a grid (keep the place)
+function tabSlotAt(x, y){
+  const d = tabDrag;
+  const sheet = document.querySelector('.tab-sheet').getBoundingClientRect();
+  if(x < sheet.left || x > sheet.right || y < sheet.top || y > sheet.bottom) return d.origin.indexOf(d.id);
+  const pick = (grid, box, cols, base, count) => {
+    const v = box.getBoundingClientRect();
+    if(y < v.top || y > v.bottom) return null;
+    const g = grid.getBoundingClientRect();
+    const cw = (g.width - TAB_GAP * (cols - 1)) / cols;
+    const rh = grid.firstElementChild.offsetHeight;
+    const across = getComputedStyle(grid).direction === 'rtl' ? g.right - x : x - g.left;
+    const col = Math.max(0, Math.min(cols - 1, Math.floor((across + TAB_GAP / 2) / (cw + TAB_GAP))));
+    const row = Math.max(0, Math.floor((y - g.top + TAB_GAP / 2) / (rh + TAB_GAP)));
+    return Math.min(base + row * cols + col, base + count - 1);
+  };
+  const bar = tabGrid('bar'), rest = tabGrid('rest');
+  const inBar = pick(bar, bar, BAR_SIZE, 0, BAR_SIZE);
+  return inBar != null ? inBar : pick(rest, rest.parentElement, 3, BAR_SIZE, d.order.length - BAR_SIZE);
+}
+function tabRetarget(){
+  const d = tabDrag;
+  const to = tabSlotAt(d.x, d.y), from = d.order.indexOf(d.id);
+  if(to == null || to === from) return;
+  d.order.splice(from, 1);
+  d.order.splice(to, 0, d.id);
+  tabFlip(() => {
+    const bar = tabGrid('bar'), rest = tabGrid('rest');
+    d.order.forEach((id, i) => (i < BAR_SIZE ? bar : rest).appendChild(d.els.get(id)));
+  });
+}
+// the tiles slide from where they were drawn to their new place (first, last, invert, play)
+function tabFlip(move){
+  const els = [...tabDrag.els.values()];
+  const before = els.map(el => el.getBoundingClientRect());
+  move();
+  els.forEach(el => { el.style.transition = 'none'; el.style.transform = ''; });
+  const after = els.map(el => el.getBoundingClientRect());
+  const moved = els.filter((el, i) => {
+    const a = before[i], b = after[i];
+    if(Math.abs(a.left - b.left) < 1 && Math.abs(a.top - b.top) < 1 && Math.abs(a.width - b.width) < 1) return false;
+    el.style.transformOrigin = '0 0';
+    el.style.transform = `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width}, ${a.height / b.height})`;
+    return true;
+  });
+  void document.body.offsetWidth; // the inverted place is drawn before the slide starts
+  moved.forEach(el => { el.style.transition = 'transform .2s ease'; el.style.transform = ''; });
+}
+// a held tile near the top or bottom edge of the sheet's list scrolls it
+function tabAutoScroll(){
+  const d = tabDrag;
+  const list = tabGrid('rest').parentElement;
+  const r = list.getBoundingClientRect();
+  d.speed = 0;
+  if(list.scrollHeight > list.clientHeight && d.x >= r.left && d.x <= r.right){
+    if(d.y >= r.top && d.y < r.top + TAB_EDGE) d.speed = -Math.max(2, (r.top + TAB_EDGE - d.y) / TAB_EDGE * 9);
+    else if(d.y > r.bottom - TAB_EDGE && d.y < r.bottom + TAB_EDGE) d.speed = Math.max(2, Math.min(9, (d.y - r.bottom + TAB_EDGE) / TAB_EDGE * 9));
+  }
+  if(d.speed && !d.raf) d.raf = requestAnimationFrame(tabScrollStep);
+}
+function tabScrollStep(){
+  const d = tabDrag;
+  if(!d) return;
+  d.raf = 0;
+  if(!d.up || d.done || !d.speed) return;
+  const list = tabGrid('rest').parentElement;
+  const was = list.scrollTop;
+  list.scrollTop += d.speed;
+  if(list.scrollTop !== was) tabRetarget();
+  d.raf = requestAnimationFrame(tabScrollStep);
+}
+function tabDrop(cancelled){
+  const d = tabDrag;
+  if(!d || d.done) return;
+  if(!d.up) return tabDragStop(); // let go before the hold: an ordinary tap
+  d.done = true;
+  cancelAnimationFrame(d.raf);
+  const order = cancelled ? d.origin : d.order;
+  if(order.join() !== d.origin.join()) try{ localStorage.setItem(TAB_ORDER_KEY, JSON.stringify(order)); }catch(_e){}
+  // the click that may follow the release must not open a tab or press a button under it
+  const swallow = ev => { ev.stopPropagation(); ev.preventDefault(); };
+  window.addEventListener('click', swallow, true);
+  setTimeout(() => window.removeEventListener('click', swallow, true), 400);
+  // the ghost settles into its slot, then the sheet is drawn again from the saved order
+  const slot = d.els.get(d.id).getBoundingClientRect();
+  const g = d.ghost;
+  g.style.transition = 'translate .16s ease, scale .16s ease, width .16s ease, height .16s ease';
+  g.classList.remove('tab-ghost--up');
+  if(!cancelled){
+    g.style.translate = `${slot.left}px ${slot.top}px`;
+    g.style.width = slot.width + 'px';
+    g.style.height = slot.height + 'px';
+  }
+  setTimeout(() => { g.remove(); tabDragStop(); render(); }, cancelled ? 0 : 170);
 }
 // the little «more below» arrow goes once the list is scrolled to its end
 function tabSheetScrolled(el){
@@ -189,34 +367,35 @@ function renderMoreMenu(){
   const edit = state.tabEdit;
   const enter = tabSheetEnter;
   tabSheetEnter = false;
+  // every tile can be held and dragged (tabPress); a tap opens it, except while rearranging
   const tile = id => {
     const [, label, ic] = tabById(id);
-    const picked = state.tabPick === id;
     const cur = state.view === id;
-    const tone = picked ? 'bg-indigo-500/15 text-indigo-300 border-indigo-400 ring-2 ring-indigo-500/40'
-      : edit ? 'bg-slate-900 text-slate-300 border-dashed border-slate-700'
+    const tone = edit ? 'bg-slate-900 text-slate-300 border-dashed border-slate-700'
       : cur ? 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20'
       : 'bg-slate-900 text-slate-400 border-slate-800';
     const dot = !edit && navBadge(id) ? `<span class="absolute top-2 left-2 w-2 h-2 rounded-full ${id === 'settings' ? 'bg-rose-500' : 'bg-indigo-500'}"></span>` : '';
     return `
-      <button type="button" onclick="${edit ? `pickTab('${id}')` : `navigateTo('${id}')`}" ${picked ? 'aria-pressed="true"' : ''}
-        class="tab-tile relative flex flex-col items-center justify-center gap-1.5 rounded-2xl border transition-all active:scale-95 ${tone}">
+      <button type="button" data-tab="${id}" ${edit ? '' : `onclick="navigateTo('${id}')"`} draggable="false"
+        onpointerdown="tabPress(event,'${id}')" ontouchstart="tabTouchStart(event)" ontouchmove="tabTouchMove(event)"
+        ontouchend="tabTouchEnd(event)" ontouchcancel="tabTouchEnd(event)" oncontextmenu="event.preventDefault()"
+        class="${TAB_TILE} transition-all active:scale-95 ${tone}">
         ${fa(ic, 'text-base')}<span class="text-[10px] font-black leading-tight text-center px-1">${tabLabel(id, label)}</span>${dot}
       </button>`;
   };
   const rest = order.slice(BAR_SIZE);
   const body = edit ? `
-      <p class="text-[10px] font-bold text-slate-500 leading-relaxed mb-3">${state.tabPick ? 'حالا جایی که می‌خوای ببریش رو بزن — جای این دو تا عوض می‌شه.' : 'یه تب رو بزن، بعد جای مقصدش رو. این‌جوری می‌تونی تب‌های نوار پایین رو هم با بقیه عوض کنی.'}</p>
+      <p class="text-[10px] font-bold text-slate-500 leading-relaxed mb-3">هر تب رو نگه دار و بکش، هر جا خواستی ولش کن.</p>
       <p class="text-[10px] font-black text-slate-600 mb-2 px-1">نوار پایین</p>
-      <div class="grid grid-cols-4 gap-2 mb-4">${order.slice(0, BAR_SIZE).map(tile).join('')}</div>
+      <div data-grid="bar" class="grid grid-cols-4 gap-2 mb-4">${order.slice(0, BAR_SIZE).map(tile).join('')}</div>
       <p class="text-[10px] font-black text-slate-600 mb-2 px-1">داخل بخش‌ها</p>
-      <div class="tab-sheet-list tab-sheet-list--edit overflow-y-auto no-scrollbar"><div class="grid grid-cols-3 gap-2">${rest.map(tile).join('')}</div></div>
+      <div class="tab-sheet-list tab-sheet-list--edit overflow-y-auto no-scrollbar"><div data-grid="rest" class="grid grid-cols-3 gap-2">${rest.map(tile).join('')}</div></div>
       <div class="flex gap-2 mt-4">
         <button type="button" onclick="resetTabOrder()" class="flex-1 py-3 bg-slate-900 border border-slate-800 rounded-2xl text-xs font-black text-slate-400">${fa('rotate-left', 'ml-1')} چیدمان پیش‌فرض</button>
         <button type="button" onclick="toggleTabEdit()" class="flex-1 py-3 bg-indigo-600 rounded-2xl text-xs font-black text-white shadow-lg shadow-indigo-950/60">تمام</button>
       </div>` : `
       <div class="relative">
-        <div class="tab-sheet-list overflow-y-auto no-scrollbar" onscroll="tabSheetScrolled(this)"><div class="grid grid-cols-3 gap-2">${rest.map(tile).join('')}</div></div>
+        <div class="tab-sheet-list overflow-y-auto no-scrollbar" onscroll="tabSheetScrolled(this)"><div data-grid="rest" class="grid grid-cols-3 gap-2">${rest.map(tile).join('')}</div></div>
         ${rest.length > 6 ? `<div id="tabSheetHint" class="pointer-events-none absolute -bottom-3 inset-x-0 flex justify-center text-slate-600 transition-opacity">${fa('chevron-down', 'text-[10px]')}</div>` : ''}
       </div>`;
   return `
@@ -625,6 +804,7 @@ function restoreScrolls(saved){
   if(window.scrollY !== saved.win) window.scrollTo(0, saved.win);
 }
 function render(){
+  if(tabDragging()) return; // a «بخش‌ها» tile is being dragged: tabDrop draws everything once it lands
   const ev = window.event;
   if(preservedFieldFocused() && !(ev && USER_EVENT_TYPES.has(ev.type))){ renderDeferred = true; return; }
   renderDeferred = false;
