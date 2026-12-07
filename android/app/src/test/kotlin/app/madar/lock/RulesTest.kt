@@ -68,14 +68,13 @@ class RulesTest {
   @Test fun storeWithoutInstalls() {
     val play = Rule(Kind.APP, Stores.PLAY, "Google Play Store")
     val open = play.copy(mode = Mode.NO_INSTALL)
-    assertFalse(open.closed(600, 0)) // the store itself stays open; only its install pages close
+    assertFalse(open.closed(600, 0)) // the store itself stays open; only the apps it newly installs close
     assertTrue(loosens(play, open)); assertFalse(loosens(open, play)); assertTrue(loosens(open, null))
     assertTrue(loosens(open, open.copy(mode = Mode.LIMIT, minutes = 30)))
-    assertEquals("preregister", Stores.norm("Pre-register")); assertEquals("پیشثبتنام", Stores.norm("پیش‌ثبت‌نام"))
-    assertTrue(Stores.norm("Install") in Stores.fallback); assertTrue(Stores.norm(" نصب ") in Stores.fallback)
-    assertFalse(Stores.norm("Install on more devices") in Stores.fallback); assertFalse(Stores.norm("Uninstall") in Stores.fallback)
-    assertFalse(Stores.norm("نصب‌شده") in Stores.fallback)
-    assertTrue(Stores.price("$4.99")); assertTrue(Stores.price("US$0.99")); assertTrue(Stores.price("4,99 €")); assertTrue(Stores.price("€ 1.234,00"))
-    assertFalse(Stores.price("$9.99/month")); assertFalse(Stores.price("Install")); assertFalse(Stores.price("4.5")); assertFalse(Stores.price("Rated 4.5 \$"))
+    val by = mapOf("new.game" to Stores.PLAY, "old.app" to Stores.PLAY, "sideloaded" to "com.google.android.packageinstaller",
+      "closed.app" to Stores.PLAY, "allowed.app" to Stores.PLAY, "galaxy.app" to "com.sec.android.app.samsungapps", "no.installer" to null)
+    assertEquals(listOf("new.game"), Stores.fresh(by, setOf(Stores.PLAY), known = setOf("old.app"), ruled = setOf("closed.app"), alwaysOpen = setOf("allowed.app")))
+    assertEquals(listOf("galaxy.app", "new.game"), Stores.fresh(by, Stores.packages, setOf("old.app"), setOf("closed.app"), setOf("allowed.app")))
+    assertTrue(Stores.fresh(by, emptySet(), emptySet(), emptySet(), emptySet()).isEmpty())
   }
 }

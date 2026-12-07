@@ -1,7 +1,10 @@
 package app.madar.lock
 
 import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
@@ -14,6 +17,7 @@ import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import app.madar.R
 
@@ -41,15 +45,26 @@ class LockService : AccessibilityService() {
   private var lastLimited = emptyList<String>()
   private var lastStop: Pair<String, Long> = "" to 0L
 
+  /** A newly installed app (not an update): «بدون نصب تازه» closes it if a store got it (StoreWatch). */
+  private val installs = object : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+      if (!intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) main.post { reloadInstalled() }
+    }
+  }
+
   override fun onServiceConnected() {
     instance = this
     screen = BlockScreen(this)
+    ContextCompat.registerReceiver(
+      this, installs, IntentFilter(Intent.ACTION_PACKAGE_ADDED).apply { addDataScheme("package") }, ContextCompat.RECEIVER_NOT_EXPORTED,
+    )
     reloadInstalled()
     tick()
   }
 
   override fun onDestroy() {
     if (instance === this) instance = null
+    runCatching { unregisterReceiver(installs) }
     main.removeCallbacksAndMessages(null)
     if (::screen.isInitialized) screen.clear()
     super.onDestroy()
@@ -61,7 +76,7 @@ class LockService : AccessibilityService() {
     when (event.eventType) {
       AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
         val pkg = event.packageName?.toString() ?: return
-        if (pkg in browsers || Guard.watches(pkg) || pkg in Stores.packages) scan(250) else scan(1200)
+        if (pkg in browsers || Guard.watches(pkg)) scan(250) else scan(1200)
       }
       else -> scan(30)
     }
@@ -86,14 +101,20 @@ class LockService : AccessibilityService() {
     essentials = Phone.essentials(this)
     labels = Phone.launchable(this).associate { it.pkg to it.label }
     installedAt = SystemClock.elapsedRealtime()
+    StoreWatch.closeNew(this).firstOrNull()?.let { (pkg, label) ->
+      screen.show(
+        BlockScreen.Block(
+          getString(R.string.lock_new_app_title, plainName(label)), icon = appIcon(pkg), glyph = R.drawable.lock_glyph_lock,
+          chip = getString(R.string.lock_new_app_chip), chipGlyph = R.drawable.lock_glyph_shield,
+        ),
+      )
+    }
   }
 
   private sealed interface Hit {
     data class Closed(val rule: Rule) : Hit
     data class Site(val rule: Rule, val browser: Boolean) : Hit
     data class UnreadableBrowser(val label: String) : Hit
-    /** A NO_INSTALL store on a page that gets a new app. */
-    data class Install(val rule: Rule) : Hit
     data object PhoneLocked : Hit
     data object Tampering : Hit
   }
@@ -155,9 +176,6 @@ class LockService : AccessibilityService() {
     }
     val rules = LockStore.rules(this)
     rules.firstOrNull { Families.sameApp(it, pkg, labels[pkg]) && closed(it) }?.let { return Hit.Closed(it) }
-    rules.firstOrNull { it.mode == Mode.NO_INSTALL && it.kind == Kind.APP && it.target == pkg }?.let {
-      if (StoreWatch.offersInstall(this, root, pkg)) return Hit.Install(it)
-    }
 
     val sites = rules.filter { it.kind == Kind.SITE }
     if (sites.isEmpty()) return null
@@ -224,9 +242,6 @@ class LockService : AccessibilityService() {
     if (hit is Hit.Site && hit.browser && !pip && n <= 4) {
       // leave the page, not the browser; a tab left on the page would close the browser for good
       if (n == 1 && w.isActive && w.isFocused) performGlobalAction(GLOBAL_ACTION_BACK) else blankPage(pkg)
-    } else if (hit is Hit.Install && !pip && n <= 3 && w.isActive && w.isFocused) {
-      // leave the page, not the store: the page before it (or the store's front page) is open
-      performGlobalAction(GLOBAL_ACTION_BACK)
     } else if (!pip || n > 1) {
       performGlobalAction(GLOBAL_ACTION_HOME)
     }
@@ -235,18 +250,6 @@ class LockService : AccessibilityService() {
     Log.i(TAG, "stop $n ${hit.javaClass.simpleName} pkg=$pkg pip=$pip")
     if (hit is Hit.Tampering) {
       return screen.show(BlockScreen.Block(getString(R.string.lock_tamper_title), glyph = R.drawable.lock_glyph_shield, note = getString(R.string.lock_tamper_text)))
-    }
-    if (hit is Hit.Install) {
-      screen.show(
-        BlockScreen.Block(
-          getString(R.string.lock_install_title), icon = appIcon(pkg), glyph = R.drawable.lock_glyph_lock,
-          chip = getString(R.string.lock_install_open), chipGlyph = R.drawable.lock_glyph_shield, actions = StoreWatch.shortcuts(this, pkg),
-        ),
-      )
-      val t = SystemClock.elapsedRealtime()
-      if (lastStop.first != pkg || t - lastStop.second > 10_000) LockStore.countStop(this)
-      lastStop = pkg to t
-      return
     }
     val name = plainName(
       when (hit) {
@@ -286,7 +289,7 @@ class LockService : AccessibilityService() {
     Mode.ALWAYS -> getString(R.string.lock_always) to R.drawable.lock_glyph_lock
     Mode.LIMIT -> getString(R.string.lock_limit_done, Fa.digits(rule.minutes)) to R.drawable.lock_glyph_hourglass
     Mode.HOURS -> getString(R.string.lock_until, Fa.clock(rule.to)) to R.drawable.lock_glyph_clock
-    Mode.NO_INSTALL -> getString(R.string.lock_install_open) to R.drawable.lock_glyph_shield
+    Mode.NO_INSTALL -> getString(R.string.lock_new_app_chip) to R.drawable.lock_glyph_shield // a store under it is never closed whole
   }
 
   private fun blankPage(pkg: String) {

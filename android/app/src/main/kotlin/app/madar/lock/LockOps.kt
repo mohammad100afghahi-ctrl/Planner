@@ -147,7 +147,7 @@ object LockOps {
     Mode.ALWAYS -> "همیشه بسته"
     Mode.LIMIT -> "روزی ${Fa.digits(r.minutes)} دقیقه"
     Mode.HOURS -> "بسته از ${Fa.clock(r.from)} تا ${Fa.clock(r.to)}"
-    Mode.NO_INSTALL -> "باز ولی بدون نصب برنامهٔ تازه"
+    Mode.NO_INSTALL -> "باز، ولی برنامه‌ای که تازه ازش نصب بشه بسته می‌مونه"
   }
 
   // ---- password

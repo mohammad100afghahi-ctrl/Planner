@@ -48,8 +48,7 @@ class BlockScreen(private val service: AccessibilityService) {
 
   /**
    * What was closed: [icon] the app's own (greyed in the emblem), or [glyph] in its place; [chip] the
-   * reason in a word or two (with [chipGlyph]), or [note] when it takes a sentence. [actions], when
-   * there are any, take the place of «برو به مدار» (the first one leads): ways to what is still open.
+   * reason in a word or two (with [chipGlyph]), or [note] when it takes a sentence.
    */
   class Block(
     val title: String,
@@ -58,7 +57,6 @@ class BlockScreen(private val service: AccessibilityService) {
     val chip: String = "",
     @DrawableRes val chipGlyph: Int = 0,
     val note: String = "",
-    val actions: List<Pair<String, () -> Unit>> = emptyList(),
   )
 
   /**
@@ -110,17 +108,19 @@ class BlockScreen(private val service: AccessibilityService) {
       block.note.isNotEmpty() -> ui.text(block.note, 14f, Ui.MUTED, center = true, weight = 500)
       else -> null
     }
-    val actions = block.actions.ifEmpty {
-      listOf(service.getString(R.string.lock_to_madar) to { service.startActivity(Intent(service, LauncherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) })
-    }.mapIndexed { i, (label, go) ->
-      ui.button(label, primary = i == 0) { hideMessage(); go() }.apply { typeface = Fonts.get(service, if (i == 0) 900 else 800); minHeight = ui.dp(54) }
-    }
+    val toMadar = ui.button(service.getString(R.string.lock_to_madar), primary = true) {
+      hideMessage()
+      service.startActivity(Intent(service, LauncherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.apply { typeface = Fonts.get(service, 900); minHeight = ui.dp(54) }
     val ok = ui.button(service.getString(R.string.lock_ok)) { hideMessage() }.apply { typeface = Fonts.get(service, 800); minHeight = ui.dp(54) }
     val buttons = LinearLayout(service).apply {
       orientation = if (compact) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-      (actions + ok).forEachIndexed { i, b ->
-        if (compact) addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (i > 0) marginStart = ui.dp(10) })
-        else addView(b, ui.margins(top = if (i > 0) 10 else 0))
+      if (compact) {
+        addView(toMadar, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(ok, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = ui.dp(10) })
+      } else {
+        addView(toMadar, ui.margins())
+        addView(ok, ui.margins(top = 10))
       }
     }
     val left = View(service).apply { background = GradientDrawable().apply { setColor(Ui.CRIMSON_TEXT); cornerRadius = ui.dp(2).toFloat() } }
@@ -164,7 +164,7 @@ class BlockScreen(private val service: AccessibilityService) {
     art.scaleX = 0.84f
     art.scaleY = 0.84f
     art.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(560).setInterpolator(OvershootInterpolator(1.5f)).start()
-    (listOfNotNull(brand.takeIf { !compact }, title, reason) + actions + ok).forEachIndexed { i, v ->
+    listOfNotNull(brand.takeIf { !compact }, title, reason, toMadar, ok).forEachIndexed { i, v ->
       v.alpha = 0f
       v.translationY = if (v === brand) -rise else rise
       v.animate().alpha(1f).translationY(0f).setStartDelay(if (v === brand) 60L else 110L + 55L * i)

@@ -1,109 +1,46 @@
 package app.madar.lock
 
 import android.content.Context
-import android.content.Intent
-import android.content.res.Configuration
-import android.os.SystemClock
+import android.os.Build
 import android.util.Log
-import android.view.accessibility.AccessibilityNodeInfo
-import androidx.core.net.toUri
-import app.madar.R
-import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 
 /**
- * «بدون نصب تازه» (Mode.NO_INSTALL): the app store stays open — subscriptions, payments, updates, the
- * pages of apps already on the phone — and only a page that gets a new app is closed: one with the
- * store's «Install» / «Pre-register» button, or a price to buy one with.
+ * «بدون نصب تازه» (Mode.NO_INSTALL): the store stays open — subscriptions, payments, updates — and an app
+ * it installs that wasn't on the phone when the mode was chosen is closed at once (an ALWAYS rule, as if
+ * the user had added it), so opening it takes the password. Installs from the store's website count too.
  *
- * The words are the store's own, in the phone's language. Play's resource names are obfuscated, so
- * its strings are found by their English text and read again in the phone's language (once per store
- * version, off the main thread); until then, and if that fails, English and Persian (Stores.fallback).
+ * The store's own pages aren't watched: Play hides its Install button from accessibility services that
+ * aren't accessibility tools (accessibilityDataSensitive), and claiming to be one (isAccessibilityTool)
+ * gets Madar blocked as harmful by Play Protect (app 1.16).
  */
 object StoreWatch {
   private const val TAG = "MadarLock"
 
-  private class Words(val version: Long, val words: Set<String>)
-  private val cache = ConcurrentHashMap<String, Words>()
-  private val busy = ConcurrentHashMap.newKeySet<String>()
-  private val checked = ConcurrentHashMap<String, Pair<Long, Long>>() // pkg -> (version, when)
-
-  /** Does this window offer to get a new app? */
-  fun offersInstall(c: Context, root: AccessibilityNodeInfo, pkg: String): Boolean {
-    val own = wordsOf(c, pkg)
-    val queue = ArrayDeque(listOf(root))
-    var left = 700
-    while (queue.isNotEmpty() && left-- > 0) {
-      val node = queue.removeFirst()
-      for (cs in listOf(node.text, node.contentDescription)) {
-        val raw = cs?.toString() ?: continue
-        val t = Stores.norm(raw)
-        if (t.isEmpty()) continue
-        // the button itself, or the text inside it
-        if ((t in own || t in Stores.fallback) && (node.isClickable || node.parent?.isClickable == true)) return true
-        // a price is only a button when the node itself is one (a subscription's price is just text)
-        if (node.isClickable && Stores.price(raw)) return true
-      }
-      for (i in 0 until node.childCount) node.getChild(i)?.let { queue.addLast(it) }
-    }
-    return false
+  /** Closes the apps a NO_INSTALL store newly installed; returns them (package to label) for the service to show. */
+  fun closeNew(c: Context): List<Pair<String, String>> {
+    val rules = LockStore.rules(c)
+    val stores = rules.filter { it.mode == Mode.NO_INSTALL && it.kind == Kind.APP }.map { it.target }.toSet()
+    if (stores.isEmpty()) return emptyList()
+    val apps = Phone.launchable(c)
+    val known = LockStore.storeKnown(c)
+    // no list of what was there before (it is made with the rule): nothing can be told new, so start one now
+    if (known.isEmpty()) return emptyList<Pair<String, String>>().also { LockStore.setStoreKnown(c, apps.map { it.pkg }.toSet()) }
+    val ruled = rules.filter { it.kind == Kind.APP }.map { it.target }.toSet()
+    val fresh = Stores.fresh(apps.filter { it.pkg !in known }.associate { it.pkg to installer(c, it.pkg) }, stores, known, ruled, LockStore.alwaysOpen(c))
+    // whatever was looked at once is decided: a rule the user removes later with the password stays removed
+    LockStore.setStoreKnown(c, known + apps.map { it.pkg })
+    val label = apps.associate { it.pkg to it.label }
+    fresh.forEach { pkg -> LockStore.put(c, Rule(Kind.APP, pkg, label[pkg] ?: pkg)) }
+    if (fresh.isNotEmpty()) Log.i(TAG, "new from a store, closed: ${fresh.size}")
+    return fresh.map { it to (label[it] ?: it) }
   }
 
-  /** The ways into the store's pages that stay open, for the page that closed one (Play only). */
-  fun shortcuts(c: Context, pkg: String): List<Pair<String, () -> Unit>> {
-    if (pkg != Stores.PLAY) return emptyList()
-    fun open(i: Intent) = runCatching { c.startActivity(i.setPackage(Stores.PLAY).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-    return listOf(
-      c.getString(R.string.lock_store_subs) to { open(Intent(Intent.ACTION_VIEW, "https://play.google.com/store/account/subscriptions".toUri())) },
-      c.getString(R.string.lock_store_updates) to { open(Intent("com.google.android.finsky.VIEW_MY_DOWNLOADS")) },
-    )
-  }
-
-  private fun wordsOf(c: Context, pkg: String): Set<String> {
-    val now = SystemClock.elapsedRealtime()
-    val seen = checked[pkg]
-    val version = if (seen != null && now - seen.second < 60_000) seen.first else {
-      runCatching { c.packageManager.getPackageInfo(pkg, 0).longVersionCode }.getOrDefault(-1L).also { checked[pkg] = it to now }
+  private fun installer(c: Context, pkg: String): String? = runCatching {
+    if (Build.VERSION.SDK_INT >= 30) {
+      c.packageManager.getInstallSourceInfo(pkg).installingPackageName
+    } else {
+      @Suppress("DEPRECATION")
+      c.packageManager.getInstallerPackageName(pkg)
     }
-    cache[pkg]?.takeIf { it.version == version }?.let { return it.words }
-    if (busy.add(pkg)) {
-      Thread {
-        try {
-          val found = runCatching { lookUp(c, pkg) }.getOrDefault(emptySet())
-          cache[pkg] = Words(version, found)
-          Log.i(TAG, "store words $pkg: ${found.size}")
-        } finally {
-          busy.remove(pkg)
-        }
-      }.start()
-    }
-    return emptySet()
-  }
-
-  /** Every string of the store whose English is one of Stores.english, as the phone's language has it. */
-  private fun lookUp(c: Context, pkg: String): Set<String> {
-    val app = c.createPackageContext(pkg, 0)
-    val here = app.resources
-    val en = app.createConfigurationContext(Configuration(here.configuration).apply { setLocale(Locale.ENGLISH) }).resources
-    val type = (1..0xff).firstOrNull { t ->
-      runCatching { here.getResourceTypeName((0x7f shl 24) or (t shl 16)) }.getOrNull() == "string"
-    } ?: return emptySet()
-    val out = HashSet<String>()
-    var misses = 0
-    var entry = 0
-    while (misses < 32 && entry < 0xffff) {
-      val id = (0x7f shl 24) or (type shl 16) or entry++
-      val english = try {
-        en.getString(id)
-      } catch (_: Exception) {
-        misses++
-        continue
-      }
-      misses = 0
-      if (Stores.norm(english) in Stores.english) {
-        runCatching { Stores.norm(here.getString(id)) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { out += it }
-      }
-    }
-    return out
-  }
+  }.getOrNull()
 }

@@ -383,7 +383,7 @@ function lockOverlays(){
     const time = (key, label) => field(label, `<input type="time" id="lock-${key}" value="${String(Math.floor(r[key] / 60)).padStart(2, '0')}:${String(r[key] % 60).padStart(2, '0')}" onchange="lockRuleSet('${key}', this.value)" class="${inputCls}" dir="ltr">`);
     return renderDialog({ title:`<span class="flex items-center gap-3">${r.kind === 'APP' ? lockAppIcon(r.icon, 'w-8 h-8') : lockSiteIcon('w-8 h-8')}<span dir="auto">${esc(r.label)}</span></span>`, onClose:close, body:`
       ${(modes => segmented(modes, r.mode, m => `lockRuleSet('mode', '${m}')`, modes.length > 3 && !isDesk() ? 'grid-cols-2' : ''))(lockModesFor(r))}
-      ${r.mode === 'NO_INSTALL' ? '<p class="text-[11px] text-slate-500 leading-relaxed px-1">خودش بازه، با اشتراک‌ها و به‌روزرسانی‌ها؛ فقط صفحه‌ای که برنامهٔ تازه نصب می‌کنه بسته می‌شه.</p>' : ''}
+      ${r.mode === 'NO_INSTALL' ? '<p class="text-[11px] text-slate-500 leading-relaxed px-1">خودش بازه، با اشتراک‌ها و به‌روزرسانی‌ها؛ هر برنامهٔ تازه‌ای که ازش نصب بشه (حتی از سایتش) همون لحظه بسته می‌شه و باز کردنش رمز می‌خواد.</p>' : ''}
       ${r.mode === 'LIMIT' ? field('چند دقیقه در روز؟', `<input type="text" inputmode="numeric" id="lock-minutes" value="${ea(fd(r.minutes))}" oninput="lockRuleSet('minutes', this.value)" class="${inputCls}">`) : ''}
       ${r.mode === 'HOURS' ? `<div class="grid grid-cols-2 gap-3">${time('from', 'از ساعت')}${time('to', 'تا ساعت')}</div>` : ''}
       ${dlg.isNew ? '' : `<button type="button" onclick="lockRemoveRule()" class="w-full py-3 bg-rose-500/10 text-rose-400 rounded-xl text-[10px] font-black border border-rose-500/20">${fa('trash-can', 'ml-1')} برداشتن از فهرست</button>`}`,

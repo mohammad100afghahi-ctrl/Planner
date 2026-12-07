@@ -28,6 +28,7 @@ object LockStore {
   private const val USED_DAY = "used_day"
   private const val USED = "used"
   private const val STOPS = "stops"
+  private const val STORE_KNOWN = "store_known"
   const val MIN_PASSWORD = 6
   private const val RESET_AFTER_MS = 7 * 24 * 3600_000L
 
@@ -60,6 +61,11 @@ object LockStore {
   fun remove(context: Context, rule: Rule) = save(context, rules(context).filter { it.key != rule.key })
 
   private fun save(context: Context, rules: List<Rule>) {
+    // «بدون نصب تازه»: what is on the phone when the first such rule is made is not new (StoreWatch)
+    val wasNoInstall = LockStore.rules(context).any { it.mode == Mode.NO_INSTALL }
+    val isNoInstall = rules.any { it.mode == Mode.NO_INSTALL }
+    if (isNoInstall && !wasNoInstall) setStoreKnown(context, Phone.launchable(context).map { it.pkg }.toSet())
+    if (!isNoInstall && wasNoInstall) setStoreKnown(context, emptySet())
     val arr = JSONArray()
     rules.forEach {
       arr.put(
@@ -71,6 +77,11 @@ object LockStore {
     cached = rules
     LockService.poke()
   }
+
+  /** The apps a NO_INSTALL store can't newly install any more: on the phone when the mode was chosen, or already handled. */
+  fun storeKnown(context: Context): Set<String> = prefs(context).getStringSet(STORE_KNOWN, emptySet()).orEmpty().toSet()
+
+  fun setStoreKnown(context: Context, packages: Set<String>) = prefs(context).edit { putStringSet(STORE_KNOWN, packages) }
 
   // ---- whole-phone lock and what stays open in it
 
