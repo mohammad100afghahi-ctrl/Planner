@@ -32,6 +32,11 @@
   <string name="lock_tamper_text">برای خاموش کردن قفل، رمزش رو از صفحهٔ «قفل» مدار بزن.</string>
   <string name="lock_to_madar">برو به مدار</string>
   <string name="lock_ok">باشه</string>
+  <!-- a store left open «بدون نصب تازه» (lock/StoreWatch) -->
+  <string name="lock_install_title">نصب برنامهٔ تازه بسته‌ست</string>
+  <string name="lock_install_open">اشتراک‌ها و به‌روزرسانی‌ها بازن</string>
+  <string name="lock_store_subs">اشتراک‌ها و پرداخت‌ها</string>
+  <string name="lock_store_updates">به‌روزرسانی برنامه‌ها</string>
   <string name="lock_channel">قفل مدار</string>
   <string name="lock_off_title">قفل مدار خاموش شده</string>
   <string name="lock_off_text">بزن تا دوباره روشنش کنی</string>

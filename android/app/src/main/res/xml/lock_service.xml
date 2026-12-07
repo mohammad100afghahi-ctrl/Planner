@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- isAccessibilityTool: since Android 14 an app can mark a view "accessibility data sensitive", and only
+     services that declare themselves a tool see it. Google Play marks its own buttons (Install, Sign in…)
+     that way, so without it «بدون نصب تازه» (StoreWatch) never sees the button it is there to stop. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
   android:accessibilityEventTypes="typeWindowStateChanged|typeWindowsChanged|typeWindowContentChanged|typeViewScrolled"
   android:accessibilityFeedbackType="feedbackGeneric"
   android:accessibilityFlags="flagRetrieveInteractiveWindows|flagReportViewIds"
   android:canRetrieveWindowContent="true"
   android:description="@string/lock_service_description"
+  android:isAccessibilityTool="true"
   android:notificationTimeout="100"
   android:settingsActivity="app.madar.lock.LockLinkActivity" />

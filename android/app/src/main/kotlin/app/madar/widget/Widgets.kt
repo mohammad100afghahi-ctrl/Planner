@@ -371,6 +371,7 @@ object Widgets {
       else -> Line("از ${Fa.clock(r.from)} بسته", R.color.w_muted, 1, 1)
     }
     Mode.ALWAYS -> Line("همیشه بسته", R.color.w_muted, 2, 0)
+    Mode.NO_INSTALL -> Line("بدون نصب تازه", R.color.w_muted, 2, 0)
   }
 
   private val icons = HashMap<String, Bitmap?>()

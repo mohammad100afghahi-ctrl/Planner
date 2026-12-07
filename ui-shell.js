@@ -529,11 +529,11 @@ function toggleRow(title, sub, on, onclick, tone){
       ${switchBtn(on, onclick, sub || '', tone)}
     </div>`;
 }
-// one of a few options, drawn like the editor's priority picker in the neutral accent
-function segmented(options, current, onclickFor){
+// one of a few options, drawn like the editor's priority picker in the neutral accent; cols: a grid of its own (2×2 on a phone)
+function segmented(options, current, onclickFor, cols){
   const d = isDesk();
   return `
-    <div class="grid ${GRID_COLS[options.length] || 'grid-cols-4'} gap-1 p-1 bg-slate-900 border border-slate-800 ${d ? 'rounded-2xl' : 'rounded-xl'}">
+    <div class="grid ${cols || GRID_COLS[options.length] || 'grid-cols-4'} gap-1 p-1 bg-slate-900 border border-slate-800 ${d ? 'rounded-2xl' : 'rounded-xl'}">
       ${options.map(([v, l]) => `<button type="button" onclick="${onclickFor(v)}" class="py-2 ${d ? 'text-[10px] rounded-xl' : 'text-[9px] rounded-lg'} font-black ${current === v ? (d ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/20' : 'bg-indigo-600 text-white shadow-lg shadow-indigo-900/20') : 'text-slate-500 hover:bg-slate-800 transition-colors'}">${l}</button>`).join('')}
     </div>`;
 }

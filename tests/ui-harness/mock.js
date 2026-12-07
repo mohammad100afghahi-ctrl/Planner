@@ -93,18 +93,19 @@
   function fakePhone(){
     const svg = (c, t) => 'data:image/svg+xml;base64,' + btoa(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="12" fill="${c}"/><text x="24" y="31" font-size="20" text-anchor="middle" fill="#fff" font-family="sans-serif">${t}</text></svg>`);
     const apps = [['com.anthropic.claude','Claude','#D97757'], ['com.android.chrome','Chrome','#4285F4'], ['com.instagram.android','Instagram','#C13584'],
-      ['com.spotify.music','Spotify','#1DB954'], ['org.telegram.messenger','Telegram','#2AABEE'], ['com.google.android.youtube','YouTube','#FF0000']]
+      ['com.spotify.music','Spotify','#1DB954'], ['org.telegram.messenger','Telegram','#2AABEE'], ['com.google.android.youtube','YouTube','#FF0000'],
+      ['com.android.vending','Google Play Store','#01875F']]
       .map(([pkg, label, c]) => ({ pkg, label, icon:svg(c, label[0]) }));
     const app = pkg => apps.find(a => a.pkg === pkg) || { pkg, label:pkg, icon:'' };
     const rule = (kind, target, mode, minutes = 0, from = 0, to = 0, usedMin = 0) => ({ key:kind + ':' + target, kind, target, label: kind === 'APP' ? app(target).label : target, mode, minutes, from, to, usedMin });
     const st = { service: opts.lockservice !== '0', admin: opts.lockadmin === '1', password: opts.lockpw !== '0',
       openUntil: opts.lockopen === '1' ? Date.now() + 40 * 60000 : 0, lockUntil: opts.lockphone === '1' ? Date.now() + 25 * 60000 : 0,
       resetAt: opts.lockreset === '1' ? Date.now() + 6.5 * 86400000 : 0, stops:7, always:['com.spotify.music'],
-      rules:[rule('APP','com.instagram.android','ALWAYS'), rule('APP','com.google.android.youtube','LIMIT',30,0,0,12),
+      rules:[rule('APP','com.instagram.android','ALWAYS'), rule('APP','com.google.android.youtube','LIMIT',30,0,0,12), rule('APP','com.android.vending','ALWAYS'),
         rule('SITE','instagram.com','ALWAYS'), rule('SITE','youtube.com','LIMIT',30,0,0,31), rule('SITE','youtu.be','HOURS',0,22 * 60,7 * 60)] };
     const snap = () => ({ service:st.service, admin:st.admin, password:st.password, now:Date.now(), openUntil:st.openUntil, lockUntil:st.lockUntil,
       resetAt:st.resetAt, waitMs:0, stops:st.stops, minPassword:6, rules:st.rules.map(r => ({ ...r, icon: r.kind === 'APP' ? app(r.target).icon : undefined })),
-      alwaysOpen:st.always.map(app) });
+      alwaysOpen:st.always.map(app), stores:['com.android.vending', 'com.sec.android.app.samsungapps'] });
     let pending = null;
     // every loosening asks for the password on its own (LockOps.gate)
     const gate = (op, needed, _always, fn) => {

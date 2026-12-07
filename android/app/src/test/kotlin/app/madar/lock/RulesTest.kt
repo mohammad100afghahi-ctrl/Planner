@@ -64,4 +64,18 @@ class RulesTest {
     assertFalse(Families.sameApp(app, "com.google.android.apps.youtube.music", "YouTube Music"))
     assertFalse(Families.sameApp(app, "com.anthropic.claude", "Claude"))
   }
+
+  @Test fun storeWithoutInstalls() {
+    val play = Rule(Kind.APP, Stores.PLAY, "Google Play Store")
+    val open = play.copy(mode = Mode.NO_INSTALL)
+    assertFalse(open.closed(600, 0)) // the store itself stays open; only its install pages close
+    assertTrue(loosens(play, open)); assertFalse(loosens(open, play)); assertTrue(loosens(open, null))
+    assertTrue(loosens(open, open.copy(mode = Mode.LIMIT, minutes = 30)))
+    assertEquals("preregister", Stores.norm("Pre-register")); assertEquals("پیشثبتنام", Stores.norm("پیش‌ثبت‌نام"))
+    assertTrue(Stores.norm("Install") in Stores.fallback); assertTrue(Stores.norm(" نصب ") in Stores.fallback)
+    assertFalse(Stores.norm("Install on more devices") in Stores.fallback); assertFalse(Stores.norm("Uninstall") in Stores.fallback)
+    assertFalse(Stores.norm("نصب‌شده") in Stores.fallback)
+    assertTrue(Stores.price("$4.99")); assertTrue(Stores.price("US$0.99")); assertTrue(Stores.price("4,99 €")); assertTrue(Stores.price("€ 1.234,00"))
+    assertFalse(Stores.price("$9.99/month")); assertFalse(Stores.price("Install")); assertFalse(Stores.price("4.5")); assertFalse(Stores.price("Rated 4.5 \$"))
+  }
 }

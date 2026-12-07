@@ -3,7 +3,8 @@ package app.madar.lock
 /** What the user chose to close. Pure Kotlin: tested in RulesTest. */
 enum class Kind { APP, SITE }
 
-enum class Mode { ALWAYS, LIMIT, HOURS }
+/** NO_INSTALL: only for an app store (Stores) — the store is open, a page that gets a new app isn't (StoreWatch). */
+enum class Mode { ALWAYS, LIMIT, HOURS, NO_INSTALL }
 
 /**
  * target: package name, or a bare domain (youtube.com). [minutes] a day for LIMIT;
@@ -20,8 +21,10 @@ data class Rule(
 ) {
   val key get() = "$kind:$target"
 
+  /** The whole app is closed now (a NO_INSTALL store never is: only its install pages are). */
   fun closed(minuteOfDay: Int, usedMs: Long): Boolean = when (mode) {
     Mode.ALWAYS -> true
+    Mode.NO_INSTALL -> false
     Mode.LIMIT -> usedMs >= minutes * 60_000L
     Mode.HOURS -> when {
       from == to -> true
@@ -66,6 +69,29 @@ fun loosens(old: Rule?, new: Rule?): Boolean = when {
   old == new || new.mode == Mode.ALWAYS -> false
   old.mode == Mode.LIMIT && new.mode == Mode.LIMIT -> new.minutes > old.minutes
   else -> true
+}
+
+/** The app stores a rule can leave open for everything but getting a new app (Mode.NO_INSTALL). */
+object Stores {
+  const val PLAY = "com.android.vending"
+  val packages = setOf(PLAY, "com.sec.android.app.samsungapps")
+
+  /** A store's own words for getting a new app, in English: its words in the phone's language are looked up by these. */
+  val english = setOf("install", "preregister")
+
+  /** The same, for when the store's own strings can't be read. */
+  val fallback = setOf("install", "preregister", "نصب", "پیشثبتنام")
+
+  /** "Pre-register" -> "preregister", «پیش‌ثبت‌نام» -> «پیشثبتنام»: case, spaces, dashes and half-spaces don't count. */
+  fun norm(text: String) = text.lowercase().filterNot { it.isWhitespace() || it == '-' || it == '‐' || it == '‑' || it.code == 0x200C }
+
+  /** A button that is only a price ("$4.99", "US$0.99", "4,99 €"): buying a paid app. */
+  fun price(text: String): Boolean {
+    val t = text.trim()
+    val currency = { c: Char -> Character.getType(c.code) == Character.CURRENCY_SYMBOL.toInt() }
+    if (t.length > 16 || t.none { it.isDigit() } || t.none(currency)) return false
+    return t.all { it.isDigit() || it in ".,٫٬ \u00A0\u202F" || currency(it) || it in 'A'..'Z' }
+  }
 }
 
 object Sites {

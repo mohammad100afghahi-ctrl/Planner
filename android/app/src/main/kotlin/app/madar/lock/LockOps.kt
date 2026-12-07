@@ -87,6 +87,8 @@ object LockOps {
       .put("stops", LockStore.stopsToday(c))
       .put("minPassword", LockStore.MIN_PASSWORD)
       .put("rules", JSONArray(LockStore.rules(c).map { rule(c, it) }))
+      // the stores that can be «بدون نصب تازه» (Mode.NO_INSTALL); an app without this has no such mode
+      .put("stores", JSONArray(Stores.packages.toList()))
       .put("alwaysOpen", JSONArray(LockStore.alwaysOpen(c).map { app(c, it, null) }.sortedBy { it.getString("label").lowercase() }))
   }
 
@@ -103,6 +105,7 @@ object LockOps {
       kind == Kind.SITE -> target
       else -> LockStore.rules(c).firstOrNull { it.kind == Kind.APP && it.target == target }?.label ?: appLabel(c, target)
     }
+    if (mode == Mode.NO_INSTALL && (kind != Kind.APP || target !in Stores.packages)) fail("این حالت فقط برای فروشگاه برنامه‌هاست")
     val minutes = if (mode == Mode.LIMIT) minutes(r) else 0
     val from = if (mode == Mode.HOURS) clock(r.getInt("from")) else 0
     val to = if (mode == Mode.HOURS) clock(r.getInt("to")) else 0
@@ -144,6 +147,7 @@ object LockOps {
     Mode.ALWAYS -> "همیشه بسته"
     Mode.LIMIT -> "روزی ${Fa.digits(r.minutes)} دقیقه"
     Mode.HOURS -> "بسته از ${Fa.clock(r.from)} تا ${Fa.clock(r.to)}"
+    Mode.NO_INSTALL -> "باز ولی بدون نصب برنامهٔ تازه"
   }
 
   // ---- password

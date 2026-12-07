@@ -143,7 +143,11 @@ function lockSpan(ms){
   return `${fd(Math.ceil(m / 1440))} روز`;
 }
 const LOCK_MODES = [['ALWAYS', 'همیشه بسته'], ['LIMIT', 'سقف روزانه'], ['HOURS', 'ساعت‌های بسته']];
+// an app store can also stay open for everything but getting a new app (the app sends which: 1.16+)
+const lockModesFor = r => r.kind === 'APP' && (lockLink.state.stores || []).includes(r.target)
+  ? [LOCK_MODES[0], ['NO_INSTALL', 'بدون نصب تازه'], ...LOCK_MODES.slice(1)] : LOCK_MODES;
 function lockDescribe(r){
+  if(r.mode === 'NO_INSTALL') return 'بدون نصب تازه';
   if(r.mode === 'LIMIT') return `${fd(r.usedMin)} از ${fd(r.minutes)} دقیقه`;
   if(r.mode === 'HOURS') return `${lockClock(r.from)} تا ${lockClock(r.to)}`;
   return 'همیشه';
@@ -378,7 +382,8 @@ function lockOverlays(){
     const r = dlg.rule;
     const time = (key, label) => field(label, `<input type="time" id="lock-${key}" value="${String(Math.floor(r[key] / 60)).padStart(2, '0')}:${String(r[key] % 60).padStart(2, '0')}" onchange="lockRuleSet('${key}', this.value)" class="${inputCls}" dir="ltr">`);
     return renderDialog({ title:`<span class="flex items-center gap-3">${r.kind === 'APP' ? lockAppIcon(r.icon, 'w-8 h-8') : lockSiteIcon('w-8 h-8')}<span dir="auto">${esc(r.label)}</span></span>`, onClose:close, body:`
-      ${segmented(LOCK_MODES, r.mode, m => `lockRuleSet('mode', '${m}')`)}
+      ${(modes => segmented(modes, r.mode, m => `lockRuleSet('mode', '${m}')`, modes.length > 3 && !isDesk() ? 'grid-cols-2' : ''))(lockModesFor(r))}
+      ${r.mode === 'NO_INSTALL' ? '<p class="text-[11px] text-slate-500 leading-relaxed px-1">خودش بازه، با اشتراک‌ها و به‌روزرسانی‌ها؛ فقط صفحه‌ای که برنامهٔ تازه نصب می‌کنه بسته می‌شه.</p>' : ''}
       ${r.mode === 'LIMIT' ? field('چند دقیقه در روز؟', `<input type="text" inputmode="numeric" id="lock-minutes" value="${ea(fd(r.minutes))}" oninput="lockRuleSet('minutes', this.value)" class="${inputCls}">`) : ''}
       ${r.mode === 'HOURS' ? `<div class="grid grid-cols-2 gap-3">${time('from', 'از ساعت')}${time('to', 'تا ساعت')}</div>` : ''}
       ${dlg.isNew ? '' : `<button type="button" onclick="lockRemoveRule()" class="w-full py-3 bg-rose-500/10 text-rose-400 rounded-xl text-[10px] font-black border border-rose-500/20">${fa('trash-can', 'ml-1')} برداشتن از فهرست</button>`}`,
