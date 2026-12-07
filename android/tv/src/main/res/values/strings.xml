@@ -15,6 +15,10 @@
   <string name="card_limit_soon">%1$s از وقت تماشای امروز مونده</string>
   <string name="card_hours_soon">از ساعت %1$s تماشا بسته می‌شه</string>
   <string name="card_nudge">%1$s تماشا، یه‌سره</string>
+  <!-- over the TV's settings when its accessibility page couldn't be opened by itself (TvBridge) -->
+  <string name="card_settings">مدار · قفل تلویزیون</string>
+  <string name="card_settings_title">«دسترس‌پذیری» ← «قفل مدار» رو روشن کن</string>
+  <string name="card_settings_sub">اگه توی فهرست نیست، زیر «سیستم» ـه</string>
 
   <!-- the TV's lock (lock/) -->
   <string name="lock_service_label">قفل مدار</string>

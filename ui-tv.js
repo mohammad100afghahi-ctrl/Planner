@@ -984,6 +984,8 @@ async function tvLockDo(op, args){
   try{
     const r = await tvCall(op, args);
     if(r && r.service !== undefined){ state.tvLock = r; render(); }
+    // lock.settings: the app (1.7+) found no settings screen to open at all
+    if(r && r.opened === '') showInfoToast('تنظیمات باز نشد؛ با دکمهٔ تنظیمات ریموت برو سراغ «دسترس‌پذیری»', { icon:'lock', tone:'warn', label:'قفل تلویزیون' });
   }catch(_e){ showInfoToast('تغییر انجام نشد — اپ جواب نداد؛ دوباره بزن', { icon:'lock', tone:'warn', label:'قفل تلویزیون' }); }
 }
 const tvLockSet = change => tvLockDo('lock.set', change);
@@ -1037,7 +1039,7 @@ function renderTvLock(){
     : pill(st.password ? 'روشن، با رمز' : 'روشن، بی‌رمز', 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20');
   const off = st.service ? '' : `
     <div class="bg-rose-500/5 border border-rose-500/20 rounded-3xl p-5 flex items-center gap-4">
-      <p class="flex-1 text-sm font-bold text-slate-300 leading-relaxed">قفل وقتی کار می‌کنه که «قفل مدار» توی تنظیمات تلویزیون ← دسترسی‌پذیری روشن باشه.</p>
+      <p class="flex-1 text-sm font-bold text-slate-300 leading-relaxed">قفل وقتی کار می‌کنه که «قفل مدار» توی تنظیمات تلویزیون ← «دسترس‌پذیری» روشن باشه.</p>
       <button type="button" data-tvnav="lock-a11y" data-tvdefault onclick="tvLockDo('lock.settings')" class="tv-focus px-6 py-3 rounded-2xl bg-indigo-600 text-white text-sm font-black">باز کردن تنظیمات</button>
     </div>`;
   const limits = TV_LOCK_LIMITS.includes(st.limitMin) ? TV_LOCK_LIMITS : [...TV_LOCK_LIMITS, st.limitMin].sort((a, b) => a - b);

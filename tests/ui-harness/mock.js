@@ -84,7 +84,7 @@
         case 'lock.password': setTimeout(() => { st.password = true; }, 500); event('lock'); return answer({});
         case 'lock.unpassword': setTimeout(() => { st.password = false; }, 500); event('lock'); return answer({});
         case 'lock.lost': setTimeout(() => { st.resetAt = Date.now() + 7 * 86400000; }, 500); event('lock'); return answer({});
-        case 'lock.settings': st.service = true; return answer({});
+        case 'lock.settings': st.service = true; return answer({ opened:'a11y' });
         default: return setTimeout(() => bridge.onmessage({ data:JSON.stringify({ id:m.id, error:'unknown op' }) }), 60);
       }
     } };

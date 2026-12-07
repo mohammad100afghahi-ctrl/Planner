@@ -91,11 +91,42 @@ class TvBridge(private val activity: TvActivity) : WebViewCompat.WebMessageListe
         done(JSONObject())
       }
       "lock.lost" -> main.post { Password.lost(activity) { event("lock") }; done(JSONObject()) }
-      "lock.settings" -> main.post {
-        runCatching { activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        done(JSONObject())
-      }
+      "lock.settings" -> main.post { done(JSONObject().put("opened", openA11ySettings())) }
       else -> throw IllegalArgumentException("unknown op $op")
+    }
+  }
+
+  /**
+   * The TV's accessibility screen, where «قفل مدار» is turned on. Not by a bare startActivity:
+   * Android TV ships placeholder screens (com.android.tv.frameworkpackagestubs) that answer the
+   * settings actions at the lowest priority and only say «no app can perform this action», and on a
+   * TV whose settings app doesn't take ACCESSIBILITY_SETTINGS (a TCL on Android 11, 2026-12-07) the
+   * placeholder is all there is. So: a real screen that answers it, then the TV settings app's own
+   * accessibility page by name, then the settings app's front page with a card saying where to go.
+   * "a11y", "settings", or "" when nothing opened (the page says so).
+   */
+  private fun openA11ySettings(): String {
+    if (launch(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))) return "a11y"
+    if (TV_A11Y_PAGES.any { launch(Intent().setClassName(TV_SETTINGS, it)) }) return "a11y"
+    val front = activity.packageManager.getLeanbackLaunchIntentForPackage(TV_SETTINGS)
+    if (!launch(Intent(Settings.ACTION_SETTINGS)) && (front == null || !launch(front))) return ""
+    TvCard.show(
+      activity, activity.getString(R.string.card_settings), activity.getString(R.string.card_settings_title),
+      activity.getString(R.string.card_settings_sub), R.drawable.lock_glyph_lock, 30_000,
+    )
+    return "settings"
+  }
+
+  /** Opens [intent] in a screen that really does it: by name, never a placeholder, never the chooser. */
+  private fun launch(intent: Intent): Boolean {
+    val pm = activity.packageManager
+    val targets = intent.component
+      ?.let { listOfNotNull(runCatching { pm.getActivityInfo(it, 0) }.getOrNull()) }
+      ?: pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY).map { it.activityInfo }
+    return targets.any { a ->
+      a.exported && !a.packageName.endsWith("frameworkpackagestubs") && "Stub" !in a.name &&
+        (a.permission == null || activity.checkSelfPermission(a.permission) == PackageManager.PERMISSION_GRANTED) &&
+        runCatching { activity.startActivity(Intent(intent).setClassName(a.packageName, a.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
     }
   }
 
@@ -182,5 +213,11 @@ class TvBridge(private val activity: TvActivity) : WebViewCompat.WebMessageListe
 
   private companion object {
     const val TAG = "MadarTv"
+    const val TV_SETTINGS = "com.android.tv.settings"
+    /** its accessibility page: the name on Android 12+ Google TV, then the older one */
+    val TV_A11Y_PAGES = listOf(
+      "com.android.tv.settings.oemlink.AccessibilitySettingsActivity",
+      "com.android.tv.settings.accessibility.AccessibilityActivity",
+    )
   }
 }
