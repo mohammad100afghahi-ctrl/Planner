@@ -21,7 +21,7 @@ create table if not exists public.hooshavar_night (
   created_at timestamptz not null default now(),  -- the day's report was first saved (the number was picked)
   saved_at   timestamptz not null default now(),  -- last saved («ثبت», «فقط عدد» or a later edit)
   mood       numeric(3,1) not null check (mood between 0 and 10 and mood * 2 = trunc(mood * 2)),
-  did        text check (did is null or length(did) <= 200),   -- «یه کاری که امروز کردم»
+  did        text check (did is null or length(did) <= 1000),  -- «یه کاری که امروز کردم» (200 until 2026-12-07)
   zero_day   boolean not null default false,                  -- «امروز روز صفر بود» (then did is null)
   tomorrow   text check (tomorrow in ('step', 'rest')),      -- «یه قدم کوچیک» / «فردا استراحت»; null = skipped
   step       text check (step is null or length(step) <= 200),  -- «چی؟» for 'step'
@@ -30,6 +30,9 @@ create table if not exists public.hooshavar_night (
   check (not (zero_day and did is not null)),
   check (tomorrow = 'step' or step is null)
 );
+-- 2026-12-07: «کاری که کردم» 200 → 1000 letters (for a table made before)
+alter table public.hooshavar_night drop constraint if exists hooshavar_night_did_check;
+alter table public.hooshavar_night add constraint hooshavar_night_did_check check (did is null or length(did) <= 1000);
 
 create table if not exists public.hooshavar_night_prefs (
   user_id    uuid primary key default auth.uid() references auth.users(id) on delete cascade,

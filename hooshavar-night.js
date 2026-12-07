@@ -4,7 +4,8 @@
 
    All on the card, one under the other: «حالت امروز از ۰ تا ۱۰ چند بود؟»
    (0–10 in steps of 0.5, required) with «فقط عدد کافیه، ثبت کن» under it →
-   «یه کاری که امروز کردم:» (one line, or «امروز روز صفر بود», which shows a
+   «یه کاری که امروز کردم:» (free length, no line breaks; the box grows with the
+   text — the user found 120 letters too tight, 2026-12-07 — or «امروز روز صفر بود», which shows a
    fixed sentence instead and records zero_day) → «فردا:» «یه قدم کوچیک» (then
    «چی؟») / «فردا استراحت» → «ثبت» → «ثبت شد. همین کافیه.». Steps 2 and 3 may
    be left empty; they show once the number is picked.
@@ -27,7 +28,8 @@ const HV_NIGHT_DAY_START_H = 7;
 const HV_NIGHT_NOTIFY_DEFAULT = '04:00';
 const HV_NIGHT_TITLE = 'گزارش شبانه';
 const HV_NIGHT_ZERO = 'سرزنش رو کنار بذار، فکر کن الان چی کار می‌تونی بکنی.';
-const HV_NIGHT_MAX = 120; // «یه خط»: the two text answers are one short line each
+const HV_NIGHT_MAX = 120; // «چی؟» of «یه قدم کوچیک»: one short line
+const HV_NIGHT_DID_MAX = 1000; // «یه کاری که امروز کردم»: as long as it takes (sql check: 1000)
 const hvNight = {
   reports:{},   // day → { day, savedAt, mood, did, zero, tomorrow, step, complete }
   notifyAt:HV_NIGHT_NOTIFY_DEFAULT,
@@ -50,7 +52,7 @@ const hvNightDid = r => r.zero ? '' : hvNightClean(r.did);
 function hvNightRow(f){
   return {
     day:f.day, saved_at:new Date().toISOString(), mood:f.mood,
-    did:f.zero ? null : hvNightClean(f.did).slice(0, HV_NIGHT_MAX) || null,
+    did:f.zero ? null : hvNightClean(f.did).slice(0, HV_NIGHT_DID_MAX) || null,
     zero_day:!!f.zero, tomorrow:f.tomorrow || null,
     step:f.tomorrow === 'step' ? hvNightClean(f.step).slice(0, HV_NIGHT_MAX) || null : null,
     complete:!!f.complete,
@@ -100,7 +102,11 @@ function hvNightInput(key, value){
   hvNight.flow[key] = value.replace(/\s*\n\s*/g, ' ');
   hvNightLater();
 }
-// one line: Enter (the keyboard's «done») just closes the keyboard
+// no line breaks: Enter (the keyboard's «done») just closes the keyboard
+// the «کاری که کردم» box grows with the text: CSS field-sizing does it in Chrome; elsewhere, while typing
+function hvNightFit(el){
+  if(!CSS.supports('field-sizing', 'content')) autoGrowTextarea(el);
+}
 function hvNightKey(e){
   if(e.key !== 'Enter') return;
   e.preventDefault();
@@ -173,7 +179,7 @@ function hvNightForm(f, mob){
       ${q('یه کاری که امروز کردم:')}
       ${f.zero
         ? `<p class="p-4 bg-slate-900 border border-slate-800 rounded-2xl text-sm font-bold text-slate-200 leading-relaxed">${HV_NIGHT_ZERO}</p>`
-        : `<textarea id="hvNightDid" rows="2" dir="rtl" maxlength="${HV_NIGHT_MAX}" enterkeyhint="done" onkeydown="hvNightKey(event)" oninput="hvNightInput('did', this.value)" placeholder="هر چیزی حسابه: غذا خوردم، با مامان حرف زدم، فیلم دیدم، اومدم جلسه…" class="${inputCls} resize-none leading-relaxed">${esc(f.did)}</textarea>`}
+        : `<textarea id="hvNightDid" rows="2" dir="rtl" maxlength="${HV_NIGHT_DID_MAX}" enterkeyhint="done" onkeydown="hvNightKey(event)" oninput="hvNightInput('did', this.value); hvNightFit(this)" placeholder="هر چیزی حسابه: غذا خوردم، با مامان حرف زدم، فیلم دیدم، اومدم جلسه…" style="field-sizing:content; min-height:calc(2lh + 2rem + 2px)" class="${inputCls} resize-none leading-relaxed">${esc(f.did)}</textarea>`}
       <button type="button" onclick="hvNightZero()" aria-pressed="${f.zero}" class="px-3 py-2 rounded-xl text-[11px] font-black border transition-all ${f.zero ? 'bg-slate-800 text-slate-200 border-slate-700' : 'bg-slate-900 text-slate-400 border-slate-800 hover:border-slate-700'}">امروز روز صفر بود</button>
     </div>
     <div class="space-y-3">
