@@ -979,7 +979,7 @@ async function loadAll(attempt){
     state.reminders = reminders.map(r => ({
       id:r.id, title:r.title, kind:r.kind,
       date:r.date || '', leadDays: r.lead_days == null ? 0 : r.lead_days,
-      note: r.note || '', done: !!r.done, createdAt: r.created_at,
+      note: r.note || '', done: !!r.done, createdAt: r.created_at, migrated: !!r.migrated_task_id,
     }));
     remindersTableReady = true;
   } catch(e){
@@ -1411,7 +1411,7 @@ function startRealtimeSync(){
       state.reminders.push({
         id:row.id, title:row.title, kind:row.kind, date:row.date || '',
         leadDays: row.lead_days == null ? 0 : row.lead_days,
-        note: row.note || '', done: !!row.done, createdAt: row.created_at,
+        note: row.note || '', done: !!row.done, createdAt: row.created_at, migrated: !!row.migrated_task_id,
       });
       render();
     },
@@ -1421,7 +1421,7 @@ function startRealtimeSync(){
       Object.assign(r, {
         title:row.title, kind:row.kind, date:row.date || '',
         leadDays: row.lead_days == null ? 0 : row.lead_days,
-        note: row.note || '', done: !!row.done,
+        note: row.note || '', done: !!row.done, migrated: !!row.migrated_task_id,
       });
       render();
     },
@@ -3930,8 +3930,11 @@ function reminderStatus(r){
   if(n === 0) return 'today';
   return 'soon';
 }
+/* A row moved into a task on 2026-10-14 (migrated_task_id) lives on as that task's
+   reminder — deleting the task is how it goes away, and this old table has no page
+   of its own any more. send-push skips the same rows. */
 function reminderVisible(r){
-  if(r.done) return false;
+  if(r.done || r.migrated) return false;
   if(r.kind === 'always' || !r.date) return true;
   return daysUntil(r.date) <= (r.leadDays || 0);
 }

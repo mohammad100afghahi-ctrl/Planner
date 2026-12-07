@@ -154,10 +154,13 @@
     night(-5, { mood:5.5, did:'اومدم جلسه و تا آخرش موندم، حتی وقتی حوصله‌ش نبود', tomorrow:'step', step:'یه ایمیل' }),
     night(-6, { mood:3, complete:false }),
   ];
+  // the old «یادآوری‌ها» table: a row moved into a task (since deleted) must stay out of the brief
+  const reminders = [{ id:'rem-migrated', title:'یادآوری قدیمیِ منتقل‌شده', kind:'once', date:day(-59), lead_days:1, note:null,
+    done:false, migrated_task_id:'rem-migrated', created_at:at(-80, 9) }];
   window.FIXTURE = {
     encouragement:'هر گام کوچک، بخشی از یک مسیر بزرگ است. تو از دیروزت بهتری.',
     tables:{ tags, tasks, recurring_templates, tag_goals:[{ tag_id:T.design, weekly_minutes:600, reason:'به دلیل ددلاین پروژه مدار' }, { tag_id:T.en, weekly_minutes:300, reason:'برای حفظ زنجیره یادگیری' }],
-      ai_reports, purchases, ideas, subscriptions, reminders:[], prompts, wins, mother_care_items, mother_care:[mother_care],
+      ai_reports, purchases, ideas, subscriptions, reminders, prompts, wins, mother_care_items, mother_care:[mother_care],
       home_repairs, home_repair_parts, home_maintenance, ai_health:[], english_settings:[english_settings], english_homework, english_chunks, english_practice, english_sessions, english_misses, backups, hooshavar_night },
   };
 })();
