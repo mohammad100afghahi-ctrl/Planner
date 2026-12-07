@@ -1200,3 +1200,7 @@ ui-shell.js و `cron.alter_job(2, active := true)`. پرس‌وجوهای تاز
 - **بازبینی امنیتی خودکار (همون روز):** `launch` هر اپ export‌شده‌ای رو که خودش رو «تنظیمات» معرفی کنه بدون انتخاب‌گر باز می‌کرد؛ روی TCL که
   تنظیمات این action رو نمی‌گیره، یه اپ نصب‌شده می‌تونست جای صفحهٔ دسترس‌پذیری باز بشه. حالا فقط اپ‌های سیستمی (`FLAG_SYSTEM` یا
   `FLAG_UPDATED_SYSTEM_APP`) قبول می‌شن. تلویزیون 1.8 (`tv-v10`)؛ روی شبیه‌ساز صفحهٔ Accessibility خود تلویزیون هنوز مستقیم باز می‌شه.
+- **روی TCL خود کاربر (اندروید ۱۱، با adb، همون روز):** 1.8 نصب شد. `ACCESSIBILITY_SETTINGS` اونجا فقط به
+  `com.google.android.tv.frameworkpackagestubs/.Stubs$SettingsStub` می‌رسه؛ TCL صفحهٔ `com.android.tv.settings/.oemlink.AccessibilitySettingsActivity`
+  رو فقط برای `ACCESSIBILITY_TV_OEM_LINK` ثبت کرده. باز کردن همون صفحه با اسم (پلهٔ دوم `openA11ySettings`) صفحهٔ «دسترس‌پذیری» رو درست باز
+  کرد (با `am start -n` امتحان شد)؛ «قفل مدار» توی سرویس‌های دسترس‌پذیری نصب‌شده هست. خود دکمه رو کاربر می‌زنه.
