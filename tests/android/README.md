@@ -26,10 +26,12 @@
     # جلو کشیدن ساعت: settings put global auto_time 0 و cmd alarm set-time <ms> (بعدش برگردون)
     # زنگ: adb emu gsm call 5551234 / gsm cancel 5551234
 
-«بدون نصب تازه» (Play): شبیه‌ساز حساب گوگل نداره و Play فقط صفحهٔ ورود رو نشون می‌ده. قانون رو بدون کانال با ساخت debug بنویس
-(`am force-stop app.madar.debug`، بعد `shared_prefs/lock.xml` با `run-as` و `"rules"` = `[{"kind":"APP","target":"com.android.vending","label":"Google Play Store","mode":"NO_INSTALL","minutes":0,"from":0,"to":0}]`)
-و سرویس `app.madar.debug/app.madar.lock.LockService` رو روشن کن. برای دیدن صفحهٔ بستن یه ساخت موقت که `"signin"` رو به `Stores.fallback`
-اضافه کرده (برگردون!). لاگ `store words <pkg>: N` = کلمه‌های فروشگاه پیدا شدن.
+«بدون نصب تازه» (Play): قانون رو بدون کانال با ساخت debug بنویس (`am force-stop app.madar.debug`، بعد `shared_prefs/lock.xml` با
+`run-as` و `"rules"` = `[{"kind":"APP","target":"com.android.vending","label":"Google Play Store","mode":"NO_INSTALL","minutes":0,"from":0,"to":0}]`)
+و سرویس `app.madar.debug/app.madar.lock.LockService` رو روشن کن (اولین بار فهرست اپ‌های فعلی رو نگه می‌داره). بعد یه اپی که توی اون فهرست
+نبوده رو با `adb install -i com.android.vending x.apk` نصب کن (نصب‌کننده = Play) ← لاگ `new from a store, closed: 1`.
+**Play Protect:** `adb shell settings put global verifier_verify_adb_installs 1` و `adb install -r` همون اسکن آپدیت واقعی رو اجرا می‌کنه
+(بعدش برگردون به 0). هر چیزی که به سرویس دسترس‌پذیری یا مجوزها دست می‌زنه، قبل از انتشار این‌جوری امتحان بشه.
 
 صفحه‌هایی که باید با رمز فعال بسته بشن: اطلاعات اپ مدار، حذف، صفحهٔ سرویس دسترسی، مدیر دستگاه. باید باز بمونن:
 خود تنظیمات، فهرست اپ‌ها، فهرست دسترسی، Wi-Fi، اطلاعات بقیهٔ اپ‌ها، **و پنجره‌های نصب آپدیت خود مدار**.
