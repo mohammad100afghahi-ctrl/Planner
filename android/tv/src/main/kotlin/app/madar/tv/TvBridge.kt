@@ -1,6 +1,7 @@
 package app.madar.tv
 
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -117,14 +118,19 @@ class TvBridge(private val activity: TvActivity) : WebViewCompat.WebMessageListe
     return "settings"
   }
 
-  /** Opens [intent] in a screen that really does it: by name, never a placeholder, never the chooser. */
+  /**
+   * Opens [intent] in a screen that really does it: by name, never a placeholder, never the chooser,
+   * and only the TV's own (system) apps — an installed app that claims to be the settings would
+   * otherwise get opened without the chooser, as if it were.
+   */
   private fun launch(intent: Intent): Boolean {
     val pm = activity.packageManager
     val targets = intent.component
       ?.let { listOfNotNull(runCatching { pm.getActivityInfo(it, 0) }.getOrNull()) }
       ?: pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY).map { it.activityInfo }
     return targets.any { a ->
-      a.exported && !a.packageName.endsWith("frameworkpackagestubs") && "Stub" !in a.name &&
+      a.exported && (a.applicationInfo.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0 &&
+        !a.packageName.endsWith("frameworkpackagestubs") && "Stub" !in a.name &&
         (a.permission == null || activity.checkSelfPermission(a.permission) == PackageManager.PERMISSION_GRANTED) &&
         runCatching { activity.startActivity(Intent(intent).setClassName(a.packageName, a.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
     }
