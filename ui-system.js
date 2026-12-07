@@ -172,9 +172,13 @@ function backupStatusText(){
 function renderSettingsDesktop(){
   const p = pushInfo();
   const busy = state.backupBusy ? 'disabled' : '';
-  const header = deskHeader({ icon:'gear', iconBox:'bg-slate-900 text-slate-400', title:'تنظیمات سیستم', sub:'شخصی‌سازی، مدیریت تگ‌ها و پشتیبان‌گیری', profile:'حساب کاربری فعال' });
+  const header = deskHeader({ icon:'gear', iconBox:'bg-slate-900 text-slate-400', title:'تنظیمات سیستم', sub:'شخصی‌سازی، مدیریت تگ‌ها و پشتیبان‌گیری' });
   const body = `
     <div class="max-w-4xl mx-auto space-y-10">
+      <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6 flex items-center gap-4">
+        <div class="w-10 h-10 rounded-xl ring-2 ring-slate-800 bg-indigo-600/20 text-indigo-300 flex items-center justify-center text-sm font-black shrink-0" aria-hidden="true">${initialOf(state.userEmail)}</div>
+        <div class="min-w-0"><h3 class="text-sm font-black text-white mb-1 truncate" dir="ltr">${esc(state.userEmail || 'حساب شما')}</h3><p class="text-[10px] text-slate-500">حساب شخصی</p></div>
+      </div>
       <section id="appearance" class="space-y-6">
         <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('palette', 'text-indigo-500')} پوسته</h3>
         <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6">
@@ -433,7 +437,7 @@ function renderArchiveDesktop(){
   const tasks = archiveTasksList();
   const bought = sortPurchases(state.purchases.filter(p => p.bought));
   const fc = state.archiveFilters.tagIds.length + (state.archiveFilters.dateFrom ? 1 : 0) + (state.archiveFilters.dateTo ? 1 : 0);
-  const header = deskHeader({ icon:'box-archive', iconBox:'bg-slate-900 text-slate-400', title:'آرشیو موارد تکمیل شده', sub:'مرور و جستجو در تاریخچه فعالیت‌ها', profile:'تاریخچه کامل',
+  const header = deskHeader({ icon:'box-archive', iconBox:'bg-slate-900 text-slate-400', title:'آرشیو موارد تکمیل شده', sub:'مرور و جستجو در تاریخچه فعالیت‌ها',
     right: `
       <div class="flex items-center gap-2">
         <div class="relative">

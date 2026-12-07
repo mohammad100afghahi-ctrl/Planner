@@ -8,7 +8,9 @@ import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
@@ -211,23 +213,51 @@ class BlockArt(context: Context, appIcon: Drawable?, private val glyph: Drawable
   }
 }
 
-/** Madar's mark beside its name: the same orbit, small and still. */
+/**
+ * Madar's mark beside its name: the logo itself — icon-512.png's tilted ring and its planet, measured off
+ * the PNG — shaded the same way (light top left, dark bottom right) but in the theme's crimson. The site
+ * draws the very same mark (logo.js); change one, change both. It keeps its 394×287 shape inside the view.
+ */
 class BrandMark(context: Context) : View(context) {
-  private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xE6FFFFFF.toInt() }
-  private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE0414F.toInt() }
-  private val oval = RectF()
+  // all in the logo's own coordinates (icon-512.png's 512 px); onDraw scales the canvas to fit
+  private val ringPath = Path().apply {
+    fillType = Path.FillType.EVEN_ODD
+    ellipse(256f, 255.2f, 200.2f, 102.9f)
+    ellipse(252.4f, 257.2f, 133.3f, 47.3f)
+  }
+  private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    shader = LinearGradient(176f, 132f, 432f, 324f, intArrayOf(LIGHT, CRIMSON, DEEP), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+  }
+  private val planet = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    shader = LinearGradient(347f, 156f, 459f, 186f, LIGHT, PLANET_DARK, Shader.TileMode.CLAMP)
+  }
+
+  private fun Path.ellipse(cx: Float, cy: Float, rx: Float, ry: Float) {
+    val oval = Path().apply { addOval(RectF(cx - rx, cy - ry, cx + rx, cy + ry), Path.Direction.CW) }
+    addPath(oval, Matrix().apply { setRotate(TILT, cx, cy) })
+  }
 
   override fun onDraw(c: Canvas) {
-    val s = min(width, height).toFloat()
-    val cx = width / 2f
-    val cy = height / 2f
-    ring.strokeWidth = s * 0.13f
-    oval.set(cx - s * 0.42f, cy - s * 0.22f, cx + s * 0.42f, cy + s * 0.22f)
+    val k = min(width / BOX_W, height / BOX_H)
     c.save()
-    c.rotate(-32f, cx, cy)
-    c.drawOval(oval, ring)
-    val a = -0.32 * Math.PI // top right, as in the logo
-    c.drawCircle(cx + oval.width() / 2 * cos(a).toFloat(), cy + oval.height() / 2 * sin(a).toFloat(), s * 0.17f, dot)
+    c.translate((width - BOX_W * k) / 2f, (height - BOX_H * k) / 2f)
+    c.scale(k, k)
+    c.translate(-BOX_X, -BOX_Y)
+    c.drawPath(ringPath, ring)
+    c.drawCircle(403f, 171f, 56f, planet)
     c.restore()
+  }
+
+  private companion object {
+    const val BOX_X = 70f // the mark's box in the PNG
+    const val BOX_Y = 109f
+    const val BOX_W = 394f
+    const val BOX_H = 287f
+    const val TILT = -30f
+    // themes.css: --t-indigo-500, --c-indigo-600, --c-indigo-900, --c-indigo-700
+    const val LIGHT = 0xFFE24E50.toInt()
+    const val CRIMSON = 0xFF8E101C.toInt()
+    const val DEEP = 0xFF460A10.toInt()
+    const val PLANET_DARK = 0xFF760D18.toInt()
   }
 }

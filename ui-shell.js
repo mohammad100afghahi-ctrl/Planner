@@ -75,7 +75,7 @@ function renderSidebar(){
     <aside id="sidebar" class="w-64 bg-slate-950 border-l border-slate-800 flex flex-col h-full z-20 shrink-0">
       <div class="p-6 overflow-y-auto custom-scrollbar flex-1">
         <div class="flex items-center gap-3 mb-8 px-2">
-          <div class="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-indigo-900/20">${fa('circle-notch', 'text-xl')}</div>
+          ${madarLogo()}
           <span class="text-2xl font-black text-white tracking-tight">مَدار</span>
         </div>
         <nav class="space-y-6">
@@ -412,19 +412,8 @@ function renderMoreMenu(){
 
 /* ---------- page frames ---------- */
 function initialOf(email){ return esc(((email || '?').trim()[0] || '?').toUpperCase()); }
-// the reference header's profile block, with the signed-in account instead of a stock person
-function deskProfile(sub){
-  const email = state.userEmail || '';
-  return `
-    <div class="flex items-center gap-3 pr-6 border-r border-slate-800">
-      <div class="text-right leading-tight">
-        <p class="text-xs font-bold text-white max-w-[180px] truncate" dir="ltr" title="${ea(email)}">${esc(email || 'حساب شما')}</p>
-        <p class="text-[10px] text-slate-500">${sub || ''}</p>
-      </div>
-      <div class="w-10 h-10 rounded-xl ring-2 ring-slate-800 bg-indigo-600/20 text-indigo-300 flex items-center justify-center text-sm font-black" aria-hidden="true">${initialOf(email)}</div>
-    </div>`;
-}
-function deskHeader({ icon, iconBox, title, sub, right = '', profile }){
+// the signed-in address isn't in the header any more (2026-12-07): it lives at the top of تنظیمات
+function deskHeader({ icon, iconBox, title, sub, right = '' }){
   return `
     <header id="header" class="h-20 bg-slate-950/80 backdrop-blur-md border-b border-slate-800 px-8 flex items-center justify-between sticky top-0 z-10 shrink-0">
       <div class="flex items-center gap-4">
@@ -434,7 +423,7 @@ function deskHeader({ icon, iconBox, title, sub, right = '', profile }){
           ${sub ? `<p class="text-xs text-slate-500 font-medium">${sub}</p>` : ''}
         </div>
       </div>
-      <div class="flex items-center gap-6">${right}${profile === false ? '' : deskProfile(profile)}</div>
+      <div class="flex items-center gap-6">${right}</div>
     </header>`;
 }
 function deskMain({ header, body, fab = '' }){
@@ -873,7 +862,7 @@ function renderLogin(){
     <div class="min-h-screen flex items-center justify-center p-4">
       <form class="w-full max-w-sm bg-slate-950 border border-slate-800 rounded-3xl p-8 space-y-6 shadow-2xl" onsubmit="submitLogin(event)">
         <div class="flex items-center gap-3">
-          <div class="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-indigo-900/20">${fa('circle-notch', 'text-xl')}</div>
+          ${madarLogo()}
           <div>
             <span class="text-2xl font-black text-white tracking-tight">مَدار</span>
             <p class="text-[10px] text-slate-500 font-medium">برای دیدن برنامه‌هات وارد شو</p>

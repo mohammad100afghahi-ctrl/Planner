@@ -697,7 +697,7 @@ function renderRepairsDesktop(){
   const tab = state.repairsTab;
   const { all, list } = filteredOpenRepairs();
   const maint = [...(state.homeMaint || [])].sort((a, b) => a.nextDue.localeCompare(b.nextDue));
-  const header = deskHeader({ icon:'hammer', title:'تعمیرات و نگهداری منزل', sub:'مدیریت پروژه‌های فنی و سرویس‌های دوره‌ای', profile:`${fd(all.length)} کار باز`,
+  const header = deskHeader({ icon:'hammer', title:'تعمیرات و نگهداری منزل', sub:'مدیریت پروژه‌های فنی و سرویس‌های دوره‌ای',
     right: segTabs([['list','فعال'], ['maint','سرویس‌ها'], ['done','تکمیل شده'], ['parts','قطعات']], tab, id => `state.repairsTab='${id}'; render()`) });
   let left;
   if(tab === 'maint') left = `
@@ -970,7 +970,7 @@ function renderPurchasesDesktop(){
   const total = pending.reduce((s, p) => s + (p.price || 0), 0);
   const tab = state.purchasesTab;
   const sortBtn = (mode, label) => `<button type="button" onclick="setPurchaseSort('${mode}')" class="px-3 py-1 text-[9px] font-black ${state.purchaseSort === mode ? 'bg-slate-800 text-white rounded-lg' : 'text-slate-500 hover:text-slate-300'}">${label}</button>`;
-  const header = deskHeader({ icon:'cart-shopping', title:'لیست خریدها', sub:'مدیریت کالاهای مورد نیاز و خریداری شده', profile:`${fd(pending.length)} مورد در لیست انتظار`,
+  const header = deskHeader({ icon:'cart-shopping', title:'لیست خریدها', sub:'مدیریت کالاهای مورد نیاز و خریداری شده',
     right: segTabs([['all','همه موارد'], ['bought','خریداری شده'], ['pending','نیاز به خرید']], tab, id => `state.purchasesTab='${id}'; render()`) });
   const body = `
     <div class="max-w-4xl mx-auto space-y-8">
@@ -1155,7 +1155,7 @@ function renderSubscriptionsDesktop(){
   const active = subs.filter(s => s.active), inactive = subs.filter(s => !s.active);
   const alerts = active.filter(s => ['due', 'overdue'].includes(subState(s)));
   const order = s => ({ overdue:0, due:1 }[subState(s)] ?? 2);
-  const header = deskHeader({ icon:'credit-card', title:'اشتراک‌ها', sub:'پیگیری و مدیریت تمدید سرویس‌ها', profile:`${fd(subs.length)} سرویس ثبت‌شده`,
+  const header = deskHeader({ icon:'credit-card', title:'اشتراک‌ها', sub:'پیگیری و مدیریت تمدید سرویس‌ها',
     right: `
       <div class="flex items-center gap-4 bg-slate-900/50 border border-slate-800 px-6 py-2 rounded-2xl">
         <div class="text-center"><p class="text-[9px] font-black text-slate-500 uppercase tracking-widest">فعال</p><p class="text-sm font-black text-white">${fd(active.length)} مورد</p></div>
@@ -1325,7 +1325,7 @@ function newIdeaComposer(mob){
 }
 function renderIdeasDesktop(){
   const { tags, ids, shown } = ideaFilterState();
-  const header = deskHeader({ icon:'lightbulb', title:'بانک ایده‌ها', sub:'فضایی برای ثبت و مدیریت جرقه‌های ذهنی', profile:`${fd(state.ideas.length)} ایده ثبت شده`,
+  const header = deskHeader({ icon:'lightbulb', title:'بانک ایده‌ها', sub:'فضایی برای ثبت و مدیریت جرقه‌های ذهنی',
     right: tags.length ? `
       <div class="flex items-center gap-2">
         <div class="flex gap-2" aria-label="فیلتر تگ ایده‌ها">
@@ -1442,7 +1442,7 @@ function renderPromptsDesktop(){
   const cats = promptCategories();
   if(!['all', 'fav'].includes(state.promptFilter) && !cats.includes(state.promptFilter)) state.promptFilter = 'all';
   const chip = (v, label, extra = '') => `<button type="button" data-v="${ea(v)}" onclick="setPromptFilter(this.dataset.v)" class="px-4 py-1.5 ${state.promptFilter === v ? 'bg-indigo-500/10 text-indigo-400' : 'text-slate-500 hover:text-slate-300'} rounded-xl text-[10px] font-black ${extra}">${label}</button>`;
-  const header = deskHeader({ icon:'terminal', title:'کتابخانه پرامپت‌ها', sub:'مدیریت و نگهداری دستورات هوش مصنوعی', profile:`${fd(all.length)} پرامپت فعال`,
+  const header = deskHeader({ icon:'terminal', title:'کتابخانه پرامپت‌ها', sub:'مدیریت و نگهداری دستورات هوش مصنوعی',
     right: `
       <div class="flex bg-slate-900/50 p-1 rounded-2xl border border-slate-800">
         ${chip('all', 'همه')}${cats.map(c => chip(c, esc(c))).join('')}
@@ -1540,7 +1540,7 @@ function winsFilterChips(tags, ids){
 }
 function renderWinsDesktop(){
   const { all, thisMonth, tags, ids, shown } = winsData();
-  const header = deskHeader({ icon:'trophy', iconBox:'bg-amber-500/10 text-amber-500 shadow-lg shadow-amber-900/10', title:'تونستم! (Wins)', sub:'جشن گرفتن دستاوردهای کوچک و بزرگ', profile:`${fd(all.length)} بار تونستی`,
+  const header = deskHeader({ icon:'trophy', iconBox:'bg-amber-500/10 text-amber-500 shadow-lg shadow-amber-900/10', title:'تونستم! (Wins)', sub:'جشن گرفتن دستاوردهای کوچک و بزرگ',
     right: `
       <div class="flex items-center gap-3 bg-slate-900/50 border border-slate-800 px-4 py-2 rounded-2xl">
         <div class="flex flex-col items-end"><span class="text-[9px] font-black text-slate-500 uppercase tracking-widest">کل دستاوردها</span><span class="text-sm font-black text-amber-500">${fd(all.length)} مورد</span></div>
@@ -1721,7 +1721,7 @@ function renderMotherDesktop(){
   const items = state.motherItems || [];
   const todays = motherItemForDay(new Date());
   const why = s.why || DEFAULT_MOTHER_WHY;
-  const header = deskHeader({ icon:'heart', iconBox:'bg-rose-500/10 text-rose-500', title:'رسیدگی به امور مادر', sub:'مدیریت مراقبت‌ها و یادآوری‌های روزانه', profile:`${fd(items.length)} ملاحظه`,
+  const header = deskHeader({ icon:'heart', iconBox:'bg-rose-500/10 text-rose-500', title:'رسیدگی به امور مادر', sub:'مدیریت مراقبت‌ها و یادآوری‌های روزانه',
     right: `
       <button type="button" onclick="state.motherWhyDraft=motherSettings().why || DEFAULT_MOTHER_WHY; render()" title="${ea(why)}" class="hidden md:flex items-center gap-3 bg-slate-900/50 border border-slate-800 px-4 py-2 rounded-2xl group cursor-pointer max-w-md">
         <p class="text-xs text-slate-400 italic truncate" dir="auto">"${esc(why)}"</p>

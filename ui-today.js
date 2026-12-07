@@ -328,7 +328,7 @@ function renderTodayDesktop(){
   const { wd, jalali } = fmtHeaderDate(state.today);
   const sk = computeStreak();
   const header = deskHeader({
-    title:`امروز، ${wd}`, sub:jalali, profile:`${fd(d.open.length + d.overdue.length)} کار باز امروز`,
+    title:`امروز، ${wd}`, sub:jalali,
     right: `
       <button type="button" onclick="openStreakPanel()" class="hidden md:flex items-center gap-3 bg-slate-900/50 border border-slate-800 px-4 py-2 rounded-2xl" aria-label="جزئیات زنجیره">
         <div class="flex flex-col items-end">
@@ -441,12 +441,9 @@ function renderTodayMobile(){
   const { wd, jalali } = fmtHeaderDate(state.today);
   const sk = computeStreak();
   const header = mobHeader(`
-    <div class="flex items-center gap-3">
-      <div class="w-9 h-9 rounded-xl ring-2 ring-slate-800 bg-indigo-600/20 text-indigo-300 flex items-center justify-center text-sm font-black" aria-hidden="true">${initialOf(state.userEmail)}</div>
-      <div>
-        <h1 class="text-sm font-black text-white leading-none mb-1">امروز، ${wd}</h1>
-        <p class="text-[10px] text-slate-500 font-medium">${jalali}</p>
-      </div>
+    <div>
+      <h1 class="text-sm font-black text-white leading-none mb-1">امروز، ${wd}</h1>
+      <p class="text-[10px] text-slate-500 font-medium">${jalali}</p>
     </div>`, `
     <div class="flex items-center gap-2">
       <button type="button" onclick="openStreakPanel()" aria-label="زنجیره ${fd(sk.streak)} روز" class="flex items-center gap-1.5 bg-slate-900 px-2.5 py-1.5 rounded-lg border border-slate-800">

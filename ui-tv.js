@@ -289,7 +289,7 @@ function renderTv(){
       <div class="tv-stage flex flex-col gap-6">
         <header class="flex items-center gap-6">
           <div class="flex items-center gap-4 shrink-0">
-            <div class="w-12 h-12 bg-indigo-600 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-indigo-900/20">${fa('circle-notch', 'text-2xl')}</div>
+            ${madarLogo('w-14 h-10')}
             <div>
               <p class="text-2xl font-black text-white leading-none mb-2">${wd}</p>
               <p class="text-sm font-bold text-slate-500 leading-none">${jalali}</p>
@@ -632,7 +632,7 @@ function paintTvLogin(){
           <div class="bg-white p-3 rounded-2xl">${qr}</div>
           <div class="w-64 space-y-5">
             <div class="flex items-center gap-3">
-              <div class="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-indigo-900/20">${fa('circle-notch', 'text-xl')}</div>
+              ${madarLogo()}
               <span class="text-2xl font-black text-white tracking-tight">مَدار</span>
             </div>
             <div>

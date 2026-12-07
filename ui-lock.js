@@ -338,7 +338,7 @@ function renderLockMobile(){
 function renderLockDesktop(){
   const st = lockLink.state;
   if(!st) lockWatchConnect();
-  const header = deskHeader({ icon:'lock', title:'قفل', sub:'بستن اپ‌ها و سایت‌ها روی گوشی', profile:lockStops(st) || 'روی همین گوشی' });
+  const header = deskHeader({ icon:'lock', title:'قفل', sub:'بستن اپ‌ها و سایت‌ها روی گوشی' });
   const body = !st ? `<div class="max-w-md mx-auto">${lockConnectCard(false)}</div>` : `
     <div class="max-w-6xl mx-auto grid grid-cols-12 gap-8">
       <div class="col-span-8 space-y-8">
