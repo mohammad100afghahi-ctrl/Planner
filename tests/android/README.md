@@ -26,6 +26,11 @@
     # جلو کشیدن ساعت: settings put global auto_time 0 و cmd alarm set-time <ms> (بعدش برگردون)
     # زنگ: adb emu gsm call 5551234 / gsm cancel 5551234
 
+«بدون نصب تازه» (Play): شبیه‌ساز حساب گوگل نداره و Play فقط صفحهٔ ورود رو نشون می‌ده. قانون رو بدون کانال با ساخت debug بنویس
+(`am force-stop app.madar.debug`، بعد `shared_prefs/lock.xml` با `run-as` و `"rules"` = `[{"kind":"APP","target":"com.android.vending","label":"Google Play Store","mode":"NO_INSTALL","minutes":0,"from":0,"to":0}]`)
+و سرویس `app.madar.debug/app.madar.lock.LockService` رو روشن کن. برای دیدن صفحهٔ بستن یه ساخت موقت که `"signin"` رو به `Stores.fallback`
+اضافه کرده (برگردون!). لاگ `store words <pkg>: N` = کلمه‌های فروشگاه پیدا شدن.
+
 صفحه‌هایی که باید با رمز فعال بسته بشن: اطلاعات اپ مدار، حذف، صفحهٔ سرویس دسترسی، مدیر دستگاه. باید باز بمونن:
 خود تنظیمات، فهرست اپ‌ها، فهرست دسترسی، Wi-Fi، اطلاعات بقیهٔ اپ‌ها، **و پنجره‌های نصب آپدیت خود مدار**.
 آخر تست قفل رو با رمز از صفحهٔ خودش خاموش کن، وگرنه `adb uninstall` نمی‌تونه.
