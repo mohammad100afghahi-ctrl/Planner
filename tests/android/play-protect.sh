@@ -8,7 +8,9 @@
 #
 # Needs an emulator image with Google Play (medium_phone), booted. Uninstalls the app first (it's a test device).
 # Run it on every release APK before it becomes the one the app updates to: 1.16, 1.17 and 1.19 were blocked
-# on the phone (PROJECT_CONTEXT.md, 2026-12-08). A pass is only today's verdict; Google can flag a file later.
+# on the phone (PROJECT_CONTEXT.md, 2026-12-08). A pass is only today's verdict: a phone that sends the file for
+# Google's security check can get it flagged minutes later (1.17, 1.19, 1.20). «Send for a security check?» (unknown
+# file) is answered «Don't send» and isn't a pass either.
 set -uo pipefail
 apk="${1:?usage: play-protect.sh <apk>}"
 # an emulator only: this uninstalls the app, and a phone or TV may be on adb too
@@ -39,6 +41,13 @@ nodes = [n for n in ET.parse(sys.argv[1]).iter('node') if n.get('package') == 'c
 sys.exit(0 if any(n.get('text') == 'Harmful app blocked' for n in nodes) else 1)
 PY
 }
+unknown_on_screen() {
+  python3 - "$tmp/ui.xml" <<'PY'
+import sys, xml.etree.ElementTree as ET
+nodes = [n for n in ET.parse(sys.argv[1]).iter('node') if n.get('package') == 'com.android.vending']
+sys.exit(0 if any((n.get('text') or '').startswith('Send app for a security check') for n in nodes) else 1)
+PY
+}
 dismiss() {
   local at
   at=$(python3 - "$tmp/ui.xml" <<'PY'
@@ -46,7 +55,7 @@ import re, sys, xml.etree.ElementTree as ET
 box = lambda n: [int(v) for v in re.findall(r'\d+', n.get('bounds', ''))]
 nodes = [n for n in ET.parse(sys.argv[1]).iter('node') if n.get('package') == 'com.android.vending']
 frame = next(box(n) for n in nodes if n.get('resource-id') == 'android:id/content')
-x0, y0, x1, y1 = box(next(n for n in nodes if n.get('text') == 'Got it'))
+x0, y0, x1, y1 = box(next(n for n in nodes if n.get('text') in ('Got it', "Don't send")))
 x, y = (x0 + x1) // 2, (y0 + y1) // 2
 assert frame[0] <= x <= frame[2] and frame[1] <= y <= frame[3]
 print(x, y)
@@ -75,6 +84,12 @@ for _ in $(seq 1 45); do
     sleep 2
     break
   fi
+  if unknown_on_screen; then
+    dialog=unknown
+    dismiss || echo "(couldn't close the dialog; close it by hand with «Don't send»)"
+    sleep 2
+    break
+  fi
 done
 if kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null; rc=timeout; else wait "$pid"; rc=$?; fi
 pid=
@@ -83,6 +98,8 @@ sum="$pkg $(shasum -a 256 "$apk" | cut -c1-12)…"
 
 if [[ $rc == 0 && $last == Success* && $dialog == no ]]; then
   echo "$sum: passed"; exit 0
+elif [[ $dialog == unknown ]]; then
+  echo "$sum: UNKNOWN to Play Protect (asked to send it for a security check; not sent)"; exit 2
 elif [[ $dialog == yes || $last == *VERIFICATION_FAILURE* ]]; then
   echo "$sum: BLOCKED (${last:-Play Protect dialog})"; exit 1
 else
