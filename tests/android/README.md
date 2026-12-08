@@ -33,7 +33,7 @@
 اپ آزمایشی بی‌دردسر: یه کپی از خود مدار با اسم دیگه — توی `app/build.gradle.kts` موقتاً `applicationIdSuffix = ".probe"` و توی
 `app/src/debug/res/values/strings.xml` `file_provider_authority` = `app.madar.probe.fileprovider`، `assembleDebug`، APK رو کپی کن و هر دو رو
 برگردون. `adb uninstall app.madar.probe` ← قانون توی prefs می‌مونه؛ `adb install` بدون `-i` و باز کردنش ← صفحهٔ «همیشه بسته».
-**Play Protect:** `adb shell settings put global verifier_verify_adb_installs 1` و `adb install -r` همون اسکن آپدیت واقعی رو اجرا می‌کنه
+**Play Protect:** `tests/android/play-protect.sh <apk>` (هر release گوشی قبل از انتشار). دستی: `adb shell settings put global verifier_verify_adb_installs 1` و `adb install -r` همون اسکن آپدیت واقعی رو اجرا می‌کنه
 (بعدش برگردون به 0). هر چیزی که به سرویس دسترس‌پذیری یا مجوزها دست می‌زنه، قبل از انتشار این‌جوری امتحان بشه.
 
 صفحه‌هایی که باید با رمز فعال بسته بشن: اطلاعات اپ مدار، حذف، صفحهٔ سرویس دسترسی، مدیر دستگاه. باید باز بمونن:

@@ -20,7 +20,13 @@
 
 هر جلسه که کاری تموم شد یا ترتیب عوض شد، همین بخش رو به‌روز کن. بخش شخصی‌ترش اول CLAUDE.local.md ـه.
 
-**تازه‌ترین (۲۰۲۶-۱۲-۰۸): «قفل» بعد از 1.17 روی گوشی کاربر — اپ 1.19 (`android-v21`، abe7fb3)، sw v145.**
+**تازه‌ترین (۲۰۲۶-۱۲-۰۸، دوم): Play Protect فایل 1.19 رو روی گوشی کاربر بست → نسخهٔ آپدیت دوباره 1.18 (`android-v20`) شد.**
+`android-v21` (1.19) prerelease شد و `android-v20` (1.18) «latest»، پس اپ و لینک نصب 1.18 رو می‌دن. کد main همون 1.19 ـه (versionCode 21)؛
+انتشار بعدی (۲۲ به بالا) تغییر 1.19 رو هم می‌بره. Google هر فایل رو جدا داوری می‌کنه (جزئیات پایین، ۲۰۲۶-۱۲-۰۸ دوم)؛ **هر release گوشی قبل از
+«latest» شدن با `tests/android/play-protect.sh` چک بشه.** **منتظر:** کاربر بگه پایین تنظیمات چه نسخه‌ای نوشته؛ اگه ۱٫۱۸ ـه Play Protect رو دوباره
+اسکن کنه (دکمهٔ فلش گرد بالا) و بگه کارت «harmful app» رفت یا نه.
+
+**(۲۰۲۶-۱۲-۰۸، اول): «قفل» بعد از 1.17 روی گوشی کاربر — اپ 1.19 (`android-v21`، abe7fb3)، sw v145.**
 کاربر گزارش داد: بستن برنامهٔ تازه از Play کار می‌کنه؛ «Payments & subscriptions» بازه ولی «Manage apps & device» بسته می‌شه؛ اپی که نصب و
 پاک کرد توی فهرست قفل موند؛ Google هنوز مدار رو تهدید می‌بینه؛ نسخهٔ اپ رو توی تنظیمات می‌خواد. 1.18: `Guard` صفحه‌های Play رو فقط وقتی
 «محافظت از حذف» (مدیر دستگاه) خاموشه می‌پاد؛ پایین تنظیمات «نسخهٔ اپ … · نسخهٔ سایت ۱۴۵». 1.18 قانون اپی که «بدون نصب تازه» بسته رو
@@ -319,6 +325,9 @@ gate?, card, overlay?, summary?})` + `sql/hooshavar_<اسم>.sql` (خط‌های
   از سایت میان، پس **تغییر سایت نسخهٔ تازهٔ اپ نمی‌خواد.** فقط کد بومی (`android/`) با انتشار به گوشی می‌رسه.
 - انتشار: versionCode (و versionName) در `android/version.properties` بالا → commit و پوش → `android/release.sh
   "یادداشت"`. اسکریپت امضا رو با assetlinks مقایسه می‌کنه و release `android-v<code>` با `madar.apk` می‌سازه.
+  **قبلش** APK ساخته‌شده (`app/build/outputs/apk/release/app-release.apk`، همون فایلی که بالا می‌ره) رو روی شبیه‌ساز با
+  `tests/android/play-protect.sh` چک کن؛ اگه «BLOCKED» شد منتشرش نکن (یه ساخت تازه یا علتش). اگه بعد از انتشار روی گوشی بسته شد:
+  `gh release edit android-v<N> --prerelease --latest=false` و نسخهٔ قبلی سالم `--latest` (اپ فقط نسخهٔ بالاتر از خودش رو می‌گیره).
   اپ موقع باز شدن و هر ۱۲ ساعت `releases/latest` رو چک می‌کنه (`update/Updater.kt`) و با PackageInstaller
   نصب می‌کنه؛ اگه اندروید تپ بخواد، اعلان «نسخهٔ تازهٔ مدار آماده‌ست» میاد. لینک نصب اول/دستی:
   `https://github.com/mohammad100afghahi-ctrl/Planner/releases/latest/download/madar.apk`.
@@ -1290,3 +1299,18 @@ ui-shell.js و `cron.alter_job(2, active := true)`. پرس‌وجوهای تاز
   بسته» آورد. پنهان شدن ردیف فقط با `RulesTest` (کانال واقعی روی شبیه‌ساز تست نشد). release 1.19 با اسکن Play Protect امتحان نشد (فقط منطق
   Kotlin عوض شد، مانیفست و سرویس نه). harness: گوشی ۳۷۵×۸۱۲ (هر سه پوسته) «نسخهٔ اپ ۱٫۱۸ · نسخهٔ سایت ۱۴۵» با سلام ساختگی؛ دسکتاپ
   ۱۲۸۰×۸۰۰ «نسخهٔ سایت ۱۴۵». **تست نشده:** صفحه‌های واقعی Play، گوشی کاربر، کانال واقعی اپ ↔ سایت برای خط نسخه.
+
+## 2026-12-08 (دوم) — Play Protect فایل 1.19 رو بست؛ 1.18 دوباره «latest» (Claude)
+
+- کاربر (دو اسکرین‌شات): Manage apps & device حالا باز می‌شه؛ صفحهٔ Play Protect «1 harmful app found — مدار — Uninstall» («Apps scanned 1 day
+  ago»)، و موقع آپدیت خود مدار پنجرهٔ «Harmful app blocked — This app may be harmful».
+- **داوری امروز Google روی شبیه‌ساز** (`verifier_verify_adb_installs 1`، فایل‌های خود GitHub): 1.10 و 1.15 رد شدن؛ **1.17 بسته** (دیروز رد
+  شده بود)؛ 1.18 رد شد؛ **1.19 بسته**. مانیفست 1.15 تا 1.19 (به‌جز نسخه) یکیه. یه ساخت تازه از همون کد 1.19 با شمارهٔ دیگه (منتشر نشد) رد شد.
+  یعنی داوری مال هر فایله و ممکنه بعداً عوض بشه (1.17)، نه مال یه تغییر مشخص کد. «More details» فقط «This app may be harmful» می‌گه.
+- راهنمای Google (developers.google.com/android/play-protect/warning-dev-guidance): اپ بیرون Play با دسترس‌پذیری «پرخطر» حساب می‌شه؛ راه
+  رسمی فرم اعتراضه (support.google.com/googleplay/android-developer/contact/protectappeals: اسم بسته، SHA-256 فایل روی VirusTotal، توضیح؛
+  جواب نمی‌دن و تصمیم نهاییه). اعتراض کار خود کاربره (ایمیل خودش)؛ فعلاً لازم نشد چون 1.18 رد می‌شه.
+- **کار شده:** `android-v21` prerelease و `android-v20` latest (چک شد: `releases/latest` و لینک دانلود → v20). `tests/android/play-protect.sh`
+  (نصب با چک Google روی شبیه‌ساز، «Got it» نه «Install anyway»؛ روی v21 «BLOCKED» و روی v20 «passed» امتحان شد). قانون انتشار در «راهنمای کار».
+- **تست نشده:** اینکه گوشی کاربر الان کدوم نسخه رو داره و اسکن دوباره کارت رو پاک می‌کنه یا نه؛ اینکه 1.18 بعداً هم سالم بمونه.
+
