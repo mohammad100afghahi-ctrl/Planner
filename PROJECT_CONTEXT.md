@@ -1341,3 +1341,14 @@ ui-shell.js و `cron.alter_job(2, active := true)`. پرس‌وجوهای تاز
 - راه‌ها به کاربر گفته شد: فرم اعتراض (بسته `app.madar`، SHA-256 فایل 1.20 روی VirusTotal، توضیح صادقانه بدون اطلاعات شخصی)؛ یا موندن با
   هشدار؛ یا Google Play. شبیه‌ساز خاموش، `verifier_verify_adb_installs` = 0.
 
+
+## 2026-12-08 (پنجم) — play-protect.sh بسته‌تر شد (بازبینی امنیتی خودکار، Claude)
+
+- دو ایراد بازبینی: (۱) اگه خوندن صفحه (`uiautomator dump`) وسط نصب شکست می‌خورد، اون دور «دیالوگی نیست» حساب می‌شد و نصب موفق می‌تونست
+  «passed» بگیره؛ (۲) `dismiss` اولین دکمهٔ «Got it» یا «Don't send» رو می‌زد، مهم نبود کدوم دیالوگ دیده شده.
+- حالا: هر نگاه یه dump تازه‌ست (سه بار تلاش)؛ صفحهٔ ناخونا یا پنجرهٔ ناشناس Play وسط نصب = ERROR (exit 2)، هیچ‌وقت passed. `dismiss` فقط
+  دکمه‌ای با همون اسم دقیق و فقط یکی رو توی پنجرهٔ Play می‌زنه و بعد صبر می‌کنه صفحه از Play خالی بشه. دیالوگ «security check» جامونده از
+  اجرای قبلی هم بسته می‌شه؛ Play Store باز روی صفحه با Home کنار می‌ره.
+- تست روی شبیه‌ساز `medium_phone`: 1.20 → BLOCKED (exit 1)؛ 1.18 → passed؛ Play Store باز قبل از اجرا → passed؛ dump شکسته وسط نصب کند (با
+  adb جعلی توی scratchpad) → ERROR (exit 2)؛ دیالوگ «Send app for a security check?» جامونده → «Don't send» زده شد و 1.18 passed. تنظیم
+  `verifier_verify_adb_installs` هر بار برگشت. **تست نشده:** دیالوگ «security check» که وسط نصب بیاد (همون تشخیص و `dismiss` بالا رو داره).
