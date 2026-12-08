@@ -42,7 +42,13 @@ function lockOnMessage(data){
     return lockOnMessage(p.data.join(''));
   }
   // remembered on this device: an app that has connected before is new enough (see lockConnectCard)
-  if(m.type === 'hello'){ try{ localStorage.setItem(LOCK_APP_KEY, String(m.version || 1)); }catch(_e){} widgetPortUp(); return; }
+  if(m.type === 'hello'){
+    try{ localStorage.setItem(LOCK_APP_KEY, String(m.version || 1)); }catch(_e){}
+    // shown at the bottom of settings; an app before 1.18 only says its code (versionName is always 1.<code − 2>)
+    madarVersion.app = m.name || (m.version > 2 ? `1.${m.version - 2}` : '');
+    if(state.view === 'settings') render();
+    widgetPortUp(); return;
+  }
   // madar://lock while the page is up (the icon's shortcut, the warning notification)
   // a widget opens Madar at its own view (android …/widget/WidgetOpenActivity)
   if(m.type === 'open'){ if(['lock', 'today', 'brief'].includes(m.view)) navigateTo(m.view); return; }

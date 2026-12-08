@@ -38,7 +38,7 @@ object LockOps {
     "rule.put" -> putRule(c, a)
     "rule.remove" -> {
       val old = LockStore.rules(c).firstOrNull { it.key == a.getString("key") } ?: return state(c)
-      gate(c, op, true, "«${plainName(old.label)}» از فهرست بسته‌ها برداشته بشه") { LockStore.remove(c, old) }
+      gate(c, op, true, "«${plainName(old.label)}» از فهرست بسته‌ها برداشته بشه") { LockStore.remove(c, old); LockStore.yours(c, old) }
     }
     "open.close" -> { LockStore.setOpenUntil(c, 0); state(c) }
     "phone.lock" -> {
@@ -117,6 +117,7 @@ object LockOps {
     val what = if (old == null) "" else "«${plainName(old.label)}» بشه ${describe(new)} (الان: ${describe(old)})"
     return gate(c, "rule.put", loosens(old, new), what) {
       LockStore.put(c, new)
+      LockStore.yours(c, new)
       // the site is the first way around a closed app: it goes on the list with it, as rows of their own
       if (old == null && new.kind == Kind.APP) {
         Families.of(new.target)?.domains.orEmpty().forEach { d ->

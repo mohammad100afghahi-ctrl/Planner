@@ -29,6 +29,7 @@ object LockStore {
   private const val USED = "used"
   private const val STOPS = "stops"
   private const val STORE_KNOWN = "store_known"
+  private const val STORE_CLOSED = "store_closed"
   const val MIN_PASSWORD = 6
   private const val RESET_AFTER_MS = 7 * 24 * 3600_000L
 
@@ -60,12 +61,18 @@ object LockStore {
 
   fun remove(context: Context, rule: Rule) = save(context, rules(context).filter { it.key != rule.key })
 
+  fun removeApps(context: Context, packages: Set<String>) =
+    save(context, rules(context).filter { !(it.kind == Kind.APP && it.target in packages) })
+
   private fun save(context: Context, rules: List<Rule>) {
     // «بدون نصب تازه»: what is on the phone when the first such rule is made is not new (StoreWatch)
     val wasNoInstall = LockStore.rules(context).any { it.mode == Mode.NO_INSTALL }
     val isNoInstall = rules.any { it.mode == Mode.NO_INSTALL }
     if (isNoInstall && !wasNoInstall) setStoreKnown(context, Phone.launchable(context).map { it.pkg }.toSet())
-    if (!isNoInstall && wasNoInstall) setStoreKnown(context, emptySet())
+    if (!isNoInstall && wasNoInstall) {
+      setStoreKnown(context, emptySet())
+      setStoreClosed(context, emptySet())
+    }
     val arr = JSONArray()
     rules.forEach {
       arr.put(
@@ -82,6 +89,17 @@ object LockStore {
   fun storeKnown(context: Context): Set<String> = prefs(context).getStringSet(STORE_KNOWN, emptySet()).orEmpty().toSet()
 
   fun setStoreKnown(context: Context, packages: Set<String>) = prefs(context).edit { putStringSet(STORE_KNOWN, packages) }
+
+  /** The apps StoreWatch closed itself (not the user): their rule goes with them when they are uninstalled. */
+  fun storeClosed(context: Context): Set<String> = prefs(context).getStringSet(STORE_CLOSED, emptySet()).orEmpty().toSet()
+
+  fun setStoreClosed(context: Context, packages: Set<String>) = prefs(context).edit { putStringSet(STORE_CLOSED, packages) }
+
+  /** A rule the user changed or removed is theirs from then on, not one StoreWatch takes back on uninstall. */
+  fun yours(context: Context, rule: Rule) {
+    val closed = storeClosed(context)
+    if (rule.kind == Kind.APP && rule.target in closed) setStoreClosed(context, closed - rule.target)
+  }
 
   // ---- whole-phone lock and what stays open in it
 

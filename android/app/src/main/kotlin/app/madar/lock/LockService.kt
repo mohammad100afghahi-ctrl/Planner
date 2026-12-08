@@ -45,7 +45,10 @@ class LockService : AccessibilityService() {
   private var lastLimited = emptyList<String>()
   private var lastStop: Pair<String, Long> = "" to 0L
 
-  /** A newly installed app (not an update): «بدون نصب تازه» closes it if a store got it (StoreWatch). */
+  /**
+   * An app installed or removed (not an update): «بدون نصب تازه» closes it if a store got it, and drops the rule it
+   * made once the app is gone (StoreWatch).
+   */
   private val installs = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
       if (!intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) main.post { reloadInstalled() }
@@ -56,7 +59,7 @@ class LockService : AccessibilityService() {
     instance = this
     screen = BlockScreen(this)
     ContextCompat.registerReceiver(
-      this, installs, IntentFilter(Intent.ACTION_PACKAGE_ADDED).apply { addDataScheme("package") }, ContextCompat.RECEIVER_NOT_EXPORTED,
+      this, installs, IntentFilter(Intent.ACTION_PACKAGE_ADDED).apply { addAction(Intent.ACTION_PACKAGE_REMOVED); addDataScheme("package") }, ContextCompat.RECEIVER_NOT_EXPORTED,
     )
     reloadInstalled()
     tick()
@@ -76,7 +79,7 @@ class LockService : AccessibilityService() {
     when (event.eventType) {
       AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
         val pkg = event.packageName?.toString() ?: return
-        if (pkg in browsers || Guard.watches(pkg)) scan(250) else scan(1200)
+        if (pkg in browsers || Guard.near(pkg)) scan(250) else scan(1200)
       }
       else -> scan(30)
     }
@@ -161,7 +164,7 @@ class LockService : AccessibilityService() {
 
   private fun check(w: AccessibilityWindowInfo, root: AccessibilityNodeInfo, pkg: String, limited: MutableSet<String>): Hit? {
     if (pkg == packageName) return null
-    if (Guard.watches(pkg) && LockStore.guarded(this) && Guard.tampering(this, root)) return Hit.Tampering
+    if (Guard.watches(this, pkg) && LockStore.guarded(this) && Guard.tampering(this, root)) return Hit.Tampering
     val now = LockClock.now(this)
     if (now < LockStore.openUntil(this)) return null
 

@@ -60,7 +60,7 @@ object LockBridge {
     channel = s ?: session
     Log.i(TAG, "channel ready")
     // the first message hands the page its port
-    send(JSONObject().put("type", "hello").put("version", BuildConfig.VERSION_CODE))
+    send(JSONObject().put("type", "hello").put("version", BuildConfig.VERSION_CODE).put("name", BuildConfig.VERSION_NAME))
   }
 
   fun receive(s: CustomTabsSession?, message: String) {

@@ -83,6 +83,12 @@ object Stores {
    */
   fun fresh(installedBy: Map<String, String?>, stores: Set<String>, known: Set<String>, ruled: Set<String>, alwaysOpen: Set<String>): List<String> =
     installedBy.filter { (pkg, by) -> by in stores && pkg !in known && pkg !in ruled && pkg !in alwaysOpen }.keys.sorted()
+
+  /**
+   * The apps NO_INSTALL [closed] that are no longer on the phone: their rule goes, and installing them again is new
+   * again. Nothing, while the list of what is on the phone is empty (it can't be read yet).
+   */
+  fun gone(closed: Set<String>, onPhone: Set<String>): Set<String> = if (onPhone.isEmpty()) emptySet() else closed - onPhone
 }
 
 object Sites {

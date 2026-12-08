@@ -76,5 +76,8 @@ class RulesTest {
     assertEquals(listOf("new.game"), Stores.fresh(by, setOf(Stores.PLAY), known = setOf("old.app"), ruled = setOf("closed.app"), alwaysOpen = setOf("allowed.app")))
     assertEquals(listOf("galaxy.app", "new.game"), Stores.fresh(by, Stores.packages, setOf("old.app"), setOf("closed.app"), setOf("allowed.app")))
     assertTrue(Stores.fresh(by, emptySet(), emptySet(), emptySet(), emptySet()).isEmpty())
+    // an app it closed and that was uninstalled takes its rule along; an unreadable (empty) phone list removes nothing
+    assertEquals(setOf("removed.game"), Stores.gone(setOf("new.game", "removed.game"), onPhone = setOf("new.game", "old.app")))
+    assertTrue(Stores.gone(setOf("new.game"), onPhone = emptySet()).isEmpty())
   }
 }

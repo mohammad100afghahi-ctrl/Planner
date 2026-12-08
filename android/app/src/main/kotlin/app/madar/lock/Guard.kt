@@ -16,10 +16,18 @@ object Guard {
   private val pages = listOf(
     "com.android.settings", "com.samsung.accessibility", "com.samsung.android.lool", "com.samsung.android.sm",
     "com.google.android.packageinstaller", "com.android.packageinstaller", "com.samsung.android.packageinstaller",
-    "com.google.android.permissioncontroller", "com.android.permissioncontroller", "com.android.vending",
+    "com.google.android.permissioncontroller", "com.android.permissioncontroller",
   )
 
-  fun watches(pkg: String) = pkg in pages
+  /** Pages worth a quick look (cheap: no call to Android). */
+  fun near(pkg: String) = pkg in pages || pkg == Stores.PLAY
+
+  /**
+   * Play can remove Madar itself (Play Protect's «Uninstall» on its own card in «Manage apps & device»), so its
+   * pages are watched only while uninstall protection is off. With it on Android refuses the uninstall anyway, and
+   * watching Play then only closed «Manage apps & device» — app updates — whenever that card showed Madar.
+   */
+  fun watches(context: Context, pkg: String) = pkg in pages || (pkg == Stores.PLAY && !adminOn(context))
 
   private val off = Regex(
     "force[ -]?stop|uninstall|توقف اجباری|اجبار به توقف|حذف نصب|لغو نصب|إيقاف إجباري|إلغاء التثبيت|إزالة التثبيت|" +

@@ -169,6 +169,24 @@ function backupStatusText(){
   const last = lastBackupDownload();
   return !state.backups ? 'در حال بررسی…' : last ? `آخرین دانلود: ${backupWhen(last.createdAt)}` : 'هنوز هیچ فایل پشتیبانی دانلود نکردی';
 }
+/* the bottom line of settings: which Madar this is. The phone app's version comes with its hello over the
+   lock's channel (ui-lock.js, LockBridge.kt); the site's is the service worker's cache (sw.js CACHE_NAME). */
+const madarVersion = { app:'', site:'', asked:false };
+function versionLine(){
+  if(!madarVersion.asked && 'caches' in window){
+    madarVersion.asked = true;
+    caches.keys().then(keys => {
+      const n = Math.max(0, ...keys.map(k => +((/^medar-shell-v(\d+)$/.exec(k) || [])[1] || 0)));
+      if(n){ madarVersion.site = String(n); if(state.view === 'settings') render(); }
+    }).catch(() => {});
+  }
+  const text = [
+    madarVersion.app && `نسخهٔ اپ ${fd(madarVersion.app).replace(/\./g, '٫')}`,
+    madarVersion.site && `نسخهٔ سایت ${fd(madarVersion.site)}`,
+  ].filter(Boolean).join(' · ');
+  return text ? `<p class="text-center text-[10px] font-bold text-slate-600" dir="rtl">${text}</p>` : '';
+}
+
 function renderSettingsDesktop(){
   const p = pushInfo();
   const busy = state.backupBusy ? 'disabled' : '';
@@ -250,6 +268,7 @@ function renderSettingsDesktop(){
           </div>
         </div>
       </section>
+      ${versionLine()}
     </div>`;
   return deskMain({ header, body });
 }
@@ -356,6 +375,7 @@ function renderSettingsMobile(){
         </section>
         <div class="pt-4 pb-10 space-y-3">
           <button type="button" onclick="signOut()" class="w-full py-4 bg-slate-900 border border-slate-800 rounded-2xl text-xs font-black text-slate-400">خروج از حساب کاربری</button>
+          ${versionLine()}
         </div>
       </div>
     </main>`;
