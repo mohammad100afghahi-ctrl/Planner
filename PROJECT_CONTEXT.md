@@ -20,11 +20,13 @@
 
 هر جلسه که کاری تموم شد یا ترتیب عوض شد، همین بخش رو به‌روز کن. بخش شخصی‌ترش اول CLAUDE.local.md ـه.
 
-**تازه‌ترین (۲۰۲۶-۱۲-۰۸، دوم): Play Protect فایل 1.19 رو روی گوشی کاربر بست → نسخهٔ آپدیت دوباره 1.18 (`android-v20`) شد.**
-`android-v21` (1.19) prerelease شد و `android-v20` (1.18) «latest»، پس اپ و لینک نصب 1.18 رو می‌دن. کد main همون 1.19 ـه (versionCode 21)؛
-انتشار بعدی (۲۲ به بالا) تغییر 1.19 رو هم می‌بره. Google هر فایل رو جدا داوری می‌کنه (جزئیات پایین، ۲۰۲۶-۱۲-۰۸ دوم)؛ **هر release گوشی قبل از
-«latest» شدن با `tests/android/play-protect.sh` چک بشه.** **منتظر:** کاربر بگه پایین تنظیمات چه نسخه‌ای نوشته؛ اگه ۱٫۱۸ ـه Play Protect رو دوباره
-اسکن کنه (دکمهٔ فلش گرد بالا) و بگه کارت «harmful app» رفت یا نه.
+**تازه‌ترین (۲۰۲۶-۱۲-۰۸، سوم): اپ 1.20 (`android-v22`، 40efdaf) — همون کد 1.19 با ساخت تازه، چون فایل 1.19 رو Play Protect بسته بود.**
+گوشی کاربر 1.19 (فایل بسته‌شده) رو داشت و اپ فقط نسخهٔ بالاتر می‌گیره، پس 1.20 ساخته شد. `android-v21` prerelease مونده. **`release.sh` حالا
+خودش `tests/android/play-protect.sh` رو روی APK ساخته‌شده اجرا می‌کنه و اگه رد نشد منتشر نمی‌کنه** (شبیه‌ساز `medium_phone` باید روشن باشه؛
+اسکریپت فقط روی `emulator-*` کار می‌کنه). Google هر فایل رو جدا داوری می‌کنه (پایین، ۲۰۲۶-۱۲-۰۸ دوم). **منتظر:** کاربر 1.20 رو بگیره و Play Protect
+رو دوباره اسکن کنه (دکمهٔ فلش گرد بالا) و بگه کارت «harmful app» رفت یا نه.
+
+**(۲۰۲۶-۱۲-۰۸، دوم): Play Protect فایل 1.19 رو روی گوشی کاربر بست → نسخهٔ آپدیت موقتاً دوباره 1.18 (`android-v20`) شد.**
 
 **(۲۰۲۶-۱۲-۰۸، اول): «قفل» بعد از 1.17 روی گوشی کاربر — اپ 1.19 (`android-v21`، abe7fb3)، sw v145.**
 کاربر گزارش داد: بستن برنامهٔ تازه از Play کار می‌کنه؛ «Payments & subscriptions» بازه ولی «Manage apps & device» بسته می‌شه؛ اپی که نصب و
@@ -325,9 +327,10 @@ gate?, card, overlay?, summary?})` + `sql/hooshavar_<اسم>.sql` (خط‌های
   از سایت میان، پس **تغییر سایت نسخهٔ تازهٔ اپ نمی‌خواد.** فقط کد بومی (`android/`) با انتشار به گوشی می‌رسه.
 - انتشار: versionCode (و versionName) در `android/version.properties` بالا → commit و پوش → `android/release.sh
   "یادداشت"`. اسکریپت امضا رو با assetlinks مقایسه می‌کنه و release `android-v<code>` با `madar.apk` می‌سازه.
-  **قبلش** APK ساخته‌شده (`app/build/outputs/apk/release/app-release.apk`، همون فایلی که بالا می‌ره) رو روی شبیه‌ساز با
-  `tests/android/play-protect.sh` چک کن؛ اگه «BLOCKED» شد منتشرش نکن (یه ساخت تازه یا علتش). اگه بعد از انتشار روی گوشی بسته شد:
-  `gh release edit android-v<N> --prerelease --latest=false` و نسخهٔ قبلی سالم `--latest` (اپ فقط نسخهٔ بالاتر از خودش رو می‌گیره).
+  **قبلش شبیه‌ساز `medium_phone` رو روشن کن:** `release.sh` خودش APK ساخته‌شده رو با `tests/android/play-protect.sh` (چک نصب Google) امتحان
+  می‌کنه و اگه «passed» نشد منتشر نمی‌کنه (یه ساخت تازه از همون کد معمولاً رد می‌شه). اگه بعد از انتشار روی گوشی بسته شد:
+  `gh release edit android-v<N> --prerelease --latest=false` و نسخهٔ قبلی سالم `--latest`؛ ولی اپ فقط نسخهٔ بالاتر از خودش رو می‌گیره، پس
+  کسی که فایل بسته‌شده رو (با «Install anyway») نصب کرده فقط با یه نسخهٔ بالاتر و سالم درمیاد.
   اپ موقع باز شدن و هر ۱۲ ساعت `releases/latest` رو چک می‌کنه (`update/Updater.kt`) و با PackageInstaller
   نصب می‌کنه؛ اگه اندروید تپ بخواد، اعلان «نسخهٔ تازهٔ مدار آماده‌ست» میاد. لینک نصب اول/دستی:
   `https://github.com/mohammad100afghahi-ctrl/Planner/releases/latest/download/madar.apk`.
@@ -1313,4 +1316,8 @@ ui-shell.js و `cron.alter_job(2, active := true)`. پرس‌وجوهای تاز
 - **کار شده:** `android-v21` prerelease و `android-v20` latest (چک شد: `releases/latest` و لینک دانلود → v20). `tests/android/play-protect.sh`
   (نصب با چک Google روی شبیه‌ساز، «Got it» نه «Install anyway»؛ روی v21 «BLOCKED» و روی v20 «passed» امتحان شد). قانون انتشار در «راهنمای کار».
 - **تست نشده:** اینکه گوشی کاربر الان کدوم نسخه رو داره و اسکن دوباره کارت رو پاک می‌کنه یا نه؛ اینکه 1.18 بعداً هم سالم بمونه.
+- **ادامه (همون روز):** کاربر گفت 1.19 روی گوشیش نصبه (فایل بسته‌شده). اپ 1.20 (`android-v22`، 40efdaf، فقط versionCode/Name عوض شد) با
+  `release.sh` تازه منتشر شد: چک Play Protect «passed»، فایل GitHub همون sha (2c8aa0e3…)، `releases/latest` = v22. روی شبیه‌ساز مسیر گوشی کاربر:
+  1.19 نصب (با چک خاموش) ← آپدیت به فایل GitHub 1.20 با چک روشن ← Success بی‌دیالوگ؛ اسکن کامل Play Protect «No harmful apps found».
+  `play-protect.sh` حالا فقط روی `emulator-*` اجرا می‌شه (اپ رو پاک می‌کنه؛ تلویزیون یا گوشی ممکنه روی adb باشن). **تست نشده:** گوشی کاربر.
 
