@@ -333,7 +333,7 @@ object Widgets {
     }
     head(c, v, R.drawable.wi_lock, R.color.w_rose, "قفل امروز", note)
     if (!Phone.serviceOn(c)) return empty(v, "قفل خاموشه")
-    val rules = LockStore.rules(c)
+    val rules = LockStore.listed(c)
     // a closed app's site is on the list as a row of its own (LockOps): once is enough here
     val withApp = rules.filter { it.kind == RuleKind.APP }.flatMap { Families.of(it.target)?.domains.orEmpty() }.toSet()
     val mod = LockClock.minuteOfDay(c, now)

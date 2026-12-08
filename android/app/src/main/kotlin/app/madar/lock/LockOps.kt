@@ -86,7 +86,7 @@ object LockOps {
       .put("waitMs", LockStore.waitMs(c))
       .put("stops", LockStore.stopsToday(c))
       .put("minPassword", LockStore.MIN_PASSWORD)
-      .put("rules", JSONArray(LockStore.rules(c).map { rule(c, it) }))
+      .put("rules", JSONArray(LockStore.listed(c).map { rule(c, it) }))
       // the stores that can be «بدون نصب تازه» (Mode.NO_INSTALL); an app without this has no such mode
       .put("stores", JSONArray(Stores.packages.toList()))
       .put("alwaysOpen", JSONArray(LockStore.alwaysOpen(c).map { app(c, it, null) }.sortedBy { it.getString("label").lowercase() }))

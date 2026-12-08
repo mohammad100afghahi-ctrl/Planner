@@ -85,10 +85,11 @@ object Stores {
     installedBy.filter { (pkg, by) -> by in stores && pkg !in known && pkg !in ruled && pkg !in alwaysOpen }.keys.sorted()
 
   /**
-   * The apps NO_INSTALL [closed] that are no longer on the phone: their rule goes, and installing them again is new
-   * again. Nothing, while the list of what is on the phone is empty (it can't be read yet).
+   * The rules to list: one NO_INSTALL [closed] for an app that is no longer on the phone stays (getting the app again,
+   * from anywhere, finds it closed) but isn't shown. All of them while the list of what is on the phone is empty.
    */
-  fun gone(closed: Set<String>, onPhone: Set<String>): Set<String> = if (onPhone.isEmpty()) emptySet() else closed - onPhone
+  fun listed(rules: List<Rule>, closed: Set<String>, onPhone: Set<String>): List<Rule> =
+    if (onPhone.isEmpty()) rules else rules.filterNot { it.kind == Kind.APP && it.target in closed && it.target !in onPhone }
 }
 
 object Sites {

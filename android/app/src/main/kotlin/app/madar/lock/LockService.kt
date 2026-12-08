@@ -45,10 +45,7 @@ class LockService : AccessibilityService() {
   private var lastLimited = emptyList<String>()
   private var lastStop: Pair<String, Long> = "" to 0L
 
-  /**
-   * An app installed or removed (not an update): «بدون نصب تازه» closes it if a store got it, and drops the rule it
-   * made once the app is gone (StoreWatch).
-   */
+  /** A newly installed app (not an update): «بدون نصب تازه» closes it if a store got it (StoreWatch). */
   private val installs = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
       if (!intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) main.post { reloadInstalled() }
@@ -59,7 +56,7 @@ class LockService : AccessibilityService() {
     instance = this
     screen = BlockScreen(this)
     ContextCompat.registerReceiver(
-      this, installs, IntentFilter(Intent.ACTION_PACKAGE_ADDED).apply { addAction(Intent.ACTION_PACKAGE_REMOVED); addDataScheme("package") }, ContextCompat.RECEIVER_NOT_EXPORTED,
+      this, installs, IntentFilter(Intent.ACTION_PACKAGE_ADDED).apply { addDataScheme("package") }, ContextCompat.RECEIVER_NOT_EXPORTED,
     )
     reloadInstalled()
     tick()

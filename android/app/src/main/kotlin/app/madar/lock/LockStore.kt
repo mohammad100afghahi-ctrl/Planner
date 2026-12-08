@@ -61,18 +61,16 @@ object LockStore {
 
   fun remove(context: Context, rule: Rule) = save(context, rules(context).filter { it.key != rule.key })
 
-  fun removeApps(context: Context, packages: Set<String>) =
-    save(context, rules(context).filter { !(it.kind == Kind.APP && it.target in packages) })
+  /** The rules the page and the widget show: an uninstalled app StoreWatch closed is still closed, just not listed. */
+  fun listed(context: Context): List<Rule> =
+    Stores.listed(rules(context), storeClosed(context), Phone.launchable(context).map { it.pkg }.toSet())
 
   private fun save(context: Context, rules: List<Rule>) {
     // «بدون نصب تازه»: what is on the phone when the first such rule is made is not new (StoreWatch)
     val wasNoInstall = LockStore.rules(context).any { it.mode == Mode.NO_INSTALL }
     val isNoInstall = rules.any { it.mode == Mode.NO_INSTALL }
     if (isNoInstall && !wasNoInstall) setStoreKnown(context, Phone.launchable(context).map { it.pkg }.toSet())
-    if (!isNoInstall && wasNoInstall) {
-      setStoreKnown(context, emptySet())
-      setStoreClosed(context, emptySet())
-    }
+    if (!isNoInstall && wasNoInstall) setStoreKnown(context, emptySet())
     val arr = JSONArray()
     rules.forEach {
       arr.put(
@@ -90,12 +88,12 @@ object LockStore {
 
   fun setStoreKnown(context: Context, packages: Set<String>) = prefs(context).edit { putStringSet(STORE_KNOWN, packages) }
 
-  /** The apps StoreWatch closed itself (not the user): their rule goes with them when they are uninstalled. */
+  /** The apps StoreWatch closed itself (not the user): their row isn't listed while they are uninstalled. */
   fun storeClosed(context: Context): Set<String> = prefs(context).getStringSet(STORE_CLOSED, emptySet()).orEmpty().toSet()
 
   fun setStoreClosed(context: Context, packages: Set<String>) = prefs(context).edit { putStringSet(STORE_CLOSED, packages) }
 
-  /** A rule the user changed or removed is theirs from then on, not one StoreWatch takes back on uninstall. */
+  /** A rule the user changed or removed is theirs from then on, listed like any other. */
   fun yours(context: Context, rule: Rule) {
     val closed = storeClosed(context)
     if (rule.kind == Kind.APP && rule.target in closed) setStoreClosed(context, closed - rule.target)
