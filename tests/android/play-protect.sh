@@ -11,6 +11,9 @@
 # on the phone (PROJECT_CONTEXT.md, 2026-12-08). A pass is only today's verdict; Google can flag a file later.
 set -uo pipefail
 apk="${1:?usage: play-protect.sh <apk>}"
+# an emulator only: this uninstalls the app, and a phone or TV may be on adb too
+export ANDROID_SERIAL="${ANDROID_SERIAL:-$(adb devices | awk '$1 ~ /^emulator-/ && $2 == "device" { print $1; exit }')}"
+[[ $ANDROID_SERIAL == emulator-* ]] || { echo "no emulator running (start medium_phone): Play Protect not checked"; exit 2; }
 [[ -f $apk ]] || { echo "no such file: $apk"; exit 2; }
 aapt="$(ls -d ~/Library/Android/sdk/build-tools/*/ | tail -1)aapt"
 pkg=$("$aapt" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")

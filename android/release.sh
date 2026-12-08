@@ -4,7 +4,7 @@
 #
 #   1. bump versionCode (+ versionName) in android/version.properties
 #   2. commit and push
-#   3. android/release.sh "short note about what changed"
+#   3. start the medium_phone emulator (the Play Protect check), then android/release.sh "short note about what changed"
 #
 # The signing key is outside the repo (~/Projects/Madar-signing, or $MADAR_SIGNING_DIR).
 set -euo pipefail
@@ -42,6 +42,13 @@ cert=$("$apksigner" verify --print-certs "$apk" | sed -n 's/.*SHA-256 digest: //
 trusted=$(tr -d ':' < assetlinks.json | grep -o '[0-9A-F]\{64\}' | head -1)
 if [ -z "$cert" ] || [ "$cert" != "$trusted" ]; then
   echo "APK certificate ($cert) doesn't match assetlinks.json ($trusted)" >&2
+  exit 1
+fi
+
+# Play Protect blocked 1.16, 1.17 and 1.19 on the phone: nothing is published that its install check doesn't pass today
+# (needs the medium_phone emulator running; tests/android/play-protect.sh).
+if ! ../tests/android/play-protect.sh "$apk"; then
+  echo "Play Protect didn't pass this APK (or couldn't be asked): not published" >&2
   exit 1
 fi
 
