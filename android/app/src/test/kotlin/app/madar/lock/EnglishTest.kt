@@ -65,6 +65,12 @@ class EnglishTest {
     assertEquals(English.NONE, English.sync(moved, 30, 5, at("2026-12-15T09:00"), zone).restNext)
     // the week comes: it takes over
     assertEquals(1, English.settle(moved, at("2026-12-19T08:00"), zone).rest)
+    // its week has come and the site sends the same day before anything settled: it stays the rest day
+    val kept = English.sync(moved, 30, 1, at("2026-12-19T08:00"), zone)
+    assertEquals(1, kept.rest)
+    assertEquals(English.NONE, kept.restNext)
+    assertFalse(English.closed(kept, at("2026-12-21T09:00"), zone)) // Monday rests
+    assertTrue(English.closed(kept, at("2026-12-25T09:00"), zone)) // Friday doesn't any more
   }
 
   @Test fun lowerGoalWaitsForOff() {

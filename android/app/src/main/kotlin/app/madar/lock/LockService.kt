@@ -195,7 +195,7 @@ class LockService : AccessibilityService() {
     if (isBrowser) {
       if (pkg in LockStore.alwaysOpen(this)) return true
       if (host != null) return false
-      return inMadarTask(w) || pageTitle(w, root) == getString(R.string.app_name)
+      return inMadarTask(w, pkg) || pageTitle(w, root) == getString(R.string.app_name)
     }
     // parts of the system with no icon of their own (permission questions, file pickers…) stay
     return pkg in essentials || pkg in LockStore.alwaysOpen(this) || pkg !in labels
@@ -205,14 +205,20 @@ class LockService : AccessibilityService() {
    * Madar's own page: the browser window sits in one of Madar's own tasks (the app opened it there,
    * as a verified TWA with no address bar; any other site in it shows one, so [host] isn't null).
    * Chrome 158 no longer gives the page's title to accessibility services, so the title alone
-   * would close Madar itself. The window's task isn't public API: read from its description;
-   * where that's missing, only the title is left.
+   * would close Madar itself. The window's task isn't public API: read from its description, where
+   * it follows the window's title — a title of the app's choosing, so a description with the field
+   * more than once counts as no answer. The task must also show this same browser on top. Where any
+   * of that is missing, only the title is left.
    */
-  private fun inMadarTask(w: AccessibilityWindowInfo): Boolean {
-    val id = TASK.find(w.toString())?.groupValues?.get(1)?.toIntOrNull() ?: return false
+  private fun inMadarTask(w: AccessibilityWindowInfo, pkg: String): Boolean {
+    val found = TASK.findAll(w.toString()).toList()
+    if (found.size != 1) return false
+    val id = found[0].groupValues[1].toIntOrNull() ?: return false
     if (id < 0) return false
     val am = getSystemService(ActivityManager::class.java) ?: return false
-    return am.appTasks.any { runCatching { it.taskInfo.taskId }.getOrNull() == id }
+    return am.appTasks.any { t ->
+      runCatching { t.taskInfo.let { it.taskId == id && it.topActivity?.packageName == pkg } }.getOrDefault(false)
+    }
   }
 
   private fun browserHost(w: AccessibilityWindowInfo, root: AccessibilityNodeInfo, pkg: String): String? {
@@ -343,7 +349,7 @@ class LockService : AccessibilityService() {
 
   companion object {
     private const val TAG = "MadarLock"
-    private val TASK = Regex("""\btaskId=(-?\d+)""")
+    private val TASK = Regex("""taskId=(-?\d+)""")
 
     @Volatile private var instance: LockService? = null
 

@@ -101,7 +101,8 @@ object English {
     val today = appDay(now, zone)
     var n = if (goal > s.goal) s.copy(goal = goal) else s
     n = when (rest) {
-      restOn(n, today) -> n.copy(restNext = NONE, restFrom = "")
+      // the day in force this week (a waiting change whose week has come, too) becomes the rest day itself
+      restOn(n, today) -> n.copy(rest = rest, restNext = NONE, restFrom = "")
       n.restNext -> n
       else -> n.copy(restNext = rest, restFrom = saturday(today).plusDays(7).toString())
     }

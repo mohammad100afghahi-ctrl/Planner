@@ -38,5 +38,11 @@ class TvEnglishTest {
     assertTrue(TvEnglish.closed(moved, at("2026-12-14T09:00"), zone))
     assertFalse(TvEnglish.closed(moved, at("2026-12-21T09:00"), zone))
     assertTrue(TvEnglish.closed(moved, at("2026-12-25T09:00"), zone))
+    // its week has come and the dashboard sends the same day: it stays the rest day
+    val kept = TvEnglish.report(moved, "2026-12-21", 0, 30, 1, at("2026-12-21T09:00"), zone)
+    assertEquals(1, kept.rest)
+    assertEquals(TvEnglish.NONE, kept.restNext)
+    assertFalse(TvEnglish.closed(kept, at("2026-12-28T09:00"), zone)) // next Monday rests
+    assertTrue(TvEnglish.closed(kept, at("2026-12-25T09:00"), zone))
   }
 }
