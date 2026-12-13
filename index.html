@@ -1045,6 +1045,7 @@ async function loadAll(attempt){
     state.englishMisses = misses.data.map(r => ({ day:r.day, reason:r.reason || null, note:r.note || '' }));
     englishTableReady = true;
     enTimerSync();
+    lockEnglishSync();
   } catch(e){
     console.error('load english failed', e);
     if(!state.englishHomework) state.englishHomework = [];
@@ -4903,6 +4904,7 @@ async function saveEnglishSettings(patch, { quiet } = {}){
     rollback: () => { state.englishSettings = before; },
   }));
   enSettingsQueue = run.catch(() => {});
+  lockEnglishSync(); // «اول انگلیسی» on the phone (ui-lock.js)
   try{ await run; } finally { enSettingsPending--; }
 }
 // the time field keeps its focus while it's typed in: no repaint, the value is already on screen
@@ -5135,10 +5137,11 @@ function enTimerSync(){
   if(!x && enTick){ clearInterval(enTick); enTick = null; }
 }
 document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') enTimerSync(); });
-// today's goal for the timer: what's left of it, or the whole goal once it's reached (or nothing is done yet)
+// today's goal for the timer: what's left of it, or the whole goal once it's reached (or nothing is done yet);
+// never less than what the phone's «اول انگلیسی» still waits for (it counts only its own timer: ui-lock.js)
 function enTimerTarget(){
   const goal = enHabitNow().goal, done = enDayMinutes(enAppDay());
-  return done > 0 && done < goal ? goal - done : goal;
+  return Math.max(done > 0 && done < goal ? goal - done : goal, lockEnglishLeft());
 }
 async function enStartSession(){
   if(enRunning()) return;
@@ -5148,9 +5151,10 @@ async function enStartSession(){
   state.enManualOpen = false;
   render();
   enTimerSync();
+  lockEnglishRun('start', x.targetMin);
   await persist(sb.from('english_sessions').insert({ id:x.id, day:x.day, source:'timer', started_at:x.startedAt, target_min:x.targetMin, created_at:x.createdAt }), {
     message: 'جلسه شروع نشد — اینترنتت رو چک کن و دوباره بزن.',
-    rollback: () => { state.englishSessions = state.englishSessions.filter(y => y.id !== x.id); enTimerSync(); },
+    rollback: () => { state.englishSessions = state.englishSessions.filter(y => y.id !== x.id); enTimerSync(); lockEnglishRun('stop'); },
   });
 }
 /* full = the time ran out; otherwise «توقف». Whoever closes the row first
@@ -5158,6 +5162,7 @@ async function enStartSession(){
    update only goes through while ended_at is still empty. */
 async function enFinishSession(x, full){
   if(!x || x.endedAt) return;
+  if(!full) lockEnglishRun('stop'); // the phone ends its own when the time is up
   const end = full ? enDeadline(x) : Math.min(Date.now(), enDeadline(x));
   const minutes = full ? x.targetMin : Math.floor((end - Date.parse(x.startedAt)) / 60_000);
   if(!full && minutes < 1){ // under a minute: nothing to keep

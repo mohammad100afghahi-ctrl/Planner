@@ -82,13 +82,14 @@ object TvLock {
 
   // ---- why a watching app is closed right now, if it is
 
-  enum class Why { LIMIT, HOURS }
+  enum class Why { LIMIT, HOURS, ENGLISH }
 
   fun closed(context: Context, now: Long = TvClock.now(context)): Why? {
     if (now < openUntil(context)) return null
     val s = settings(context)
     if (s.inHours(TvClock.minuteOfDay(context, now))) return Why.HOURS
     if (s.limitMin > 0 && usedMs(context) >= s.limitMin * 60_000L) return Why.LIMIT
+    if (TvEnglish.closed(context, now)) return Why.ENGLISH
     return null
   }
 

@@ -48,6 +48,20 @@ object LockOps {
       state(c)
     }
     "phone.unlock" -> gate(c, op, true, "قفل کل گوشی همین الان باز بشه") { LockStore.setLockUntil(c, 0) }
+    // «اول انگلیسی» (English): the page says what the English page knows and when its timer starts and stops; the phone counts
+    "english.on" -> {
+      if (!Phone.serviceOn(c)) fail("اول «اجازهٔ دیدن پنجره‌ها» رو روشن کن")
+      English.on(c, goal(a), weekday(a))
+      state(c)
+    }
+    "english.off" -> gate(c, op, English.load(c).on, "«اول انگلیسی» خاموش بشه و گوشی دیگه منتظر انگلیسی نمونه") { English.off(c) }
+    "english.sync" -> { English.sync(c, goal(a), weekday(a)); state(c) }
+    "english.start" -> {
+      English.sync(c, goal(a), weekday(a))
+      English.start(c, a.optInt("minutes").takeIf { it in 1..180 } ?: fail("bad minutes"))
+      state(c)
+    }
+    "english.stop" -> { English.stop(c); state(c) }
     "always.add" -> {
       val pkg = a.getString("pkg")
       gate(c, op, phoneLocked(c), "«${plainName(appLabel(c, pkg))}» موقع قفل کل گوشی باز بمونه") { LockStore.setAlwaysOpen(c, LockStore.alwaysOpen(c) + pkg) }
@@ -90,6 +104,7 @@ object LockOps {
       // the stores that can be «بدون نصب تازه» (Mode.NO_INSTALL); an app without this has no such mode
       .put("stores", JSONArray(Stores.packages.toList()))
       .put("alwaysOpen", JSONArray(LockStore.alwaysOpen(c).map { app(c, it, null) }.sortedBy { it.getString("label").lowercase() }))
+      .put("english", English.info(c))
   }
 
   // ---- rules
@@ -135,6 +150,10 @@ object LockOps {
   }
 
   private fun minutes(o: JSONObject) = o.optInt("minutes").takeIf { it in 1..1440 } ?: fail("بین ۱ تا ۱۴۴۰ دقیقه")
+
+  private fun goal(o: JSONObject) = o.optInt("goal").takeIf { it in 1..180 } ?: fail("bad goal")
+
+  private fun weekday(o: JSONObject) = o.optInt("rest", -1).takeIf { it in 0..6 } ?: fail("bad rest day")
 
   private fun clock(m: Int) = m.takeIf { it in 0 until 24 * 60 } ?: fail("bad time")
 

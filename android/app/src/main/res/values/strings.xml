@@ -32,6 +32,11 @@
   <string name="lock_tamper_text">برای خاموش کردن قفل، رمزش رو از صفحهٔ «قفل» مدار بزن.</string>
   <string name="lock_to_madar">برو به مدار</string>
   <string name="lock_ok">باشه</string>
+  <string name="lock_english_title">اول انگلیسی</string>
+  <string name="lock_english_left">%1$s مونده</string>
+  <string name="lock_english_running">تایمر روشنه، %1$s مونده</string>
+  <string name="lock_english_go">شروع انگلیسی</string>
+  <string name="lock_english_back">برگرد به تایمر</string>
   <!-- an app a store «بدون نصب تازه» newly installed, closed at once (lock/StoreWatch) -->
   <string name="lock_new_app_title">«%1$s» نصب شد ولی بسته موند</string>
   <string name="lock_new_app_chip">برنامهٔ تازه از فروشگاه</string>

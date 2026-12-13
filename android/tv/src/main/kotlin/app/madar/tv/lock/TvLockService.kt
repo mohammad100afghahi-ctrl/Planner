@@ -124,6 +124,7 @@ class TvLockService : AccessibilityService() {
     when (TvLock.closed(this, now)) {
       TvLock.Why.LIMIT -> return block(pkg, BlockActivity.LIMIT)
       TvLock.Why.HOURS -> return block(pkg, BlockActivity.HOURS)
+      TvLock.Why.ENGLISH -> return block(pkg, BlockActivity.ENGLISH)
       null -> Unit
     }
     cards(s, now)

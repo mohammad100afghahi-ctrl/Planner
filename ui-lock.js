@@ -47,11 +47,14 @@ function lockOnMessage(data){
     // shown at the bottom of settings; an app before 1.18 only says its code (versionName is always 1.<code − 2>)
     madarVersion.app = m.name || (m.version > 2 ? `1.${m.version - 2}` : '');
     if(state.view === 'settings') render();
-    widgetPortUp(); return;
+    widgetPortUp();
+    lockEnglishHello();
+    return;
   }
   // madar://lock while the page is up (the icon's shortcut, the warning notification)
   // a widget opens Madar at its own view (android …/widget/WidgetOpenActivity)
-  if(m.type === 'open'){ if(['lock', 'today', 'brief'].includes(m.view)) navigateTo(m.view); return; }
+  // the block screen's «شروع انگلیسی» opens the English page (android …/lock/BlockScreen)
+  if(m.type === 'open'){ if(['lock', 'today', 'brief', 'english'].includes(m.view)) navigateTo(m.view); return; }
   if(m.type === 'state'){
     lockSetState(m.data);
     const after = lockLink.after;
@@ -221,6 +224,37 @@ async function lockOpenFor(minutes){
   await lockDo('open.for', { minutes });
 }
 
+/* ---------- «اول انگلیسی» ----------
+   Until today's English is done the phone stays as in «قفل کل گوشی». The phone counts the minutes
+   itself (android …/lock/English.kt): this page only tells it when the English page's timer starts and
+   stops on this phone, and today's goal and rest day; a lower goal or a new rest day can't free today. */
+const lockEnglishArgs = () => ({ goal:Math.min(180, Math.max(1, enHabitNow().goal)), rest:englishSettings().restDay });
+const lockEnglish = () => (lockLink.state && lockLink.state.english) || null;
+function lockEnglishSet(d){ lockSetState(d); if(state.view === 'lock') render(); }
+// the page came up in the app: whatever changed in the English page meanwhile reaches the phone
+function lockEnglishHello(){ lockAsk('state').then(d => { lockSetState(d); lockEnglishSync(); }, () => {}); }
+function lockEnglishSync(){
+  const en = lockEnglish();
+  if(!lockLink.port || !en || !en.on || !englishTableReady) return;
+  const a = lockEnglishArgs();
+  if(a.goal <= en.goal && a.rest === (en.restNext != null ? en.restNext : en.rest)) return;
+  lockAsk('english.sync', a).then(lockEnglishSet, () => {});
+}
+// the English page's timer, on this phone (enStartSession / enFinishSession)
+function lockEnglishRun(op, minutes){
+  if(!lockLink.port || !englishTableReady) return;
+  lockAsk(op === 'start' ? 'english.start' : 'english.stop', op === 'start' ? { ...lockEnglishArgs(), minutes } : {}).then(lockEnglishSet, () => {});
+}
+// what the phone still waits for today, in minutes (the timer asks for at least that much)
+function lockEnglishLeft(){
+  const en = lockEnglish();
+  return en && en.on && en.closed && !en.running ? Math.max(0, en.goal - en.doneMin) : 0;
+}
+async function lockEnglishOn(){
+  if(!englishTableReady){ showSaveError('صفحهٔ انگلیسی هنوز بار نشده؛ چند ثانیه دیگه دوباره بزن'); return; }
+  await lockDo('english.on', lockEnglishArgs());
+}
+
 /* ---------- pieces ---------- */
 function lockAppIcon(src, size = 'w-9 h-9'){
   return src ? `<img src="${ea(src)}" alt="" class="${size} rounded-xl shrink-0">`
@@ -308,6 +342,26 @@ function lockPhoneCard(st, mob){
     <button type="button" onclick="lockAddApp('always')" class="text-[10px] font-black text-indigo-400 mt-3">+ افزودن اپ همیشه باز</button>
     <div class="mt-4">${locked ? lockBtn('باز کردن گوشی', "lockDo('phone.unlock')") : lockBtn('قفل کن', "lockOpenDlg({ kind:'phone', minutes:30 })", true)}</div>`, mob);
 }
+function lockEnglishCard(st, mob){
+  const en = st.english;
+  if(!en) return ''; // an app from before it (1.20 and older)
+  if(!en.on) return lockCard('اول انگلیسی', 'language', `
+    <p class="text-[11px] text-slate-500 leading-relaxed">تا انگلیسی امروز تموم نشده، گوشی مثل «قفل کل گوشی» بسته می‌مونه. فقط تایمر جلسه‌ای که روی همین گوشی بزنی حساب می‌شه.</p>
+    <div class="mt-4">${lockBtn('روشن کن', 'lockEnglishOn()', true)}</div>`, mob);
+  const pct = Math.min(100, Math.round(en.doneMin / en.goal * 100));
+  const [line, cls] = en.restToday ? ['امروز روز استراحته', 'text-slate-400']
+    : !en.closed ? ['امروز انجام شد، گوشی بازه', 'text-emerald-400']
+    : en.running ? [`تایمر روشنه: ${fd(en.doneMin)} از ${fd(en.goal)} دقیقه`, 'text-amber-400']
+    : [`${fd(en.doneMin)} از ${fd(en.goal)} دقیقه، گوشی بسته‌ست`, 'text-rose-400'];
+  return lockCard('اول انگلیسی', 'language', `
+    <p class="text-[11px] font-black ${cls} leading-relaxed mb-2">${line}</p>
+    ${en.restToday ? '' : `<div class="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden"><div class="${en.closed ? 'bg-amber-500' : 'bg-emerald-500'} h-full rounded-full" style="width:${Math.max(3, pct)}%"></div></div>`}
+    ${en.restNext != null ? `<p class="text-[10px] text-slate-500 mt-3">روز استراحت از شنبهٔ بعد می‌شه ${WEEKDAYS_FA[en.restNext]}</p>` : ''}
+    <div class="mt-4 space-y-3">
+      ${en.closed ? lockBtn(en.running ? 'برگرد به تایمر' : 'شروع انگلیسی', "navigateTo('english')", true) : ''}
+      ${lockBtn('خاموش کردن', "lockDo('english.off')")}
+    </div>`, mob, en.closed ? 'border-amber-500/30' : '');
+}
 function lockPasswordCard(st, mob){
   if(!st.password) return '';
   const resetting = st.resetAt > 0;
@@ -341,6 +395,7 @@ function renderLockMobile(){
         ${lockOpenNowCard(st, true)}
         ${lockRulesCard(st, 'APP', true)}
         ${lockRulesCard(st, 'SITE', true)}
+        ${lockEnglishCard(st, true)}
         ${lockPhoneCard(st, true)}
         ${lockPasswordCard(st, true)}`}
     </main>`;
@@ -358,6 +413,7 @@ function renderLockDesktop(){
         ${lockRulesCard(st, 'SITE', false)}
       </div>
       <div class="col-span-4 space-y-8">
+        ${lockEnglishCard(st, false)}
         ${lockPhoneCard(st, false)}
         ${lockPasswordCard(st, false)}
       </div>

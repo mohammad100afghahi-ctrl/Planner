@@ -52,6 +52,7 @@ function tvTick(){
   const html = next ? tvNextBar() : null;
   if(next && html !== tvNextHtml){ next.innerHTML = html; tvNextHtml = html; }
   tvSyncNative();
+  tvEnglishSync();
 }
 
 /* ---------- «بعدی»: what's next today with a time on it ----------
@@ -730,7 +731,7 @@ async function tvApproveConfirm(){
    MadarTV object: tvCall(op, args) is a promise of its answer, and its own
    news comes as events (tvAppEvent). An older app has none, and what needs it
    (cards over other apps, the lock, voice) just isn't there. */
-const tvApp = { seq:0, wait:new Map(), hello:null, synced:'' };
+const tvApp = { seq:0, wait:new Map(), hello:null, synced:'', englishSynced:'' };
 const tvHasApp = () => IN_TV_APP && typeof window.MadarTV === 'object' && !!window.MadarTV && typeof window.MadarTV.postMessage === 'function';
 const tvAppHas = what => !!(tvApp.hello && tvApp.hello[what]);
 function tvCall(op, args = {}, ms = 15000){
@@ -782,6 +783,28 @@ function tvSyncNative(){
   if(key === tvApp.synced) return;
   tvApp.synced = key;
   tvCall('sync', body).catch(() => { tvApp.synced = ''; });
+}
+
+/* «اول انگلیسی» on the TV (android/tv …/lock/TvEnglish.kt): today's minutes from the English page's
+   timer only (not a manual entry or the minimum version), a running one up to its end, and today's
+   goal and rest day. The app keeps its own day and decides; sent only when it changes. */
+const tvEnglishArgs = () => ({ goal:Math.min(180, Math.max(1, enHabitNow().goal)), rest:englishSettings().restDay });
+function tvEnglishSync(){
+  if(!tvAppHas('english') || !englishTableReady) return;
+  const day = enAppDay(), now = Date.now();
+  const doneMin = (state.englishSessions || []).filter(x => x.day === day && x.source === 'timer').reduce((n, x) => n + (x.endedAt
+    ? x.minutes || 0
+    : Math.max(0, Math.min(x.targetMin || 0, Math.floor((now - new Date(x.startedAt).getTime()) / 60_000)))), 0);
+  const body = { day, doneMin, ...tvEnglishArgs() };
+  const key = JSON.stringify(body);
+  if(key === tvApp.englishSynced) return;
+  tvApp.englishSynced = key;
+  tvCall('english', body).catch(() => { tvApp.englishSynced = ''; });
+}
+function tvEnglishOn(){
+  if(!englishTableReady) return showInfoToast('صفحهٔ انگلیسی هنوز بار نشده؛ چند ثانیه دیگه دوباره بزن', { icon:'language', tone:'warn', label:'اول انگلیسی' });
+  tvApp.englishSynced = '';
+  tvLockDo('lock.english', { on:true, ...tvEnglishArgs() }).then(tvEnglishSync);
 }
 
 /* ---------- a task by voice ----------
@@ -1075,11 +1098,25 @@ function renderTvLock(){
           ${tvLockCard('ساعت‌های بسته', '', `
             <div class="flex items-center gap-3 mb-3"><span class="text-xs font-black text-slate-500 w-6">از</span><div class="flex flex-wrap gap-2">${froms.map(m => tvLockChip(`lock-from-${m}`, m < 0 ? 'خاموش' : tvClockLabel(m), (hasHours ? st.from : -1) === m, m < 0 ? 'tvLockSet({from:-1,to:-1})' : `tvLockSet({from:${m},to:${hasHours ? st.to : 7 * 60}})`)).join('')}</div></div>
             ${hasHours ? `<div class="flex items-center gap-3"><span class="text-xs font-black text-slate-500 w-6">تا</span><div class="flex flex-wrap gap-2">${tos.map(m => tvLockChip(`lock-to-${m}`, tvClockLabel(m), st.to === m, `tvLockSet({from:${st.from},to:${m}})`)).join('')}</div></div>` : ''}`)}
+          ${tvEnglishCard(st)}
           ${open ? tvLockCard('باز با رمز', '', tvLockChip('lock-close', 'بستن همین الان', false, "tvLockDo('lock.close')")) : ''}
         </div>
       </div>
     </div>`;
   return tvLockPage('قفل تلویزیون', right, body);
+}
+// «اول انگلیسی»: the watching apps stay closed until today's English is done (an app from before 1.9 has no st.english)
+function tvEnglishCard(st){
+  const en = st.english;
+  if(!en) return '';
+  const sub = !en.on ? '' : en.restToday ? 'امروز روز استراحته' : en.closed ? `${fd(en.doneMin)} از ${fd(en.goal)} دقیقه` : 'امروز انجام شد';
+  return tvLockCard('اول انگلیسی', sub, `
+    <p class="text-xs font-bold text-slate-400 leading-relaxed mb-3 px-1">برنامه‌های تماشا تا تموم شدن انگلیسی امروز بسته می‌مونن؛ فقط تایمر جلسهٔ انگلیسی حساب می‌شه.</p>
+    ${en.restNext != null ? `<p class="text-xs font-bold text-slate-500 mb-3 px-1">روز استراحت از شنبهٔ بعد می‌شه ${WEEKDAYS_FA[en.restNext]}</p>` : ''}
+    <div class="flex flex-wrap gap-2">
+      ${tvLockChip('lock-en-on', 'روشن', en.on, en.on ? '' : 'tvEnglishOn()')}
+      ${tvLockChip('lock-en-off', 'خاموش', !en.on, en.on ? "tvLockDo('lock.english', { on:false })" : '')}
+    </div>`);
 }
 async function tvLockPickOpen(){
   state.tvLockPick = { apps:null, chosen:(state.tvLock.apps || []).map(a => a.pkg) };

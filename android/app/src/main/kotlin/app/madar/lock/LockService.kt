@@ -1,5 +1,6 @@
 package app.madar.lock
 
+import android.app.ActivityManager
 import android.accessibilityservice.AccessibilityService
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -116,6 +117,7 @@ class LockService : AccessibilityService() {
     data class Site(val rule: Rule, val browser: Boolean) : Hit
     data class UnreadableBrowser(val label: String) : Hit
     data object PhoneLocked : Hit
+    data object NoEnglish : Hit
     data object Tampering : Hit
   }
 
@@ -168,6 +170,7 @@ class LockService : AccessibilityService() {
     val isBrowser = pkg in browsers
     val host = if (isBrowser) browserHost(w, root, pkg) else null
     if (now < LockStore.lockUntil(this) && !openInPhoneLock(w, root, pkg, isBrowser, host)) return Hit.PhoneLocked
+    if (English.closed(this, now) && !openInPhoneLock(w, root, pkg, isBrowser, host)) return Hit.NoEnglish
 
     val minute = LockClock.minuteOfDay(this, now)
     fun closed(rule: Rule): Boolean {
@@ -189,9 +192,27 @@ class LockService : AccessibilityService() {
   }
 
   private fun openInPhoneLock(w: AccessibilityWindowInfo, root: AccessibilityNodeInfo, pkg: String, isBrowser: Boolean, host: String?): Boolean {
-    if (isBrowser) return (host == null && pageTitle(w, root) == getString(R.string.app_name)) || pkg in LockStore.alwaysOpen(this)
+    if (isBrowser) {
+      if (pkg in LockStore.alwaysOpen(this)) return true
+      if (host != null) return false
+      return inMadarTask(w) || pageTitle(w, root) == getString(R.string.app_name)
+    }
     // parts of the system with no icon of their own (permission questions, file pickers…) stay
     return pkg in essentials || pkg in LockStore.alwaysOpen(this) || pkg !in labels
+  }
+
+  /**
+   * Madar's own page: the browser window sits in one of Madar's own tasks (the app opened it there,
+   * as a verified TWA with no address bar; any other site in it shows one, so [host] isn't null).
+   * Chrome 158 no longer gives the page's title to accessibility services, so the title alone
+   * would close Madar itself. The window's task isn't public API: read from its description;
+   * where that's missing, only the title is left.
+   */
+  private fun inMadarTask(w: AccessibilityWindowInfo): Boolean {
+    val id = TASK.find(w.toString())?.groupValues?.get(1)?.toIntOrNull() ?: return false
+    if (id < 0) return false
+    val am = getSystemService(ActivityManager::class.java) ?: return false
+    return am.appTasks.any { runCatching { it.taskInfo.taskId }.getOrNull() == id }
   }
 
   private fun browserHost(w: AccessibilityWindowInfo, root: AccessibilityNodeInfo, pkg: String): String? {
@@ -251,6 +272,10 @@ class LockService : AccessibilityService() {
     if (hit is Hit.Tampering) {
       return screen.show(BlockScreen.Block(getString(R.string.lock_tamper_title), glyph = R.drawable.lock_glyph_shield, note = getString(R.string.lock_tamper_text)))
     }
+    if (hit is Hit.NoEnglish) {
+      countStop("english")
+      return screen.show(english())
+    }
     val name = plainName(
       when (hit) {
         is Hit.Closed -> hit.rule.label
@@ -271,9 +296,27 @@ class LockService : AccessibilityService() {
         )
       },
     )
+    countStop(name)
+  }
+
+  private fun countStop(name: String) {
     val t = SystemClock.elapsedRealtime()
     if (lastStop.first != name || t - lastStop.second > 10_000) LockStore.countStop(this)
     lastStop = name to t
+  }
+
+  /** «اول انگلیسی»: how much is left of today's, and the way to the English page. */
+  private fun english(): BlockScreen.Block {
+    val s = English.now(this)
+    val now = LockClock.now(this)
+    val left = s.goal * 60_000L - English.doneMs(s, now, LockClock.zone(this))
+    val running = s.runAt > 0 && now - s.runAt < s.runMs
+    return BlockScreen.Block(
+      getString(R.string.lock_english_title), glyph = R.drawable.lock_glyph_phone,
+      chip = getString(if (running) R.string.lock_english_running else R.string.lock_english_left, Fa.span(left)),
+      chipGlyph = R.drawable.lock_glyph_hourglass,
+      go = "english", goLabel = getString(if (running) R.string.lock_english_back else R.string.lock_english_go),
+    )
   }
 
   private fun appIcon(pkg: String) = runCatching { packageManager.getApplicationIcon(pkg) }.getOrNull()
@@ -300,6 +343,7 @@ class LockService : AccessibilityService() {
 
   companion object {
     private const val TAG = "MadarLock"
+    private val TASK = Regex("""\btaskId=(-?\d+)""")
 
     @Volatile private var instance: LockService? = null
 

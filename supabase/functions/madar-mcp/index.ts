@@ -210,7 +210,7 @@ const SECTIONS: Record<string, Section> = {
   },
   english_sessions: {
     table: "english_sessions", label: "انگلیسی — جلسه‌های تمرین", key: "id", order: ["created_at", false],
-    about: "English practice sessions: a timer (started_at + target_min; ended_at null while running, closed by the server when it runs out) or a manual entry (minutes only). day = the app day (07:00→07:00). A day is done when its minutes reach that day's habit goal.",
+    about: "English practice sessions: a timer (started_at + target_min; ended_at null while running, closed by the server when it runs out) or a manual entry (minutes only). day = the app day (07:00→07:00). A day is done when its minutes reach that day's habit goal. Rows made here are always 'manual', and a timer's own fields can't be changed here: the TV lock's «اول انگلیسی» counts only timers run in the app.",
     fields: { day: "YYYY-MM-DD, required", source: "'timer' | 'manual'", started_at: "timestamp", target_min: "integer", ended_at: "timestamp", minutes: "integer 0-180", completed: "boolean — the timer ran out", recalled: "boolean — said aloud in English what was learned" },
   },
   english_misses: {
@@ -417,6 +417,12 @@ async function updateRows(j: Journal, name: string, ids: string[], changesIn: Re
   // the whole before-state, for the history
   const before = s.key ? await j.snap(s.table, s.key, ids) : await j.snapOwn(s.table);
   if (s.key && !before.length) throw new ToolError(`no ${name} row matched ${ids.join(", ")}`);
+  // «اول انگلیسی» (the TV lock) counts the app's own timers: an AI can't make or stretch one
+  if (name === "english_sessions") {
+    if ("source" in changes) throw new ToolError("source can't be changed here");
+    const timerFields = ["day", "started_at", "target_min", "ended_at", "minutes", "completed"].filter((f) => f in changes);
+    if (timerFields.length && before.some((b) => b.source === "timer")) throw new ToolError(`a timer session's ${timerFields.join(", ")} can't be changed here`);
+  }
 
   let rows: any[] = [];
   if (Object.keys(changes).length) {
@@ -458,6 +464,7 @@ async function createRows(j: Journal, name: string, records: any[]) {
     if (name === "tasks") { row.done ??= false; if (row.done && !row.completed_at) row.completed_at = new Date().toISOString(); }
     if (name === "home_repairs") { row.status ??= "open"; row.who ??= "self"; row.urgency ??= "soon"; }
     if (name === "tags") row.color ??= DEFAULT_TAG_COLOR;
+    if (name === "english_sessions") { row.source = "manual"; delete row.started_at; delete row.target_min; delete row.ended_at; delete row.completed; }
     let created: any;
     if (s.key === null) {
       const had = await j.snapOwn(s.table);

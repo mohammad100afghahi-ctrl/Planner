@@ -19,6 +19,7 @@ import androidx.webkit.WebViewFeature
 import app.madar.tv.lock.Fa
 import app.madar.tv.lock.Password
 import app.madar.tv.lock.TvClock
+import app.madar.tv.lock.TvEnglish
 import app.madar.tv.lock.TvLock
 import app.madar.tv.lock.TvLockService
 import app.madar.tv.lock.plainName
@@ -73,7 +74,7 @@ class TvBridge(private val activity: TvActivity) : WebViewCompat.WebMessageListe
 
   private fun handle(op: String, a: JSONObject, done: (JSONObject) -> Unit) {
     when (op) {
-      "hello" -> done(JSONObject().put("version", BuildConfig.VERSION_CODE).put("voice", activity.canListen()).put("lock", true))
+      "hello" -> done(JSONObject().put("version", BuildConfig.VERSION_CODE).put("voice", activity.canListen()).put("lock", true).put("english", true))
       "sync" -> {
         Reminders.save(activity, a.optJSONArray("items") ?: JSONArray(), a.optLong("guestUntil"), a.optString("next"))
         done(JSONObject())
@@ -82,6 +83,23 @@ class TvBridge(private val activity: TvActivity) : WebViewCompat.WebMessageListe
         event("voice", JSONObject().put("text", words))
       }
       "voice.stop" -> { activity.stopListening(); done(JSONObject()) }
+      // «اول انگلیسی»: today's timer minutes from the dashboard, and on / off from the lock page (off is a loosening)
+      "english" -> {
+        TvEnglish.report(activity, a.optString("day"), a.optInt("doneMin").coerceIn(0, 24 * 60), goal(a), rest(a))
+        done(JSONObject())
+      }
+      "lock.english" -> main.post {
+        if (a.optBoolean("on")) {
+          TvEnglish.on(activity, goal(a), rest(a))
+          return@post done(lockState())
+        }
+        if (!TvEnglish.load(activity).on || !TvLock.guarded(activity)) {
+          TvEnglish.off(activity)
+          return@post done(lockState())
+        }
+        done(JSONObject().put("needPassword", true))
+        Password.ask(activity, activity.getString(R.string.pw_what_english_off)) { TvEnglish.off(activity); event("lock") }
+      }
       "lock.state" -> done(lockState())
       "lock.apps" -> Thread { runCatching { done(JSONObject().put("apps", apps())) }.onFailure { done(JSONObject().put("apps", JSONArray())) } }.start()
       "lock.set" -> main.post { set(a, done) }
@@ -147,7 +165,12 @@ class TvBridge(private val activity: TvActivity) : WebViewCompat.WebMessageListe
       .put("apps", JSONArray(s.apps.map { JSONObject().put("pkg", it).put("label", labels[it] ?: it) }))
       .put("limitMin", s.limitMin).put("nudgeMin", s.nudgeMin).put("from", s.from).put("to", s.to)
       .put("usedMin", TvLock.usedMs(c) / 60_000)
+      .put("english", TvEnglish.info(c))
   }
+
+  private fun goal(a: JSONObject) = a.optInt("goal").takeIf { it in 1..180 } ?: throw IllegalArgumentException("bad goal")
+
+  private fun rest(a: JSONObject) = a.optInt("rest", -1).takeIf { it in 0..6 } ?: throw IllegalArgumentException("bad rest day")
 
   /** The page asks for a change; the app decides whether it needs the password and words the question. */
   private fun set(a: JSONObject, done: (JSONObject) -> Unit) {

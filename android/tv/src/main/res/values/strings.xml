@@ -27,6 +27,8 @@
   <string name="block_limit_chip">سقف امروز: %1$s</string>
   <string name="block_hours_title">الان وقت تماشا نیست</string>
   <string name="block_hours_chip">تا ساعت %1$s بسته‌ست</string>
+  <string name="block_english_title">اول انگلیسی</string>
+  <string name="block_english_chip">%1$s انگلیسی مونده</string>
   <string name="block_tamper_title">این صفحه با رمز باز می‌شه</string>
   <string name="block_tamper_text">تنظیماتی که قفل رو خاموش می‌کنن</string>
   <string name="block_to_madar">برگشت به مدار</string>
@@ -60,6 +62,7 @@
   <string name="pw_mismatch">دو تا رمز یکی نیستن</string>
   <string name="pw_what_more">تماشا تا ساعت %1$s باز می‌شه</string>
   <string name="pw_what_settings">صفحه‌های تنظیمات مدار %1$s دقیقه باز می‌شن</string>
+  <string name="pw_what_english_off">«اول انگلیسی» خاموش بشه و تلویزیون دیگه منتظر انگلیسی نمونه</string>
   <string name="pw_what_clear">رمز برداشته می‌شه و قفل بی‌رمز می‌مونه</string>
   <string name="pw_what_apps">«%1$s» از برنامه‌های تماشا بیرون می‌ره</string>
   <string name="pw_what_no_limit">سقف روزانه برداشته می‌شه</string>

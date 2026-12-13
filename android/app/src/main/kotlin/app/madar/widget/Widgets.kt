@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.widget.RemoteViewsCompat
 import app.madar.R
 import app.madar.lock.Families
+import app.madar.lock.English
 import app.madar.lock.Fa
 import app.madar.lock.Kind as RuleKind
 import app.madar.lock.LockClock
@@ -52,7 +53,7 @@ object Widgets {
   const val EXTRA_ID = "id"
   const val EXTRA_DONE = "done"
   const val EXTRA_VIEW = "view"
-  val VIEWS = setOf("today", "brief", "lock")
+  val VIEWS = setOf("today", "brief", "lock", "english")
 
   private const val REQ_OPEN = 100
   private const val REQ_TICKS = 200
@@ -326,9 +327,12 @@ object Widgets {
     v.setOnClickPendingIntent(R.id.head, open)
     v.setOnClickPendingIntent(R.id.empty, open)
     val now = LockClock.now(c)
+    val en = English.now(c)
     val note = when {
       LockStore.lockUntil(c) > now -> "کل گوشی تا ${Fa.time(c, LockStore.lockUntil(c))}"
       LockStore.openUntil(c) > now -> "باز تا ${Fa.time(c, LockStore.openUntil(c))}"
+      English.closed(en, now, LockClock.zone(c)) ->
+        "انگلیسی: ${Fa.digits(English.doneMs(en, now, LockClock.zone(c)) / 60_000)} از ${Fa.digits(en.goal)} دقیقه"
       else -> ""
     }
     head(c, v, R.drawable.wi_lock, R.color.w_rose, "قفل امروز", note)
