@@ -17,6 +17,7 @@ import app.madar.lock.LockBridge
 class WidgetOpenActivity : Activity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    app.madar.lock.MadarTab.launching()
     val view = intent?.getStringExtra(Widgets.EXTRA_VIEW)?.takeIf { it in Widgets.VIEWS } ?: "today"
     if (isTaskRoot || !LockBridge.show(view)) {
       runCatching {

@@ -195,7 +195,7 @@ class LockService : AccessibilityService() {
     if (isBrowser) {
       if (pkg in LockStore.alwaysOpen(this)) return true
       if (host != null) return false
-      return inMadarTask(w, pkg) || pageTitle(w, root) == getString(R.string.app_name)
+      return MadarTab.onScreen() || inMadarTask(w, pkg) || pageTitle(w, root) == getString(R.string.app_name)
     }
     // parts of the system with no icon of their own (permission questions, file pickers…) stay
     return pkg in essentials || pkg in LockStore.alwaysOpen(this) || pkg !in labels

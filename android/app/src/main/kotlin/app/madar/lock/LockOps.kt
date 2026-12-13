@@ -157,7 +157,8 @@ object LockOps {
 
   private fun clock(m: Int) = m.takeIf { it in 0 until 24 * 60 } ?: fail("bad time")
 
-  private fun phoneLocked(c: Context) = LockClock.now(c) < LockStore.lockUntil(c)
+  // «اول انگلیسی» closes the phone the same way, so its open list is just as guarded meanwhile
+  private fun phoneLocked(c: Context) = LockClock.now(c).let { it < LockStore.lockUntil(c) || English.closed(c, it) }
 
   private fun appLabel(c: Context, pkg: String) = runCatching {
     c.packageManager.getApplicationLabel(c.packageManager.getApplicationInfo(pkg, 0)).toString()

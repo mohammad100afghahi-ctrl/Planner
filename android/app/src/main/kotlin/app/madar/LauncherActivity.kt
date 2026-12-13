@@ -13,6 +13,7 @@ import androidx.browser.trusted.TrustedWebActivityIntent
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import app.madar.lock.LockBridge
+import app.madar.lock.MadarTab
 import app.madar.update.UpdateWorker
 import com.google.androidbrowserhelper.trusted.SessionStore
 import com.google.androidbrowserhelper.trusted.SharedPreferencesTokenStore
@@ -33,6 +34,7 @@ class LauncherActivity : com.google.androidbrowserhelper.trusted.LauncherActivit
     // app itself needs the notification permission. Ask once, before the site opens.
     waitForPermission = savedInstanceState == null && shouldAskNotificationPermission()
     uncovering = savedInstanceState != null // this process was gone while the page was open
+    MadarTab.launching()
     super.onCreate(savedInstanceState)
     uncovering = false
     if (isFinishing || closeOnResume) return
@@ -106,6 +108,10 @@ class LauncherActivity : com.google.androidbrowserhelper.trusted.LauncherActivit
     return object : CustomTabsCallback() {
       override fun onNavigationEvent(navigationEvent: Int, extras: Bundle?) {
         base.onNavigationEvent(navigationEvent, extras)
+        when (navigationEvent) {
+          TAB_SHOWN, NAVIGATION_STARTED, NAVIGATION_FINISHED -> MadarTab.shown()
+          TAB_HIDDEN -> MadarTab.hidden()
+        }
         if (navigationEvent == NAVIGATION_FINISHED) LockBridge.loaded(this@LauncherActivity, session())
         // a page load, or back to the app over a live task: a newer version, if any, starts installing
         if (navigationEvent == NAVIGATION_FINISHED || navigationEvent == TAB_SHOWN) {
