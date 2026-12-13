@@ -61,6 +61,7 @@ class LauncherActivity : com.google.androidbrowserhelper.trusted.LauncherActivit
   override fun createTwaLauncher(): TwaLauncher {
     val provider = if (isEnabledApp(CHROME)) CHROME else null // null: the library picks a browser
     LockBridge.warm(this, provider)
+    MadarTab.browser = provider
     launcher = object : TwaLauncher(this, provider, sessionId(), SharedPreferencesTokenStore(this)) {
       override fun onPrepareIntent(intent: TrustedWebActivityIntent): TrustedWebActivityIntent {
         browserStarting = true // the library finishes us right after this: see finish()
@@ -109,7 +110,9 @@ class LauncherActivity : com.google.androidbrowserhelper.trusted.LauncherActivit
       override fun onNavigationEvent(navigationEvent: Int, extras: Bundle?) {
         base.onNavigationEvent(navigationEvent, extras)
         when (navigationEvent) {
-          TAB_SHOWN, NAVIGATION_STARTED, NAVIGATION_FINISHED -> MadarTab.shown()
+          TAB_SHOWN -> MadarTab.shown()
+          // a page loading in the background (a reload while hidden) doesn't count; one just opened does
+          NAVIGATION_STARTED, NAVIGATION_FINISHED -> if (MadarTab.justLaunched()) MadarTab.shown()
           TAB_HIDDEN -> MadarTab.hidden()
         }
         if (navigationEvent == NAVIGATION_FINISHED) LockBridge.loaded(this@LauncherActivity, session())

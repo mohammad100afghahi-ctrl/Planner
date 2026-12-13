@@ -133,9 +133,11 @@ class LockService : AccessibilityService() {
     val limited = LinkedHashSet<String>()
     var again = false
     val covers = ArrayList<Rect>()
+    var browserUp = false
     for (w in appWindows()) {
       val root = runCatching { w.root }.getOrNull() ?: continue
       val pkg = root.packageName?.toString() ?: continue
+      if (pkg in browsers) browserUp = true
       seen += w.id
       val hit = check(w, root, pkg, limited)
       if (hit == null) {
@@ -145,6 +147,7 @@ class LockService : AccessibilityService() {
       again = true
       stop(w, root, pkg, hit, covers)
     }
+    if (!browserUp) MadarTab.noBrowserWindow() // Madar's page isn't up, whatever the browser last said
     lastHost.keys.retainAll(seen)
     tries.keys.retainAll(seen)
     lastLimited = limited.toList()
@@ -195,7 +198,7 @@ class LockService : AccessibilityService() {
     if (isBrowser) {
       if (pkg in LockStore.alwaysOpen(this)) return true
       if (host != null) return false
-      return MadarTab.onScreen() || inMadarTask(w, pkg) || pageTitle(w, root) == getString(R.string.app_name)
+      return MadarTab.onScreen(pkg) || inMadarTask(w, pkg) || pageTitle(w, root) == getString(R.string.app_name)
     }
     // parts of the system with no icon of their own (permission questions, file pickers…) stay
     return pkg in essentials || pkg in LockStore.alwaysOpen(this) || pkg !in labels
