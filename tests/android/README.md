@@ -36,6 +36,12 @@
 **Play Protect:** `tests/android/play-protect.sh <apk>` (هر release گوشی قبل از انتشار). دستی: `adb shell settings put global verifier_verify_adb_installs 1` و `adb install -r` همون اسکن آپدیت واقعی رو اجرا می‌کنه
 (بعدش برگردون به 0). هر چیزی که به سرویس دسترس‌پذیری یا مجوزها دست می‌زنه، قبل از انتشار این‌جوری امتحان بشه.
 
+«اول انگلیسی»: `node tests/android/bridge.mjs 'tAsk("english.on", { goal:30, rest:5 })'` (سرویس قفل باید روشن باشه) ← `closed: true`؛
+یوتیوب ← لاگ `stop 1 NoEnglish`، دکمهٔ «شروع انگلیسی» صفحهٔ بستن مدار رو روی بخش انگلیسی باز می‌کنه و مدار باز می‌مونه. ساعت رو با
+`tAsk("english.start", { minutes:1 })` یا جلو کشیدن ساعت امتحان کن. خاموش کردن رمز می‌خواد (یا `english.off` رو با `lock_off` قبلش).
+**این رو با ساخت release تست کن، نه debug:** ساخت debug (`app.madar.debug`) assetlinks نداره، پس مدار توی Custom Tab با نوار آدرس باز
+می‌شه و قفل اون رو «سایت github.io» می‌بینه و می‌بنده.
+
 صفحه‌هایی که باید با رمز فعال بسته بشن: اطلاعات اپ مدار، حذف، صفحهٔ سرویس دسترسی، مدیر دستگاه. باید باز بمونن:
 خود تنظیمات، فهرست اپ‌ها، فهرست دسترسی، Wi-Fi، اطلاعات بقیهٔ اپ‌ها، **و پنجره‌های نصب آپدیت خود مدار**.
 آخر تست قفل رو با رمز از صفحهٔ خودش خاموش کن، وگرنه `adb uninstall` نمی‌تونه.
@@ -93,4 +99,7 @@
   `cmd connectivity airplane-mode enable` و `disable`.
 - پورت ۹۲۲۲ روی این مک شاید مال یه ابزار دیگه باشه. `adb` گاهی لحظه‌ای «device offline» می‌شه؛ نتیجهٔ اون لحظه
   رو قبول نکن و دوباره اجرا کن.
+- **Chrome 158 عنوان صفحه رو به دسترس‌پذیری نمی‌ده** (متن WebView خالیه). قفل صفحهٔ خود مدار رو از روی task می‌شناسه
+  (`taskId=` توی `AccessibilityWindowInfo.toString()` در برابر `ActivityManager.appTasks`). شبیه‌ساز با Chrome قدیمی‌تر این رو نشون نمی‌ده.
+- بعد از `adb install -r` روی ساخت release کانال سایت ↔ گوشی گاهی مرده‌ست (`bridge` جواب `{}` می‌ده): Chrome رو `force-stop` کن و مدار رو دوباره باز کن.
 - انیمیشن‌ها: `adb shell screenrecord`، بعد `frames.swift` (فریم‌ها) و `sheet` (کنار هم).
