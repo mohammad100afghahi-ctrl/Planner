@@ -18,6 +18,9 @@ import java.time.temporal.TemporalAdjusters
  *
  * The page can't loosen it: a lower goal waits for «off» (with the password), and a new rest day
  * counts from the next Saturday, so moving it never frees more than one day a week.
+ *
+ * [State.top]: only the ten apps used most lately are closed (Usage), not the whole phone; going from
+ * everything to the top ten loosens, so it takes the password like «off».
  */
 object English {
   private const val KEY = "english"
@@ -41,6 +44,8 @@ object English {
     val runDay: String = "",
     /** the day the goal was reached on: open till its end, whatever the goal does after */
     val openDay: String = "",
+    /** close only the most used apps (Usage.top), not everything */
+    val top: Boolean = false,
   )
 
   // ---- the rules, on plain values (EnglishTest)
@@ -92,8 +97,8 @@ object English {
     return s.openDay != today.toString() && !isRest(s, today) && doneMs(s, now, zone) < s.goal * 60_000L
   }
 
-  fun turnOn(s: State, goal: Int, rest: Int, now: Long, zone: ZoneId) =
-    settle(s.copy(on = true, goal = goal, rest = rest, restNext = NONE, restFrom = "", openDay = ""), now, zone)
+  fun turnOn(s: State, goal: Int, rest: Int, top: Boolean, now: Long, zone: ZoneId) =
+    settle(s.copy(on = true, goal = goal, rest = rest, restNext = NONE, restFrom = "", openDay = "", top = top), now, zone)
 
   /** What the page knows of the English page now: more minutes count at once, fewer wait for «off»; a rest day, from next week. */
   fun sync(s: State, goal: Int, rest: Int, now: Long, zone: ZoneId): State {
@@ -133,6 +138,7 @@ object English {
     return State(
       o.optBoolean("on"), o.optInt("goal", 30), o.optInt("rest", 5), o.optInt("restNext", NONE), o.optString("restFrom"),
       o.optString("day"), o.optLong("doneMs"), o.optLong("runAt"), o.optLong("runMs"), o.optString("runDay"), o.optString("openDay"),
+      o.optBoolean("top"),
     )
   }
 
@@ -140,6 +146,7 @@ object English {
     if (s == cached) return
     val o = JSONObject().put("on", s.on).put("goal", s.goal).put("rest", s.rest).put("restNext", s.restNext).put("restFrom", s.restFrom)
       .put("day", s.day).put("doneMs", s.doneMs).put("runAt", s.runAt).put("runMs", s.runMs).put("runDay", s.runDay).put("openDay", s.openDay)
+      .put("top", s.top)
     LockStore.prefs(c).edit { putString(KEY, o.toString()) }
     cached = s
     LockService.poke()
@@ -158,7 +165,12 @@ object English {
     return s.on && closed(s, now, LockClock.zone(c))
   }
 
-  fun on(c: Context, goal: Int, rest: Int) = change(c) { s, now, zone -> turnOn(s, goal, rest, now, zone) }
+  fun on(c: Context, goal: Int, rest: Int, top: Boolean) = change(c) { s, now, zone -> turnOn(s, goal, rest, top, now, zone) }
+
+  fun setTop(c: Context, top: Boolean) = change(c) { s, now, zone -> settle(s.copy(top = top), now, zone) }
+
+  /** While today's English waits: does it close [pkg] (one that isn't open anyway in «قفل کل گوشی»)? */
+  fun closes(c: Context, pkg: String): Boolean = !load(c).top || Usage.top(c)?.contains(pkg) ?: true
 
   fun off(c: Context) = change(c) { s, _, _ -> s.copy(on = false, restNext = NONE, restFrom = "", openDay = "") }
 
@@ -176,7 +188,7 @@ object English {
     val today = appDay(now, zone)
     val o = JSONObject().put("on", s.on).put("goal", s.goal).put("rest", s.rest)
       .put("doneMin", doneMs(s, now, zone) / 60_000).put("restToday", isRest(s, today)).put("closed", closed(s, now, zone))
-      .put("running", running(s, now))
+      .put("running", running(s, now)).put("top", s.top)
     if (running(s, now)) o.put("runEndsAt", s.runAt + s.runMs)
     if (s.restNext != NONE) o.put("restNext", s.restNext).put("restFrom", s.restFrom)
     return o

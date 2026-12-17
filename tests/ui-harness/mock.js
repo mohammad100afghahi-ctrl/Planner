@@ -116,7 +116,8 @@
       openUntil: opts.lockopen === '1' ? Date.now() + 40 * 60000 : 0, lockUntil: opts.lockphone === '1' ? Date.now() + 25 * 60000 : 0,
       resetAt: opts.lockreset === '1' ? Date.now() + 6.5 * 86400000 : 0, stops:7, always:['com.spotify.music'],
       // lockenglish=1: «اول انگلیسی» on, 12 of 30 minutes done today (android …/lock/English.kt)
-      english:{ on: opts.lockenglish === '1', goal:30, rest:5, doneMs:12 * 60000, runAt:0, runMs:0, restNext:null },
+      // locktop=1: set to the ten most used apps; locktop=learn: on that, but still learning (under a day counted)
+      english:{ on: opts.lockenglish === '1', goal:30, rest:5, doneMs:12 * 60000, runAt:0, runMs:0, restNext:null, top: opts.locktop === '1' || opts.locktop === 'learn' },
       rules:[rule('APP','com.instagram.android','ALWAYS'), rule('APP','com.google.android.youtube','LIMIT',30,0,0,12), rule('APP','com.android.vending','ALWAYS'),
         rule('SITE','instagram.com','ALWAYS'), rule('SITE','youtube.com','LIMIT',30,0,0,31), rule('SITE','youtu.be','HOURS',0,22 * 60,7 * 60)] };
     const snap = () => ({ service:st.service, admin:st.admin, password:st.password, now:Date.now(), openUntil:st.openUntil, lockUntil:st.lockUntil,
@@ -125,7 +126,8 @@
     const enInfo = () => {
       const e = st.english, now = Date.now(), running = e.runAt > 0 && now - e.runAt < e.runMs;
       const doneMin = Math.floor((e.doneMs + (e.runAt ? Math.min(now - e.runAt, e.runMs) : 0)) / 60000);
-      return { on:e.on, goal:e.goal, rest:e.rest, doneMin, restToday:false, closed: e.on && doneMin < e.goal, running,
+      const top = e.top ? (opts.locktop === 'learn' ? { learning:true } : { apps:['com.instagram.android', 'org.telegram.messenger', 'com.google.android.youtube', 'com.anthropic.claude', 'com.android.chrome'].map(app) }) : {};
+      return { on:e.on, goal:e.goal, rest:e.rest, doneMin, restToday:false, closed: e.on && doneMin < e.goal, running, top:!!e.top, ...top,
         ...(running ? { runEndsAt:e.runAt + e.runMs } : {}), ...(e.restNext != null ? { restNext:e.restNext, restFrom:'2026-12-19' } : {}) };
     };
     const enStop = () => { const e = st.english; if(e.runAt){ e.doneMs += Math.min(Date.now() - e.runAt, e.runMs); e.runAt = 0; e.runMs = 0; } };
@@ -157,12 +159,13 @@
       if(op === 'open.close'){ st.openUntil = 0; return snap(); }
       if(op === 'phone.lock'){ if(!st.service) fail('اول «اجازهٔ دیدن پنجره‌ها» رو روشن کن'); st.lockUntil = Date.now() + a.minutes * 60000; return snap(); }
       if(op === 'phone.unlock') return gate(op, true, false, () => { st.lockUntil = 0; });
-      if(op === 'always.add') return gate(op, Date.now() < st.lockUntil, false, () => { if(!st.always.includes(a.pkg)) st.always.push(a.pkg); });
+      if(op === 'always.add') return gate(op, Date.now() < st.lockUntil, false, () => { (a.pkgs || [a.pkg]).forEach(p => { if(!st.always.includes(p)) st.always.push(p); }); });
       if(op === 'always.remove'){ st.always = st.always.filter(p => p !== a.pkg); return snap(); }
       if(op === 'open.for') return gate(op, true, true, () => { st.openUntil = Date.now() + a.minutes * 60000; });
       if(op === 'off') return gate(op, true, true, () => { st.admin = false; st.password = false; st.lockUntil = 0; st.resetAt = 0; });
       if(op === 'reset.cancel'){ st.resetAt = 0; return snap(); }
-      if(op === 'english.on'){ if(!st.service) fail('اول «اجازهٔ دیدن پنجره‌ها» رو روشن کن'); Object.assign(st.english, { on:true, goal:a.goal, rest:a.rest, restNext:null }); return snap(); }
+      if(op === 'english.on'){ if(!st.service) fail('اول «اجازهٔ دیدن پنجره‌ها» رو روشن کن'); if(st.english.on){ enSync(a); if(!a.top) st.english.top = false; return snap(); } Object.assign(st.english, { on:true, goal:a.goal, rest:a.rest, restNext:null, top:!!a.top }); return snap(); }
+      if(op === 'english.scope') return gate(op, a.top && st.english.on && !st.english.top, false, () => { st.english.top = !!a.top; });
       if(op === 'english.off') return gate(op, st.english.on, false, () => { st.english.on = false; st.english.restNext = null; });
       if(op === 'english.sync'){ enSync(a); return snap(); }
       if(op === 'english.start'){ enSync(a); const e = st.english; if(!(e.runAt && Date.now() - e.runAt < e.runMs)){ enStop(); e.runAt = Date.now(); e.runMs = a.minutes * 60000; } return snap(); }
@@ -201,7 +204,7 @@
     };
     // like Chrome: the port in an empty message, then a hello over it
     window.postMessage('', '*', [ch.port2]);
-    ch.port1.postMessage(JSON.stringify({ type:'hello', version:7 }));
+    ch.port1.postMessage(JSON.stringify({ type:'hello', version: Number(opts.lockver) || 28 })); // lockver=27: an app from before picking many apps at once
   }
   function table(name){ return (window.FIXTURE.tables[name] || []); }
   function chain(name){

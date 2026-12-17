@@ -16,7 +16,6 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
@@ -66,11 +65,14 @@ class BlockScreen(private val service: AccessibilityService) {
 
   /**
    * Madar's own page over the closed app, for a few seconds: its name on top, the emblem (BlockArt),
-   * what was closed and why, the way back to Madar. Comes in with a short rise and one tick of the
-   * vibration; a line under the buttons runs down the seconds until it leaves by itself.
+   * what was closed and why, the way back to Madar. Whole from its very first frame (only the emblem
+   * settles a little, and the planet goes round): on a Samsung the frames after the first sometimes
+   * didn't come till the screen was touched, and a page that faded in stayed black (2026-12-17). One tick
+   * of the vibration; a line under the buttons runs down the seconds until it leaves by itself.
+   * [then] (sending the app away) runs once the page is on screen, or at once when there is no page.
    */
-  fun show(block: Block) {
-    if (audio.mode != AudioManager.MODE_NORMAL) return
+  fun show(block: Block, then: () -> Unit = {}) {
+    if (audio.mode != AudioManager.MODE_NORMAL) return then()
     main.removeCallbacks(hide)
     main.postDelayed(hide, SHOW_MS)
     hideMessage(keepTimer = true)
@@ -160,24 +162,19 @@ class BlockScreen(private val service: AccessibilityService) {
     val lp = params(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
       flags = flags or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
     }
-    if (runCatching { wm.addView(view, lp) }.isFailure) return
+    if (runCatching { wm.addView(view, lp) }.isFailure) return then()
     message = view
     main.postDelayed(watchCall, 300)
 
-    // in: the page fades up, the emblem settles with a little overshoot, the words rise after it
-    val rise = ui.dp(14).toFloat()
-    view.alpha = 0f
-    view.animate().alpha(1f).setDuration(180).start()
-    art.alpha = 0f
-    art.scaleX = 0.84f
-    art.scaleY = 0.84f
-    art.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(560).setInterpolator(OvershootInterpolator(1.5f)).start()
-    listOfNotNull(brand.takeIf { !compact }, title, reason, toMadar, ok).forEachIndexed { i, v ->
-      v.alpha = 0f
-      v.translationY = if (v === brand) -rise else rise
-      v.animate().alpha(1f).translationY(0f).setStartDelay(if (v === brand) 60L else 110L + 55L * i)
-        .setDuration(380).setInterpolator(DecelerateInterpolator(1.6f)).start()
-    }
+    var went = false
+    val go = Runnable { if (!went) { went = true; then() } }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) view.viewTreeObserver.registerFrameCommitCallback { main.post(go) }
+    main.postDelayed(go, 150) // no frame by then: send the app away anyway
+
+    // the emblem settles with a little overshoot; everything is already visible
+    art.scaleX = 0.9f
+    art.scaleY = 0.9f
+    art.animate().scaleX(1f).scaleY(1f).setDuration(520).setInterpolator(OvershootInterpolator(1.5f)).start()
     left.post {
       left.pivotX = if (left.layoutDirection == View.LAYOUT_DIRECTION_RTL) left.width.toFloat() else 0f
       left.animate().scaleX(0f).setDuration(SHOW_MS).setInterpolator(LinearInterpolator()).start()

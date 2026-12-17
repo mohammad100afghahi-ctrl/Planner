@@ -48,7 +48,7 @@
       android:textColor="@color/w_text"
       android:textColorHint="@color/w_faint"
       android:textCursorDrawable="@null"
-      android:textDirection="firstStrongRtl"
+      android:textDirection="anyRtl"
       android:textSize="15sp" />
     <LinearLayout
       android:layout_width="match_parent"

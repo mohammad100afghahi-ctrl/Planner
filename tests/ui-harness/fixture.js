@@ -78,6 +78,8 @@
     { id:'i1', body:'طراحی یک سیستم هوشمند برای مدیریت یادگیری زبان انگلیسی بر اساس متد Chunks و بازخورد روزانه.', created_at:at(0, 9), idea_tags:tt(T.design, T.en), idea_images:[] },
     { id:'i2', body:'تغییر دکوراسیون اتاق کار به سبک مینیمال تیره با نورپردازی متمرکز برای افزایش تمرکز.', created_at:at(-3, 9), idea_tags:tt(T.personal), idea_images:[{ id:'im1', data_url:svg('#1e293b', '#475569'), position:0 }, { id:'im2', data_url:svg('#312e81', '#0f172a'), position:1 }] },
     { id:'i3', body:'استفاده از هوش مصنوعی برای تولید خودکار گزارش‌های هفتگی از روند پیشرفت پروژه‌ها و تسک‌های انجام شده.', created_at:at(-7, 9), idea_tags:tt(T.madar), idea_images:[] },
+    // starts with an English word but is Persian, plus a line wholly in English: each line keeps its own direction (ui-shell.js settleTextDir)
+    { id:'i4', body:'CrewAI یه فریم‌ورک برای ساختن چند ایجنته که با هم کار می‌کنن (مثلاً ۳ تا).\nClaude Agent SDK هم همین کار رو می‌کنه، ولی ساده‌تر.\nRead the docs first, then try one small agent.', created_at:at(-9, 9), idea_tags:tt(T.madar), idea_images:[] },
   ];
   const subscriptions = [
     { id:'s1', name:'Spotify Premium', cycle:'monthly', next_renewal:day(-3), active:true, notify_days_before:2, note:null },

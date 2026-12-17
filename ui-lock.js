@@ -10,7 +10,7 @@
    for the password (typed on the phone's sheet, which says what it lets through), labels come from
    the phone, and the lost-password week starts only from the phone's own sheet (lockOpen('reset')). */
 
-const lockLink = { port:null, seq:0, waits:new Map(), state:null, at:0, apps:null, after:null, gaveUp:false, timer:null };
+const lockLink = { port:null, seq:0, waits:new Map(), state:null, at:0, apps:null, after:null, gaveUp:false, timer:null, code:0 };
 const LOCK_APP_KEY = 'medar-lock-app';
 const LOCK_APK = 'https://github.com/mohammad100afghahi-ctrl/Planner/releases/latest/download/madar.apk';
 
@@ -44,6 +44,7 @@ function lockOnMessage(data){
   // remembered on this device: an app that has connected before is new enough (see lockConnectCard)
   if(m.type === 'hello'){
     try{ localStorage.setItem(LOCK_APP_KEY, String(m.version || 1)); }catch(_e){}
+    lockLink.code = m.version || 0;
     // shown at the bottom of settings; an app before 1.18 only says its code (versionName is always 1.<code − 2>)
     madarVersion.app = m.name || (m.version > 2 ? `1.${m.version - 2}` : '');
     if(state.view === 'settings') render();
@@ -165,20 +166,34 @@ function lockDescribe(r){
 /* ---------- actions ---------- */
 function lockOpenDlg(dlg){ state.lockDlg = dlg; render(); }
 function lockCloseDlg(){ state.lockDlg = null; render(); }
+// several always-open apps at once, for one password: an app from 1.26 on (versionCode 28) takes a list
+const lockManyAlways = () => lockLink.code >= 28;
 function lockAddApp(purpose){
-  lockOpenDlg({ kind:'apps', purpose, q:'' });
+  lockOpenDlg({ kind:'apps', purpose, q:'', picked:[] });
   if(!lockLink.apps) lockAsk('apps').then(d => { lockLink.apps = d.apps; render(); }, e => showSaveError(e.message));
 }
 function lockPickApp(pkg){
   const app = (lockLink.apps || []).find(a => a.pkg === pkg);
   if(!app) return;
   if(state.lockDlg.purpose === 'always'){
+    if(lockManyAlways()){
+      const picked = state.lockDlg.picked;
+      const i = picked.indexOf(pkg);
+      if(i >= 0) picked.splice(i, 1); else picked.push(pkg);
+      render();
+      return;
+    }
     state.lockDlg = null;
     lockDo('always.add', { pkg });
     return;
   }
   if(lockLink.state.rules.some(r => r.key === 'APP:' + pkg)){ showSaveError('این اپ توی فهرست هست'); return; }
   lockOpenDlg({ kind:'rule', isNew:true, rule:{ kind:'APP', target:pkg, label:app.label, icon:app.icon, mode:'ALWAYS', minutes:20, from:22 * 60, to:7 * 60 } });
+}
+async function lockAddAlways(){
+  const pkgs = state.lockDlg.picked.slice();
+  if(!pkgs.length) return;
+  if(await lockDo('always.add', { pkgs }) !== 'error') lockCloseDlg();
 }
 async function lockSiteNext(){
   const dlg = state.lockDlg;
@@ -252,7 +267,14 @@ function lockEnglishLeft(){
 }
 async function lockEnglishOn(){
   if(!englishTableReady){ showSaveError('صفحهٔ انگلیسی هنوز بار نشده؛ چند ثانیه دیگه دوباره بزن'); return; }
-  await lockDo('english.on', lockEnglishArgs());
+  await lockDo('english.on', { ...lockEnglishArgs(), top:!!state.lockEnTop });
+}
+/* what it closes: the whole phone, or only the ten apps used most lately (android …/lock/Usage.kt);
+   chosen before turning it on, changed after with english.scope (down to ten asks for the password) */
+function lockEnglishScope(top){
+  const en = lockEnglish();
+  if(!en || !en.on){ state.lockEnTop = top; render(); return; }
+  if(!!en.top !== top) lockDo('english.scope', { top });
 }
 
 /* ---------- pieces ---------- */
@@ -345,22 +367,34 @@ function lockPhoneCard(st, mob){
 function lockEnglishCard(st, mob){
   const en = st.english;
   if(!en) return ''; // an app from before it (1.20 and older)
+  // which apps: an app before 1.26 has no choice (no `top`) and closes the whole phone
+  const scope = en.top === undefined ? '' : `<div class="mt-4">${segmented([['all', 'کل گوشی'], ['top', `${fd(10)} اپ پرکار`]], (en.on ? en.top : state.lockEnTop) ? 'top' : 'all', v => `lockEnglishScope(${v === 'top'})`)}</div>`;
   if(!en.on) return lockCard('اول انگلیسی', 'language', `
-    <p class="text-[11px] text-slate-500 leading-relaxed">تا انگلیسی امروز تموم نشده، گوشی مثل «قفل کل گوشی» بسته می‌مونه. فقط تایمر جلسه‌ای که روی همین گوشی بزنی حساب می‌شه.</p>
+    <p class="text-[11px] text-slate-500 leading-relaxed">${state.lockEnTop && en.top !== undefined ? `تا انگلیسی امروز تموم نشده، ${fd(10)} اپی که هفتهٔ اخیر بیشترین وقتت رو گرفتن بسته می‌مونن؛ فهرستش با استفاده‌ت عوض می‌شه.` : 'تا انگلیسی امروز تموم نشده، گوشی مثل «قفل کل گوشی» بسته می‌مونه.'} فقط تایمر جلسه‌ای که روی همین گوشی بزنی حساب می‌شه.</p>
+    ${scope}
     <div class="mt-4">${lockBtn('روشن کن', 'lockEnglishOn()', true)}</div>`, mob);
   const pct = Math.min(100, Math.round(en.doneMin / en.goal * 100));
   const [line, cls] = en.restToday ? ['امروز روز استراحته', 'text-slate-400']
     : !en.closed ? ['امروز انجام شد، گوشی بازه', 'text-emerald-400']
     : en.running ? [`تایمر روشنه: ${fd(en.doneMin)} از ${fd(en.goal)} دقیقه`, 'text-amber-400']
-    : [`${fd(en.doneMin)} از ${fd(en.goal)} دقیقه، گوشی بسته‌ست`, 'text-rose-400'];
+    : [`${fd(en.doneMin)} از ${fd(en.goal)} دقیقه، ${en.top && en.apps ? 'اپ‌های پرکار بسته‌ان' : 'گوشی بسته‌ست'}`, 'text-rose-400'];
   return lockCard('اول انگلیسی', 'language', `
     <p class="text-[11px] font-black ${cls} leading-relaxed mb-2">${line}</p>
     ${en.restToday ? '' : `<div class="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden"><div class="${en.closed ? 'bg-amber-500' : 'bg-emerald-500'} h-full rounded-full" style="width:${Math.max(3, pct)}%"></div></div>`}
     ${en.restNext != null ? `<p class="text-[10px] text-slate-500 mt-3">روز استراحت از شنبهٔ بعد می‌شه ${WEEKDAYS_FA[en.restNext]}</p>` : ''}
+    ${scope}
+    ${en.top ? lockTopApps(en) : ''}
     <div class="mt-4 space-y-3">
       ${en.closed ? lockBtn(en.running ? 'برگرد به تایمر' : 'شروع انگلیسی', "navigateTo('english')", true) : ''}
       ${lockBtn('خاموش کردن', "lockDo('english.off')")}
     </div>`, mob, en.closed ? 'border-amber-500/30' : '');
+}
+// the apps «۱۰ اپ پرکار» closes right now, or while there's under a day of use to go by, that everything is
+function lockTopApps(en){
+  if(en.learning || !en.apps) return `<p class="text-[10px] text-slate-500 leading-relaxed mt-3">مدار تا فردا یاد می‌گیره کدوم اپ‌ها بیشترین وقتت رو می‌گیرن؛ تا اون موقع کل گوشی بسته می‌شه.</p>`;
+  if(!en.apps.length) return '';
+  return `<div class="grid grid-cols-5 gap-x-2 gap-y-3 mt-4">${en.apps.map(a => `
+    <div class="flex flex-col items-center gap-1 min-w-0">${lockAppIcon(a.icon, 'w-8 h-8')}<span class="w-full text-[9px] font-bold text-slate-500 text-center truncate" dir="auto">${esc(a.label)}</span></div>`).join('')}</div>`;
 }
 function lockPasswordCard(st, mob){
   if(!st.password) return '';
@@ -428,13 +462,21 @@ function lockOverlays(){
   const close = 'lockCloseDlg()';
   if(dlg.kind === 'apps'){
     const q = (dlg.q || '').trim().toLowerCase();
-    const apps = (lockLink.apps || []).filter(a => !q || a.label.toLowerCase().includes(q));
+    // always-open, several at once: a tick on each picked one; the ones already open stay out of the list
+    const many = dlg.purpose === 'always' && lockManyAlways();
+    const already = new Set(many ? lockLink.state.alwaysOpen.map(a => a.pkg) : []);
+    const apps = (lockLink.apps || []).filter(a => !already.has(a.pkg) && (!q || a.label.toLowerCase().includes(q)));
+    const tick = pkg => !many ? '' : dlg.picked.includes(pkg)
+      ? `<span class="w-5 h-5 bg-indigo-600 text-white rounded-md flex items-center justify-center shrink-0">${fa('check', 'text-[10px]')}</span>`
+      : '<span class="w-5 h-5 border border-slate-700 bg-slate-950 rounded-md shrink-0"></span>';
     const list = !lockLink.apps ? `<p class="py-6 text-[11px] font-bold text-slate-500 flex items-center justify-center gap-2">${fa('circle-notch', 'fa-spin')} در حال گرفتن فهرست اپ‌ها…</p>`
-      : apps.length ? `<div class="-mx-2">${apps.map(a => `<button type="button" onclick="lockPickApp(this.dataset.pkg)" data-pkg="${ea(a.pkg)}" class="w-full flex items-center gap-3 px-2 py-2.5 rounded-xl hover:bg-slate-900 active:bg-slate-900 text-right">${lockAppIcon(a.icon)}<span class="flex-1 text-xs font-black text-slate-200 truncate" dir="auto">${esc(a.label)}</span></button>`).join('')}</div>`
+      : apps.length ? `<div class="-mx-2">${apps.map(a => `<button type="button" onclick="lockPickApp(this.dataset.pkg)" data-pkg="${ea(a.pkg)}" class="w-full flex items-center gap-3 px-2 py-2.5 rounded-xl hover:bg-slate-900 active:bg-slate-900 text-right">${lockAppIcon(a.icon)}<span class="flex-1 text-xs font-black text-slate-200 truncate" dir="auto">${esc(a.label)}</span>${tick(a.pkg)}</button>`).join('')}</div>`
       : `<p class="py-6 text-[11px] font-bold text-slate-600 text-center">اپی با این اسم نیست</p>`;
-    return renderDialog({ title: dlg.purpose === 'always' ? 'کدوم اپ موقع قفل باز بمونه؟' : 'کدوم اپ بسته بشه؟', onClose:close, body:`
+    const n = many ? dlg.picked.length : 0;
+    return renderDialog({ title: dlg.purpose === 'always' ? `کدوم ${many ? 'اپ‌ها' : 'اپ'} موقع قفل باز ${many ? 'بمونن' : 'بمونه'}؟` : 'کدوم اپ بسته بشه؟', onClose:close, body:`
       <input type="text" id="lock-app-q" dir="auto" placeholder="جستجو" value="${ea(dlg.q)}" oninput="state.lockDlg.q=this.value; render()" class="${inputCls}">
-      ${list}` });
+      ${list}`,
+      ...(many ? { footer: dlgPrimary(n ? `افزودن ${fd(n)} اپ` : 'افزودن', 'lockAddAlways()', n ? '' : 'disabled') + dlgSecondary('بی‌خیال', close) } : {}) });
   }
   if(dlg.kind === 'site') return renderDialog({ title:'آدرس سایت', onClose:close, body:`
       <input type="url" id="lock-site" dir="ltr" placeholder="youtube.com" value="${ea(dlg.text)}" oninput="state.lockDlg.text=this.value; state.lockDlg.error=''" onkeydown="if(event.key==='Enter'){event.preventDefault(); lockSiteNext();}" class="${inputCls} text-left">

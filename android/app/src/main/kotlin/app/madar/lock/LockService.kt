@@ -44,6 +44,10 @@ class LockService : AccessibilityService() {
   private val tries = HashMap<Int, Int>()
   private var lastScan = 0L
   private var lastLimited = emptyList<String>()
+  /** The apps on screen at the last look: their time since goes to Usage. */
+  private var lastShown = emptyList<String>()
+  /** Looks again soon for a window whose content wasn't there yet (an app still opening). */
+  private var noRootTries = 0
   private var lastStop: Pair<String, Long> = "" to 0L
 
   /** A newly installed app (not an update): «بدون نصب تازه» closes it if a store got it (StoreWatch). */
@@ -65,6 +69,7 @@ class LockService : AccessibilityService() {
 
   override fun onDestroy() {
     if (instance === this) instance = null
+    Usage.save(this)
     runCatching { unregisterReceiver(installs) }
     main.removeCallbacksAndMessages(null)
     if (::screen.isInitialized) screen.clear()
@@ -77,10 +82,20 @@ class LockService : AccessibilityService() {
     when (event.eventType) {
       AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
         val pkg = event.packageName?.toString() ?: return
-        if (pkg in browsers || Guard.near(pkg)) scan(250) else scan(1200)
+        // an app that is closed right now is caught at once, not on the next slow look
+        if (closedNow(pkg)) scan(30) else if (pkg in browsers || Guard.near(pkg)) scan(250) else scan(1200)
       }
       else -> scan(30)
     }
+  }
+
+  /** A quick guess from the package alone (no window read): could it be closed right now? */
+  private fun closedNow(pkg: String): Boolean {
+    if (pkg == packageName || pkg !in labels || pkg in essentials || pkg in browsers) return false
+    val now = LockClock.now(this)
+    if (now < LockStore.openUntil(this)) return false
+    if (pkg !in LockStore.alwaysOpen(this) && (now < LockStore.lockUntil(this) || (English.closed(this, now) && English.closes(this, pkg)))) return true
+    return LockStore.rules(this).any { it.kind == Kind.APP && Families.sameApp(it, pkg, labels[pkg]) }
   }
 
   private fun scan(delay: Long) {
@@ -127,6 +142,7 @@ class LockService : AccessibilityService() {
     val nowUp = SystemClock.elapsedRealtime()
     val sinceLast = (nowUp - lastScan).coerceIn(0, 20_000)
     if (lastLimited.isNotEmpty()) LockStore.addUse(this, lastLimited, sinceLast)
+    if (lastShown.isNotEmpty() && getSystemService(PowerManager::class.java).isInteractive) Usage.add(this, lastShown, sinceLast)
     lastScan = nowUp
 
     val seen = HashSet<Int>()
@@ -134,25 +150,37 @@ class LockService : AccessibilityService() {
     var again = false
     val covers = ArrayList<Rect>()
     var browserUp = false
+    var noRoot = false
+    val shown = ArrayList<String>()
     for (w in appWindows()) {
-      val root = runCatching { w.root }.getOrNull() ?: continue
+      val root = runCatching { w.root }.getOrNull()
+      if (root == null) { noRoot = true; continue }
       val pkg = root.packageName?.toString() ?: continue
       if (pkg in browsers) browserUp = true
       seen += w.id
       val hit = check(w, root, pkg, limited)
       if (hit == null) {
         tries.remove(w.id)
+        if (counts(w, pkg)) shown += pkg
         continue
       }
       again = true
       stop(w, root, pkg, hit, covers)
     }
+    lastShown = shown
     if (!browserUp) MadarTab.noBrowserWindow() // Madar's page isn't up, whatever the browser last said
     lastHost.keys.retainAll(seen)
     tries.keys.retainAll(seen)
     lastLimited = limited.toList()
     screen.cover(covers)
-    if (again) scan(700)
+    noRootTries = if (noRoot) noRootTries + 1 else 0
+    if (again) scan(700) else if (noRoot && noRootTries <= 8) scan(150)
+  }
+
+  /** An app's time on screen that tells what the user reaches for (Usage): not Madar, its page or what is always open. */
+  private fun counts(w: AccessibilityWindowInfo, pkg: String): Boolean {
+    if (pkg == packageName || pkg !in labels || pkg in essentials) return false
+    return pkg !in browsers || !(MadarTab.onScreen(pkg) || inMadarTask(w, pkg))
   }
 
   private fun appWindows(): List<AccessibilityWindowInfo> {
@@ -173,7 +201,7 @@ class LockService : AccessibilityService() {
     val isBrowser = pkg in browsers
     val host = if (isBrowser) browserHost(w, root, pkg) else null
     if (now < LockStore.lockUntil(this) && !openInPhoneLock(w, root, pkg, isBrowser, host)) return Hit.PhoneLocked
-    if (English.closed(this, now) && !openInPhoneLock(w, root, pkg, isBrowser, host)) return Hit.NoEnglish
+    if (English.closed(this, now) && English.closes(this, pkg) && !openInPhoneLock(w, root, pkg, isBrowser, host)) return Hit.NoEnglish
 
     val minute = LockClock.minuteOfDay(this, now)
     fun closed(rule: Rule): Boolean {
@@ -269,21 +297,28 @@ class LockService : AccessibilityService() {
       covers += Rect().also { w.getBoundsInScreen(it) }
       return screen.hideMessage()
     }
-    if (hit is Hit.Site && hit.browser && !pip && n <= 4) {
-      // leave the page, not the browser; a tab left on the page would close the browser for good
-      if (n == 1 && w.isActive && w.isFocused) performGlobalAction(GLOBAL_ACTION_BACK) else blankPage(pkg)
-    } else if (!pip || n > 1) {
-      performGlobalAction(GLOBAL_ACTION_HOME)
+    val focused = w.isActive && w.isFocused
+    val leave: () -> Unit = {
+      if (hit is Hit.Site && hit.browser && !pip && n <= 4) {
+        // leave the page, not the browser; a tab left on the page would close the browser for good
+        if (n == 1 && focused) performGlobalAction(GLOBAL_ACTION_BACK) else blankPage(pkg)
+      } else if (!pip || n > 1) {
+        performGlobalAction(GLOBAL_ACTION_HOME)
+      }
+      Unit
     }
-    if (n > 1) return
+    if (n > 1) return leave()
 
+    // The first time: Madar's page goes up over the app first and the app is sent away once the page is
+    // on screen (BlockScreen.show runs [leave] then). Added in the middle of the going-home animation, the
+    // page sometimes stayed black on a Samsung until it was touched (2026-12-17).
     Log.i(TAG, "stop $n ${hit.javaClass.simpleName} pkg=$pkg pip=$pip")
     if (hit is Hit.Tampering) {
-      return screen.show(BlockScreen.Block(getString(R.string.lock_tamper_title), glyph = R.drawable.lock_glyph_shield, note = getString(R.string.lock_tamper_text)))
+      return screen.show(BlockScreen.Block(getString(R.string.lock_tamper_title), glyph = R.drawable.lock_glyph_shield, note = getString(R.string.lock_tamper_text)), leave)
     }
     if (hit is Hit.NoEnglish) {
       countStop("english")
-      return screen.show(english())
+      return screen.show(english(), leave)
     }
     val name = plainName(
       when (hit) {
@@ -304,6 +339,7 @@ class LockService : AccessibilityService() {
           chip = getString(R.string.lock_until, Fa.time(this, LockStore.lockUntil(this))), chipGlyph = R.drawable.lock_glyph_clock,
         )
       },
+      leave,
     )
     countStop(name)
   }

@@ -13,7 +13,7 @@ class EnglishTest {
   private val min = 60_000L
 
   // 2026-12-14 is a Monday; rest = Friday (5)
-  private val on = English.State().let { English.turnOn(it, 30, 5, at("2026-12-14T07:00"), zone) }
+  private val on = English.State().let { English.turnOn(it, 30, 5, false, at("2026-12-14T07:00"), zone) }
 
   @Test fun daysTurnAtSeven() {
     assertEquals("2026-12-13", English.appDay(at("2026-12-14T06:59"), zone).toString())

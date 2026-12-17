@@ -51,8 +51,22 @@ object LockOps {
     // «اول انگلیسی» (English): the page says what the English page knows and when its timer starts and stops; the phone counts
     "english.on" -> {
       if (!Phone.serviceOn(c)) fail("اول «اجازهٔ دیدن پنجره‌ها» رو روشن کن")
-      English.on(c, goal(a), weekday(a))
+      val was = English.load(c)
+      // already on: only what tightens (a lower goal, a rest day from today or the top ten would loosen it for free)
+      if (was.on) {
+        English.sync(c, goal(a), weekday(a))
+        if (was.top && !a.optBoolean("top")) English.setTop(c, false)
+      } else {
+        English.on(c, goal(a), weekday(a), a.optBoolean("top"))
+      }
       state(c)
+    }
+    // all ⇄ the ten most used apps: down to ten lets more through, so it waits for the password like «off»
+    "english.scope" -> {
+      val top = a.optBoolean("top")
+      gate(c, op, top && English.load(c).on && !English.load(c).top, "«اول انگلیسی» فقط ${Fa.digits(Usage.TOP)} اپ پرکار رو ببنده، نه کل گوشی") {
+        English.setTop(c, top)
+      }
     }
     "english.off" -> gate(c, op, English.load(c).on, "«اول انگلیسی» خاموش بشه و گوشی دیگه منتظر انگلیسی نمونه") { English.off(c) }
     "english.sync" -> { English.sync(c, goal(a), weekday(a)); state(c) }
@@ -62,9 +76,16 @@ object LockOps {
       state(c)
     }
     "english.stop" -> { English.stop(c); state(c) }
+    // one app (pkg) or several at once (pkgs, 1.26+): one password for all of them
     "always.add" -> {
-      val pkg = a.getString("pkg")
-      gate(c, op, phoneLocked(c), "«${plainName(appLabel(c, pkg))}» موقع قفل کل گوشی باز بمونه") { LockStore.setAlwaysOpen(c, LockStore.alwaysOpen(c) + pkg) }
+      val pkgs = a.optJSONArray("pkgs")?.let { arr -> List(arr.length()) { arr.getString(it) } } ?: listOf(a.getString("pkg"))
+      val add = pkgs.distinct().filter { it !in LockStore.alwaysOpen(c) && it != c.packageName }.takeIf { it.isNotEmpty() && it.size <= 60 }
+        ?: return state(c)
+      val names = add.map { "«${plainName(appLabel(c, it))}»" }
+      val list = if (names.size == 1) names[0] else names.dropLast(1).joinToString("، ") + " و " + names.last()
+      gate(c, op, phoneLocked(c), "$list موقع قفل کل گوشی باز ${if (names.size == 1) "بمونه" else "بمونن"}") {
+        LockStore.setAlwaysOpen(c, LockStore.alwaysOpen(c) + add)
+      }
     }
     "always.remove" -> { LockStore.setAlwaysOpen(c, LockStore.alwaysOpen(c) - a.getString("pkg")); state(c) }
     "open.for" -> {
@@ -104,7 +125,10 @@ object LockOps {
       // the stores that can be «بدون نصب تازه» (Mode.NO_INSTALL); an app without this has no such mode
       .put("stores", JSONArray(Stores.packages.toList()))
       .put("alwaysOpen", JSONArray(LockStore.alwaysOpen(c).map { app(c, it, null) }.sortedBy { it.getString("label").lowercase() }))
-      .put("english", English.info(c))
+      .put("english", English.info(c).also { en ->
+        // «۱۰ اپ پرکار»: which ones it closes now (none yet while it is still learning)
+        if (en.optBoolean("top")) Usage.top(c)?.let { top -> en.put("apps", JSONArray(top.map { app(c, it, null) })) } ?: en.put("learning", true)
+      })
   }
 
   // ---- rules

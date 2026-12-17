@@ -12,6 +12,37 @@ const fa = (name, cls = '') => `<i class="fa-solid fa-${name} ${cls}"></i>`;
 const fd = s => toFaDigits(s);
 const esc = s => escapeHtml(s == null ? '' : String(s));
 const ea = s => escapeAttr(s == null ? '' : String(s));
+/* What the user types is Persian with English words in it («Claude Agent SDK رو ببین»).
+   dir="auto" goes by the first letter, so a text that starts with an English word
+   turned left-to-right as a whole and came out jumbled (2026-12-17). Every dir="auto"
+   is settled here instead: right to left when the line has any Persian letter, left to
+   right only when it is all Latin; a text of several lines line by line, and a field
+   again on every keystroke (data-bidi). Templates keep writing dir="auto". */
+const BIDI_RTL = /[֐-ࣿיִ-﷿ﹰ-ﻼ]/;
+const BIDI_LTR = /[A-Za-zÀ-ɏͰ-ϿЀ-ӿ]/;
+const textDir = s => (BIDI_LTR.test(s || '') && !BIDI_RTL.test(s || '')) ? 'ltr' : 'rtl';
+function settleTextDir(){
+  document.querySelectorAll('[dir="auto"]').forEach(el => {
+    el.setAttribute('data-bidi', '');
+    if(el.tagName === 'INPUT' || el.tagName === 'TEXTAREA'){ el.dir = textDir(el.value); return; }
+    const text = el.textContent;
+    el.dir = textDir(text);
+    // only text that keeps its line breaks on screen (whitespace-pre-line), not a template's own newlines
+    if(el.children.length || !text.trim().includes('\n') || !/^pre|break/.test(getComputedStyle(el).whiteSpace)) return;
+    el.replaceChildren(...text.split('\n').map(line => {
+      const row = document.createElement('span');
+      row.style.display = 'block';
+      row.dir = textDir(line);
+      if(line.trim()) row.textContent = line; else row.appendChild(document.createElement('br'));
+      return row;
+    }));
+  });
+}
+new MutationObserver(settleTextDir).observe(document.documentElement, { childList:true, subtree:true });
+document.addEventListener('input', e => {
+  const el = e.target;
+  if(el && el.hasAttribute && el.hasAttribute('data-bidi')) el.dir = textDir(el.value);
+}, true);
 /* Tag colours are the user's own hex values, so tag chips take them inline at
    the same strengths the reference uses for its palette chips (text / 10–20% fill). */
 function tagTint(color, fill = '1a', line = '1a'){
