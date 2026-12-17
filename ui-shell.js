@@ -747,6 +747,7 @@ function renderOverlays(){
     state.maintEditor ? renderMaintEditorModal() : '',
     state.enHwEditor ? renderEnglishHwEditorModal() : '',
     state.enSplitAsk ? renderEnglishSplitAsk() : '',
+    state.enMissAsk ? renderEnMissAsk() : '',
     state.repairDoneModal ? renderRepairDoneModal() : '',
     state.moveTaskPicker ? renderMoveTaskPicker() : '',
     state.restorePreview && !(state.view === 'settings') ? renderRestoreModal() : '',

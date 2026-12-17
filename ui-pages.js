@@ -114,27 +114,56 @@ function englishHabitCard(mob){
 }
 const enClock = ts => { const d = new Date(ts); return fd(`${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`); };
 /* «جلسهٔ امروز»: the timer, a manual entry, and the minimum version for a bad day */
-// on a rest day there's no minimum to suggest — only the question
-function enMissBanner(y){
-  const rest = enIsRestDay(enAppDay());
+// the way to «کجا گیر کرد؟» from «جلسهٔ امروز», there while any day is unanswered
+function enMissBanner(days){
+  const today = enAppDay(), st = enDayStatus(today, enHabitNow().goal);
+  const suggest = days[0] === enAddDays(today, -1) && !state.enMinOpen && st !== 'rest' && st !== 'done' && st !== 'min';
+  const row = `
+    <button type="button" onclick="enOpenMissAsk()" class="w-full flex items-center justify-between gap-3 p-3 bg-slate-900 border border-slate-800 rounded-xl text-right">
+      <span class="text-[11px] font-bold text-slate-300">${days.length > 1 ? `${fd(days.length)} روز` : enMissDayName(days[0])} بی‌ثبت — کجا گیر کرد؟</span>
+      ${fa('chevron-left', 'text-[10px] text-slate-600')}
+    </button>`;
+  if(!suggest) return row;
   return `
     <div class="p-3 bg-amber-500/5 rounded-xl border border-amber-500/10 space-y-3">
-      <div class="flex items-start justify-between gap-3">
-        <p class="text-[11px] font-bold text-slate-300 leading-relaxed">${rest ? 'دیروز نشد.' : 'دیروز نشد. امروز فقط نسخهٔ حداقل؟'}</p>
-        <button type="button" onclick="enAnswerMiss('${y}', null)" aria-label="بستن" class="text-slate-600 hover:text-white shrink-0">${fa('xmark', 'text-xs')}</button>
-      </div>
-      ${state.enMinOpen || rest ? '' : `<button type="button" onclick="state.enMinOpen=true; render()" class="w-full py-2 bg-amber-500 text-slate-950 rounded-lg text-[10px] font-black">نسخهٔ حداقل</button>`}
-      <div class="space-y-2">
-        <p class="text-[10px] text-slate-500">دیروز کجا گیر کرد؟ (اختیاری)</p>
-        <div class="flex flex-wrap gap-1.5">${EN_MISS_REASONS.map(([id, label]) => choiceChip(label, id === 'other' && state.enMissOther, id === 'other' ? 'state.enMissOther=true; render(); focusEl(\'en-miss-note\')' : `enAnswerMiss('${y}','${id}')`)).join('')}</div>
-        ${state.enMissOther ? `
-          <div class="flex gap-2">
-            <input type="text" id="en-miss-note" data-preserve dir="auto" placeholder="چی شد؟" onkeydown="if(event.key==='Enter'){event.preventDefault(); enAnswerMiss('${y}','other');}"
-              class="flex-1 min-w-0 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-[11px] text-slate-200 focus:outline-none focus:border-amber-500/50 placeholder:text-slate-600">
-            <button type="button" onclick="enAnswerMiss('${y}','other')" class="px-3 py-2 bg-slate-800 text-slate-300 rounded-lg text-[10px] font-black">ثبت</button>
-          </div>` : ''}
-      </div>
-    </div>`;
+      <p class="text-[11px] font-bold text-slate-300 leading-relaxed">دیروز نشد. امروز فقط نسخهٔ حداقل؟</p>
+      <button type="button" onclick="state.enMinOpen=true; render()" class="w-full py-2 bg-amber-500 text-slate-950 rounded-lg text-[10px] font-black">نسخهٔ حداقل</button>
+    </div>
+    ${row}`;
+}
+const enMissDayName = k => `${WEEKDAYS_FA[enWeekday(k)]} ${formatDateShort(k + 'T00:00:00')}`;
+/* «کجا گیر کرد؟»: the newest unanswered day and its reasons — a tap answers it
+   and brings the next one. «با هم» gives the same tap to every day left. */
+function renderEnMissAsk(){
+  const ask = state.enMissAsk, days = enMissedDays();
+  if(!days.length) return ''; // answered on the other device meanwhile
+  const day = days[0], all = ask.all && days.length > 1;
+  const reasons = [...EN_MISS_REASONS.filter(([id]) => id !== 'other'), ['unknown', EN_MISS_UNKNOWN], EN_MISS_REASONS.find(([id]) => id === 'other')];
+  const tap = id => id === 'other' ? "state.enMissAsk.other=true; render(); focusEl('en-miss-note')" : `enAnswerMiss('${day}','${id}')`;
+  const body = `
+    ${days.length > 1 ? segmented([['one', 'یکی‌یکی'], ['all', `هر ${fd(days.length)} روز با هم`]], all ? 'all' : 'one', v => `state.enMissAsk.all=${v === 'all'}; render()`) : ''}
+    <div class="text-center space-y-1">
+      ${all ? `
+        <p class="text-sm font-black text-white">${fd(days.length)} روز بی‌ثبت</p>
+        <p class="text-[10px] text-slate-500 leading-relaxed">${days.map(enMissDayName).reverse().join('، ')}</p>` : `
+        <p class="text-sm font-black text-white">${day === enAddDays(enAppDay(), -1) ? `دیروز، ${enMissDayName(day)}` : enMissDayName(day)}</p>
+        <p class="text-[10px] text-slate-500">انگلیسی ثبت نشده${days.length > 1 ? ` · ${fd(days.length)} روز مونده` : ''}</p>`}
+    </div>
+    <div class="grid grid-cols-2 gap-2">
+      ${reasons.map(([id, label]) => `<button type="button" onclick="${tap(id)}" class="py-3 px-2 rounded-xl border text-[11px] font-black transition-colors ${id === 'other' && ask.other ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/20' : 'bg-slate-900 text-slate-300 border-slate-800 hover:bg-slate-800'}">${label}</button>`).join('')}
+    </div>
+    ${ask.other ? `
+      <div class="flex gap-2">
+        <input type="text" id="en-miss-note" data-preserve dir="auto" placeholder="چی شد؟" onkeydown="if(event.key==='Enter'){event.preventDefault(); enAnswerMiss('${day}','other');}"
+          class="flex-1 min-w-0 bg-slate-900 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500/50 placeholder:text-slate-600">
+        <button type="button" onclick="enAnswerMiss('${day}','other')" class="px-5 py-2.5 bg-indigo-600 text-white rounded-xl text-[10px] font-black">ثبت</button>
+      </div>` : ''}
+    ${ask.last ? `
+      <div class="flex items-center justify-between gap-3 px-3 py-2 bg-slate-900/50 rounded-xl border border-slate-800">
+        <span class="text-[10px] text-slate-400 min-w-0" dir="auto">${fa('check', 'text-emerald-400 ml-1')} ${esc(ask.last.text)}</span>
+        <button type="button" onclick="enUndoLastMiss()" class="text-[10px] font-black text-indigo-400 p-2 shrink-0">واگرد</button>
+      </div>` : ''}`;
+  return renderDialog({ title:'انگلیسی — کجا گیر کرد؟', body, onClose:'enCloseMissAsk()' });
 }
 const enCheckRow = (on, label, onclick) => `
   <button type="button" onclick="${onclick}" aria-pressed="${on}" class="w-full flex items-center gap-3 p-3 rounded-xl border text-right ${on ? 'bg-emerald-500/10 border-emerald-500/20' : 'bg-slate-900 border-slate-800'}">
@@ -150,7 +179,7 @@ function englishSessionCard(mob){
   const lastTimer = [...sessions].reverse().find(x => x.source === 'timer');
   const p = enPracticeOf(today);
   const minOpen = state.enMinOpen || !!p;
-  const miss = enMissedYesterday();
+  const missed = enMissedDays();
   const badge = { done:['انجام شد ✓', 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20'], min:['انجام‌شده (حداقل)', 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20'],
     partial:['ناقص', 'text-amber-400 bg-amber-500/10 border-amber-500/20'], rest:['روز استراحت', 'text-sky-400 bg-sky-500/10 border-sky-500/20'] }[st];
   const btn2 = 'flex-1 py-2.5 bg-slate-900 border border-slate-800 text-slate-300 rounded-xl text-[10px] font-black hover:bg-slate-800 transition-all';
@@ -160,7 +189,7 @@ function englishSessionCard(mob){
         <h4 class="${mob ? 'text-[10px]' : 'text-xs'} font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('stopwatch', 'text-amber-500')} جلسهٔ امروز</h4>
         ${badge ? `<span class="text-[9px] font-black px-2 py-0.5 rounded-full border ${badge[1]}">${badge[0]}</span>` : ''}
       </div>
-      ${miss && !run ? enMissBanner(miss) : ''}
+      ${missed.length && !run ? enMissBanner(missed) : ''}
       ${run ? `
         <div class="p-4 bg-amber-500/5 rounded-2xl border border-amber-500/10 text-center space-y-3">
           <p data-en-clock class="text-3xl font-black text-white tabular-nums">${enTimerLeft(run)}</p>

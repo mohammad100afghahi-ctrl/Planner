@@ -795,7 +795,8 @@ let state = {
   englishChunks: [], // [{ id, homeworkId, title, minutes, day, position, done, doneAt, skips:[{ day, reason }], createdAt }]
   englishPractice: [], // [{ day, createdAt, spoke, listened }] — «روز بد: نسخهٔ حداقل»; both ticks = the day counts
   englishSessions: [], // [{ id, day, source:'timer'|'manual', startedAt, targetMin, endedAt, minutes, completed, recalled }]
-  englishMisses: [], // [{ day, reason, note }] — «دیروز کجا گیر کرد؟»
+  englishMisses: [], // [{ day, reason, note }] — «کجا گیر کرد؟»
+  enMissAsk: null, // the open «کجا گیر کرد؟» sheet: { all, other, last:{ text, undo } | null }
   englishTab: 'hw', // 'hw' | 'done' | 'stats' | 'settings'
   newHomework: { title:'', unit:'', dueOn:'', minutes:'', subs:[] }, // subs: the ریز کارها typed into the form ({title, minutes}), not saved yet; minutes: the homework's own time while it has none
   enHwEditor: null, // { hwId, title, unit, dueOn, chunks:[{ id, title, minutes, done }] } while editing a homework
@@ -915,7 +916,7 @@ async function loadAll(attempt){
       selectAllRows(() => sb.from('english_chunks').select('*').order('created_at', { ascending:true }).order('id', { ascending:true })),
       selectAllRows(() => sb.from('english_practice').select('day, created_at, spoke, listened').order('day', { ascending:true })),
       selectAllRows(() => sb.from('english_sessions').select('*').order('created_at', { ascending:true }).order('id', { ascending:true })),
-      sb.from('english_misses').select('*').order('day', { ascending:true }),
+      selectAllRows(() => sb.from('english_misses').select('*').order('day', { ascending:true })),
     ].map(ask)),
   ]);
   if(restWriteSeq !== writesBefore && (attempt || 0) < 2) return loadAll((attempt || 0) + 1);
@@ -1065,6 +1066,7 @@ async function loadAll(attempt){
   }
   ensureRealtimeSync();
   render();
+  if(fromServer && !englishRes.some(r => r.error)) enMaybeAskMisses();
 }
 
 /* ---------- realtime sync (incremental — no full reload per change) ----------
@@ -5256,33 +5258,102 @@ async function enToggleMinPart(part){
     rollback: undo,
   });
 }
-/* «دیروز نشد» — yesterday was a practice day of the table and nothing at all
-   was logged. Asked once: an answer, or closing it, writes english_misses. */
-function enMissedYesterday(){
+/* «کجا گیر کرد؟» — every practice day of the table before today with nothing
+   logged and no reason yet, newest first. All of them, not only yesterday: a
+   day the app wasn't opened on would otherwise stay blank for good. A row
+   without a reason is still asked (the old banner's ✕ left those); «دلیلش یادم نیست» is the answer that ends a day,
+   kept as other + that note. They're asked in one sheet (renderEnMissAsk),
+   which opens by itself once an app day and from «جلسهٔ امروز» any time;
+   closing it writes nothing. */
+const EN_MISS_UNKNOWN = 'دلیلش یادم نیست';
+const EN_MISS_ASKED_KEY = 'medar-english-miss-asked'; // the app day the sheet last opened on
+function enMissedDays(){
   const s = englishSettings();
-  if(!s.habitStart) return null;
-  const today = enAppDay(), y = enAddDays(today, -1);
-  if(y < s.habitStart || enIsRestDay(y)) return null;
-  if(enDayMinutes(y) > 0 || enPracticeOf(y)) return null;
-  if((state.englishChunks || []).some(c => c.done && c.doneAt && enAppDay(Date.parse(c.doneAt)) === y)) return null;
-  if((state.englishMisses || []).some(m => m.day === y)) return null;
-  const st = enDayStatus(today, enHabitNow().goal);
-  return st === 'done' || st === 'min' ? null : y;
+  if(!s.habitStart) return [];
+  const out = [];
+  const seen = new Set();
+  (state.englishSessions || []).forEach(x => { if(!x.endedAt || x.minutes > 0) seen.add(x.day); }); // a timer still running counts
+  (state.englishPractice || []).forEach(p => seen.add(p.day));
+  (state.englishChunks || []).forEach(c => { if(c.done && c.doneAt) seen.add(enAppDay(Date.parse(c.doneAt))); });
+  (state.englishMisses || []).forEach(m => { if(m.reason) seen.add(m.day); });
+  for(let k = enAddDays(enAppDay(), -1); k >= s.habitStart; k = enAddDays(k, -1))
+    if(!seen.has(k) && !enIsRestDay(k)) out.push(k);
+  return out;
 }
-async function enAnswerMiss(day, reason){
+function enOpenMissAsk(){
+  state.enMissAsk = { all:false, other:false, last:null };
+  try{ localStorage.setItem(EN_MISS_ASKED_KEY, enAppDay()); }catch(_e){}
+  render();
+}
+function enCloseMissAsk(){
+  const last = state.enMissAsk && state.enMissAsk.last;
+  state.enMissAsk = null;
+  if(last) showUndoToast(last.text, last.undo); else render();
+}
+const enMissAskedToday = () => { try{ return localStorage.getItem(EN_MISS_ASKED_KEY) === enAppDay(); }catch(_e){ return false; } };
+// when the app is opened: only over the server's data (the day may have been logged on the other device), and never on top of something else
+function enMaybeAskMisses(){
+  if(!appStarted || !dataLoaded || usingLocalCopy || !englishTableReady || document.hidden) return;
+  if(IN_TV_APP || IN_WIDGET_APP || state.view === 'lock' || state.enMissAsk || enRunning()) return;
+  if(enMissAskedToday() || !enMissedDays().length) return;
+  if(preservedFieldFocused() || state.taskEditor || document.querySelector('#app .modal-overlay')) return;
+  enOpenMissAsk();
+}
+// a PWA stays open for days: coming back to it is opening it, and loadAll() asks once the fresh data is in
+document.addEventListener('visibilitychange', () => {
+  if(document.hidden || !appBooted || !dataLoaded || IN_TV_APP || IN_WIDGET_APP) return;
+  if(!enMissAskedToday() && enMissedDays().length) loadAll();
+});
+// an answer and its undo go out one after the other, or a quick undo could reach the server first
+let enMissQueue = Promise.resolve();
+function enMissWrite(run){
+  enMissQueue = enMissQueue.then(run).catch(e => console.error('english misses write', e));
+  return enMissQueue;
+}
+function enSetMisses(days, rows){
+  state.englishMisses = [...(state.englishMisses || []).filter(m => !days.includes(m.day)), ...rows];
+}
+function enAnswerMiss(day, reason){
+  const ask = state.enMissAsk;
+  if(!ask) return;
+  const pending = enMissedDays();
+  if(!pending.includes(day)) return render();
   let note = '';
   if(reason === 'other'){
     note = ((document.getElementById('en-miss-note') || {}).value || '').trim();
-    if(!note){ state.enMissOther = true; render(); focusEl('en-miss-note'); return; }
-  }
-  const m = { day, reason:reason || null, note };
-  state.englishMisses.push(m);
-  state.enMissOther = false;
+    if(!note){ ask.other = true; render(); focusEl('en-miss-note'); return; }
+  } else if(reason === 'unknown'){ reason = 'other'; note = EN_MISS_UNKNOWN; }
+  const days = ask.all ? pending : [day];
+  const before = (state.englishMisses || []).filter(m => days.includes(m.day));
+  enSetMisses(days, days.map(d => ({ day:d, reason, note })));
+  const undo = () => enUndoMisses(days, before);
+  const what = note || EN_MISS_REASONS.find(([id]) => id === reason)[1];
+  Object.assign(ask, { all:false, other:false,
+    last:{ text:`${days.length > 1 ? `${fd(days.length)} روز` : enMissDayName(day)} · ${what}`, undo } });
+  if(days.length === pending.length) enCloseMissAsk(); else render();
+  enMissWrite(() => persist(sb.from('english_misses').upsert(days.map(d => ({ day:d, reason, note:note || null })), { onConflict:'user_id,day' }), {
+    rollback: () => { enSetMisses(days, before); if(state.enMissAsk) state.enMissAsk.last = null; if(state.undoToast && state.undoToast.undo === undo) state.undoToast = null; },
+  }));
+}
+function enUndoMisses(days, before){
+  enSetMisses(days, before);
+  if(state.enMissAsk) state.enMissAsk.last = null;
   render();
-  if(reason) showInfoToast('ثبت شد');
-  await persist(sb.from('english_misses').upsert({ day, reason:m.reason, note:note || null }, { onConflict:'user_id,day' }), {
-    rollback: () => { state.englishMisses = state.englishMisses.filter(x => x !== m); },
+  const had = before.map(m => m.day), fresh = days.filter(d => !had.includes(d));
+  enMissWrite(async () => {
+    if(fresh.length){
+      const { error } = await sb.from('english_misses').delete().in('day', fresh);
+      if(error) return writeFailed('english misses undo', error);
+    }
+    if(before.length){
+      const { error } = await sb.from('english_misses').upsert(before.map(m => ({ day:m.day, reason:m.reason, note:m.note || null })), { onConflict:'user_id,day' });
+      if(error) writeFailed('english misses undo', error);
+    }
   });
+}
+function enUndoLastMiss(){
+  const last = state.enMissAsk && state.enMissAsk.last;
+  if(last) last.undo();
 }
 
 /* ---------- انگلیسی: عقب‌افتاده‌ها ---------- */
