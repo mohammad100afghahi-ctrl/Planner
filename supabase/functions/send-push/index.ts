@@ -102,7 +102,7 @@ function subLabel(n: number, once = false): string {
   return `${fa(n)} روز تا تمدید`;
 }
 
-type Payload = { title: string; body: string; tag: string; silent?: boolean; view?: string }; // view: the page a tap opens
+type Payload = { title: string; body: string; tag: string; silent?: boolean; view?: string; at?: number }; // view: the page a tap opens; at: a task reminder's time
 
 /* «مادر»: on the chosen weekdays, one consideration for Mom. Same count
    as the app's motherItemForDay — reminder days since 1970-01-01, walking the
@@ -503,7 +503,8 @@ async function sendTo(sb: SupabaseClient, uid: string, payload: Payload) {
       await webpush.sendNotification(
         { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
         message,
-        { TTL: 12 * 3600 },
+        // a task reminder rings on the phone: it must not wait for the phone to wake up
+        { TTL: 12 * 3600, urgency: payload.at ? "high" : "normal" },
       );
       sent++;
       await sb.from("push_subscriptions").update({ last_sent_at: new Date().toISOString() }).eq("id", s.id);
@@ -566,7 +567,7 @@ async function taskReminderRun(sb: SupabaseClient) {
         const {data: current,error: checkError}=await sb.from("tasks").select("done,reminder_at,reminder_claimed_at").eq("id",task.id).maybeSingle();
         if(checkError) throw checkError;
         if(!current || current.done || current.reminder_at!==task.reminder_at || current.reminder_claimed_at!==task.reminder_claimed_at) continue;
-        const delivered=await sendTo(sb,uid,{title:"یادآوری کار",body:clip(task.title,160),tag:"medar-task-"+task.id});
+        const delivered=await sendTo(sb,uid,{title:"یادآوری کار",body:clip(task.title,160),tag:"medar-task-"+task.id,at:Date.parse(task.reminder_at)});
         if(delivered.sent>0){
           const {error: markError}=await sb.from("tasks").update({reminder_sent_at:new Date().toISOString(),reminder_claimed_at:null})
             .eq("id",task.id).eq("reminder_at",task.reminder_at).eq("reminder_claimed_at",task.reminder_claimed_at).eq("done",false);

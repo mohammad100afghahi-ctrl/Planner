@@ -138,6 +138,24 @@ function remindersToday(){
   });
   return out.sort((a,b) => a.at-b.at);
 }
+/* What the phone rings for (the Android app's alarm clock, android/…/alarm): every open reminder
+   from a few hours back to a week ahead, weekly turns that aren't tasks yet included: [{ title, at }] */
+function reminderAlarms(){
+  const now=new Date(), from=now.getTime()-6*3600000, until=now.getTime()+8*86400000, out=[];
+  const add=(at, title) => { if(at>from && at<=until) out.push({ at, title }); };
+  state.tasks.forEach(t => {
+    if(t.done || !t.reminderAt || t.reminderKind==='always') return;
+    add(Date.parse(t.reminderAt), t.title);
+  });
+  (state.recurringTemplates || []).forEach(tpl => {
+    if(!tpl.reminderTime) return;
+    for(let i=0, last=8+(tpl.reminderDaysBefore || 0); i<=last; i++){
+      const day=dateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate()+i));
+      if(getRecurringPreviewsForDate(day).includes(tpl)) add(Date.parse(recurringTaskReminderAt(tpl, day)), tpl.title);
+    }
+  });
+  return out.sort((a,b) => a.at-b.at).slice(0, 200);
+}
 // Keep an already-open Today page current when an alarm time passes.
 let taskReminderVisibleSignature='';
 setInterval(()=>{

@@ -14,6 +14,7 @@ import android.webkit.WebViewClient
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import app.madar.BuildConfig
+import app.madar.alarm.Alarms
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -107,7 +108,7 @@ object WidgetPage {
             .put("adds", JSONArray(WidgetStore.adds(c).map { JSONObject().put("id", it.id).put("text", it.text) }))
         }
         "snapshot" -> {
-          args.optJSONObject("snap")?.let { WidgetStore.putSnap(c, it) }
+          args.optJSONObject("snap")?.let { WidgetStore.putSnap(c, it); Alarms.take(c, it) }
           val handled = args.optJSONObject("handled") ?: JSONObject()
           WidgetStore.handled(c, strings(handled.optJSONArray("ticks")).let { ids -> given.filterKeys { it in ids } }, strings(handled.optJSONArray("adds")))
           WidgetStore.setSession(c, WidgetStore.Session.OK)

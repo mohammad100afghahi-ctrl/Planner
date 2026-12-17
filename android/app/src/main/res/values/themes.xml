@@ -19,4 +19,13 @@
     <item name="android:colorAccent">@color/crimson_text</item>
     <item name="android:textColorHighlight">#668E101C</item>
   </style>
+
+  <!-- a ringing reminder (alarm/RingActivity): the whole screen, over the lock screen too -->
+  <style name="Theme.Madar.Ring" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+    <item name="android:windowBackground">@color/background</item>
+    <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    <item name="android:windowLightStatusBar">false</item>
+    <item name="android:statusBarColor">@color/background</item>
+    <item name="android:navigationBarColor">@color/background</item>
+  </style>
 </resources>

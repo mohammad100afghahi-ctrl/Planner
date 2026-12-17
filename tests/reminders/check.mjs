@@ -70,6 +70,19 @@ check('«همیشه» has no alarm', rings(app(THU, [task({ reminderKind:'always
 check('the label', app(THU, [], [])('templateReminderLabel({ reminderTime:"19:30:00" })'), 'یادآوری ۱۹:۳۰');
 check('the label, days before', app(THU, [], [])('templateReminderLabel({ reminderTime:"08:05", reminderDaysBefore:2 })'), 'یادآوری ۲ روز قبل، ۰۸:۰۵');
 
+// what the phone's alarm clock is given
+const alarms = run => run('reminderAlarms().map(x => x.title + "@" + new Date(x.at).toISOString())');
+check('phone: a weekly reminder rings on Saturday before its task exists', alarms(app(THU, [], [tpl()])), ['weekly@2026-12-19T16:30:00.000Z']);
+check('phone: a turn that is a task is given once', alarms(app(SAT, [turnOf()], [tpl()])), ['weekly@2026-12-19T16:30:00.000Z', 'weekly@2026-12-26T16:30:00.000Z']);
+check('phone: a done turn is silent', alarms(app(SAT, [turnOf({ done:true })], [tpl()])), ['weekly@2026-12-26T16:30:00.000Z']);
+check('phone: paused is silent', alarms(app(THU, [], [tpl({ active:false })])), []);
+check('phone: two days before', alarms(app(THU, [], [tpl({ reminderDaysBefore:2 })])), ['weekly@2026-12-17T16:30:00.000Z', 'weekly@2026-12-24T16:30:00.000Z']);
+check('phone: tomorrow’s task reminder is given today', alarms(app(THU, [task({ reminderAt:'2026-12-18T06:00:00.000Z' })], [])), ['one@2026-12-18T06:00:00.000Z']);
+check('phone: one that passed an hour ago can still ring (the phone was off)', alarms(app(THU, [task({ reminderAt:'2026-12-17T06:00:00.000Z' })], [])), ['one@2026-12-17T06:00:00.000Z']);
+check('phone: yesterday’s does not', alarms(app(THU, [task({ reminderAt:'2026-12-16T06:00:00.000Z' })], [])), []);
+check('phone: «همیشه» does not ring', alarms(app(THU, [task({ reminderKind:'always', reminderAt:'2026-12-18T06:00:00.000Z' })], [])), []);
+check('phone: a month away waits', alarms(app(THU, [task({ reminderAt:'2027-01-20T06:00:00.000Z' })], [])), []);
+
 // تسک‌ها, as drawn
 const rows = (tasks, extra) => app(THU, tasks, [tpl()], extra)('tasksListRows().map(r => r.t ? r.t.id : "turn:" + r.turn.date)');
 const list = [task({ id:'fri', date:'2026-12-18' }), task({ id:'mon', date:'2026-12-21' }), task({ id:'undated', date:'' }), task({ id:'old', done:true, date:'2026-12-16' })];

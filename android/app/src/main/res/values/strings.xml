@@ -43,6 +43,10 @@
   <string name="lock_channel">قفل مدار</string>
   <string name="lock_off_title">قفل مدار خاموش شده</string>
   <string name="lock_off_text">بزن تا دوباره روشنش کنی</string>
+  <!-- task reminders that ring (alarm/) -->
+  <string name="alarm_channel">زنگ یادآوری</string>
+  <string name="alarm_label">یادآوری</string>
+  <string name="alarm_confirm">تأیید</string>
   <!-- the home-screen widgets (widget/) -->
   <string name="widget_today_title">امروز</string>
   <string name="widget_today_desc">کارهای امروز با تیک</string>

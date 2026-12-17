@@ -17,6 +17,7 @@ import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
 import androidx.core.widget.RemoteViewsCompat
 import app.madar.R
+import app.madar.alarm.Alarms
 import app.madar.lock.Families
 import app.madar.lock.English
 import app.madar.lock.Fa
@@ -74,9 +75,11 @@ object Widgets {
   fun op(c: Context, op: String, a: JSONObject): JSONObject = when (op) {
     "widget.snapshot" -> {
       WidgetStore.putSnap(c, a)
+      Alarms.take(c, a)
       renderAll(c)
       if (WidgetStore.hasPending(c)) WidgetSync.now(c)
-      JSONObject().put("needSession", needSite(c) && WidgetStore.session(c) != WidgetStore.Session.OK && !WidgetStore.hasToken(c))
+      // the hidden page needs its way in for a widget, and to keep what rings up to date
+      JSONObject().put("needSession", (needSite(c) || Alarms.on(c)) && WidgetStore.session(c) != WidgetStore.Session.OK && !WidgetStore.hasToken(c))
     }
     "widget.session" -> {
       val hash = a.optString("token_hash")
@@ -88,6 +91,7 @@ object Widgets {
     }
     "widget.signout" -> {
       WidgetStore.clear(c)
+      Alarms.clear(c)
       WidgetPage.forget()
       renderAll(c)
       JSONObject()
@@ -97,9 +101,9 @@ object Widgets {
 
   private val TOKEN = Regex("^[A-Za-z0-9_-]{16,200}$")
 
-  /** Added, removed, the phone restarted: the hourly and midnight runs only while one is there. */
+  /** Added, removed, the phone restarted: the hourly and midnight runs only while one is there, or reminders ring. */
   fun placedChanged(c: Context) {
-    if (!placed(c)) return WidgetSync.cancel(c)
+    if (!placed(c) && !Alarms.on(c)) return WidgetSync.cancel(c)
     WidgetSync.schedule(c)
     val age = System.currentTimeMillis() - (WidgetStore.snap(c)?.optLong("at") ?: 0)
     if (age > 15 * 60_000) WidgetSync.now(c)

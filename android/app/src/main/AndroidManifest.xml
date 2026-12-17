@@ -6,6 +6,15 @@
   <!-- self-update from GitHub Releases (see update/) -->
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
   <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+  <!-- task reminders ring like an alarm clock (alarm/) -->
+  <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+  <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+  <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+  <uses-permission android:name="android.permission.VIBRATE" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
 
   <queries>
     <package android:name="com.android.chrome" />
@@ -112,9 +121,9 @@
     <activity android:name="com.google.androidbrowserhelper.trusted.FocusActivity" />
     <activity android:name="com.google.androidbrowserhelper.trusted.NotificationPermissionRequestActivity" />
 
-    <!-- the site's push notifications show as this app's notifications -->
+    <!-- the site's push notifications show as this app's notifications; a task reminder's rings instead -->
     <service
-      android:name="com.google.androidbrowserhelper.trusted.DelegationService"
+      android:name=".alarm.NotifyService"
       android:enabled="true"
       android:exported="true">
       <meta-data
@@ -196,6 +205,33 @@
         <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
       </intent-filter>
     </receiver>
+
+    <!-- task reminders that ring until «تأیید» (alarm/). What rings comes from the site and its push. -->
+    <service
+      android:name=".alarm.RingService"
+      android:exported="false"
+      android:foregroundServiceType="systemExempted" />
+    <receiver
+      android:name=".alarm.AlarmReceiver"
+      android:exported="false">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+        <action android:name="android.intent.action.TIME_SET" />
+        <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+      </intent-filter>
+    </receiver>
+    <activity
+      android:name=".alarm.RingActivity"
+      android:excludeFromRecents="true"
+      android:exported="false"
+      android:label="@string/alarm_channel"
+      android:launchMode="singleInstance"
+      android:screenOrientation="portrait"
+      android:showWhenLocked="true"
+      android:taskAffinity="app.madar.alarm"
+      android:theme="@style/Theme.Madar.Ring"
+      android:turnScreenOn="true" />
 
     <!-- the home-screen widgets (widget/), in the «شیشه‌ای» skin. All but «قفل» show the site, from
          the open app or from a hidden page of the site run in the background (widget/WidgetPage). -->

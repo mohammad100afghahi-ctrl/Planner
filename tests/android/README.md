@@ -79,6 +79,18 @@
 - «قفل امروز» با قاعده‌های آزمایشی: `lock_on` و `rule.put` از `bridge.mjs` (بالا). آخرش سرویس رو خاموش کن.
 - بعد از ریستارت شبیه‌ساز ویجت‌ها خودشون دوباره کشیده می‌شن (`MadarApp`).
 
+## زنگ یادآوری
+
+بدون ورود و بدون صبر برای یادآوری واقعی: `adb shell pm grant app.madar android.permission.POST_NOTIFICATIONS`، مدار رو باز کن، بعد
+
+    node tests/android/bridge.mjs 'tAsk("widget.snapshot", { v:1, at:Date.now(), tasks:[], alarms:[{ title:"آزمایش", at:Date.now()+60000 }] })'
+    adb logcat -s MadarAlarm      # next alarm in 59s ← fire: 1 due, 1 ringing ← ringing ← confirmed
+
+- صدا: `adb shell dumpsys audio | grep "state:started" | grep USAGE_ALARM`. ساعتِ زنگ: `adb shell dumpsys alarm | grep -A6 app.madar.alarm.FIRE`.
+- راه push: با `cdp.mjs` از service worker سایت اعلان بساز: `showNotification("یادآوری کار", { body:"آزمایش", tag:"medar-task-x", timestamp:Date.now() })`.
+- همون عنوان تا ۹۰ ثانیه بعد از زنگش دوباره زنگ نمی‌زنه (یکی حساب می‌شه)؛ بین دو تست عنوان رو عوض کن.
+- `bridge.mjs` با صفحهٔ خاموش گیر می‌کنه: اول snapshot، بعد `input keyevent 223`.
+
 ## آپدیت خودکار
 
 یه ساخت با `-PmadarVersionCode=<کمتر از آخرین release>` نصب کن (قبلش uninstall)، باز کن، `updlog`.
