@@ -99,6 +99,45 @@ function taskReminderLabel(t){
   const dt=new Date(t.reminderAt);
   return 'یادآوری '+formatDateShort(dateKey(dt))+'، '+toFaDigits(String(dt.getHours()).padStart(2,'0')+':'+String(dt.getMinutes()).padStart(2,'0'))+(t.reminderKind==='yearly'?' · سالانه':'');
 }
+/* ---------- where a reminder shows ----------
+   A reminder is kept in one of two places: on a task (tasks.reminder_at), or on a weekly
+   task's template (recurring_templates.reminder_time) — and that one has no task row until
+   its own day. تسک‌ها، تقویم and بریف all read it through here, so it can't be on one page
+   and missing from another. The morning notification has the same rule in
+   send-push/reminders-today.ts. Checked by tests/reminders/check.mjs. */
+function templateReminderLabel(tpl){
+  if(!tpl.reminderTime) return '';
+  const time=toFaDigits(tpl.reminderTime.slice(0,5)), before=tpl.reminderDaysBefore || 0;
+  return before ? 'یادآوری '+toFaDigits(before)+' روز قبل، '+time : 'یادآوری '+time;
+}
+// the next turn of each running weekly task that isn't a task yet, soonest first: [{ tpl, date }]
+function upcomingTurns(){
+  const now=new Date(), today=dateKey(now), out=[], seen=new Set();
+  // one that already has an open task is in the list as that task
+  state.tasks.forEach(t => { if(t.recurringTemplateId && !t.done && t.date>=today) seen.add(t.recurringTemplateId); });
+  for(let i=0; i<8; i++){
+    const day=dateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate()+i));
+    getRecurringPreviewsForDate(day).forEach(tpl => {
+      if(seen.has(tpl.id)) return;
+      seen.add(tpl.id); out.push({ tpl, date:day });
+    });
+  }
+  return out;
+}
+// the alarms that ring today, soonest first: [{ at, title }]
+function remindersToday(){
+  const now=new Date(), today=dateKey(now), out=[];
+  state.tasks.forEach(t => {
+    if(t.done || !t.reminderAt || t.reminderKind==='always') return;
+    if(dateKey(new Date(t.reminderAt))===today) out.push({ at:Date.parse(t.reminderAt), title:t.title });
+  });
+  (state.recurringTemplates || []).forEach(tpl => {
+    if(!tpl.reminderTime) return;
+    const day=dateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate()+(tpl.reminderDaysBefore || 0)));
+    if(getRecurringPreviewsForDate(day).includes(tpl)) out.push({ at:Date.parse(recurringTaskReminderAt(tpl, day)), title:tpl.title });
+  });
+  return out.sort((a,b) => a.at-b.at);
+}
 // Keep an already-open Today page current when an alarm time passes.
 let taskReminderVisibleSignature='';
 setInterval(()=>{

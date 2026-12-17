@@ -1,0 +1,212 @@
+/* Every path a task reminder takes, checked on the real code without a browser or a
+   database:  node tests/reminders/check.mjs        (Node 24)
+   - the app: what تسک‌ها and بریف show for a weekly task with a reminder
+   - the morning notification: the same alarms as the app, day by day
+   - MCP: what an AI's create / update / get_today really do
+   The database trigger has its own check: tests/reminders/trigger.sql */
+import fs from 'node:fs';
+import vm from 'node:vm';
+import { stripTypeScriptTypes } from 'node:module';
+import { ringingToday } from '../../supabase/functions/send-push/reminders-today.ts';
+import * as mcpReminders from '../../supabase/functions/madar-mcp/reminders.ts';
+
+process.env.TZ = 'Asia/Baghdad';
+const root = new URL('../../', import.meta.url);
+const read = p => fs.readFileSync(new URL(p, root), 'utf8');
+
+let failed = 0, passed = 0;
+function check(name, got, want){
+  const g = JSON.stringify(got), w = JSON.stringify(want);
+  if(g === w){ passed++; return; }
+  failed++; console.log(`✗ ${name}\n    got  ${g}\n    want ${w}`);
+}
+
+/* ---------- the app ---------- */
+const html = read('index.html');
+function fnFrom(src, name){
+  const start = src.indexOf(`function ${name}(`);
+  if(start < 0) throw new Error(`function ${name} is gone`);
+  let i = src.indexOf('{', start), depth = 0;
+  for(; i < src.length; i++){ if(src[i] === '{') depth++; else if(src[i] === '}' && --depth === 0) break; }
+  return src.slice(start, i + 1);
+}
+function app(nowIso, tasks, templates, extra = {}){
+  const now = Date.parse(nowIso);
+  class At extends Date {
+    constructor(...a){ if(a.length) super(...a); else super(now); }
+    static now(){ return now; }
+  }
+  const ctx = vm.createContext({
+    Date:At, setInterval(){}, window:{},
+    state:{ tasks, recurringTemplates:templates, tasksTab:'all', tasksSearch:'', tasksFilters:{ tagIds:[], priorities:[], date:'', sortBy:'default' }, ...extra },
+    applyFiltersAndSort:list => list, isArchived:() => false,
+  });
+  vm.runInContext(['toFaDigits', 'dateKey', 'getRecurringPreviewsForDate'].map(n => fnFrom(html, n)).join('\n'), ctx);
+  vm.runInContext(read('task-reminders.js'), ctx);
+  vm.runInContext(read('ui-tasks.js'), ctx);
+  return js => vm.runInContext(js, ctx);
+}
+const tpl = (o = {}) => ({ id:'w', title:'weekly', notes:'', priority:null, durationMin:null, weekdays:[6], active:true, reminderTime:'19:30:00', reminderDaysBefore:0, tagIds:[], ...o });
+const task = (o = {}) => ({ id:'t', title:'one', notes:'', date:'2026-12-19', done:false, reminderAt:null, reminderKind:'once', recurringTemplateId:null, tagIds:[], priority:null, ...o });
+
+const THU = '2026-12-17T10:00:00+03:00', SAT = '2026-12-19T08:00:00+03:00';
+const turns = run => run('upcomingTurns().map(x => x.tpl.id + "@" + x.date)');
+const rings = run => run('remindersToday().map(x => x.title + "@" + new Date(x.at).toISOString())');
+const turnOf = (o = {}) => task({ title:'weekly', recurringTemplateId:'w', reminderAt:'2026-12-19T16:30:00.000Z', ...o });
+
+check('a weekly reminder made on Thursday is coming on Saturday', turns(app(THU, [], [tpl()])), ['w@2026-12-19']);
+check('it does not ring on Thursday', rings(app(THU, [], [tpl()])), []);
+check('it rings on Saturday before anything has made its task', rings(app(SAT, [], [tpl()])), ['weekly@2026-12-19T16:30:00.000Z']);
+check('once its task exists it rings once, not twice', rings(app(SAT, [turnOf()], [tpl()])), ['weekly@2026-12-19T16:30:00.000Z']);
+check('once its task exists the list shows the task, not a second row', turns(app(SAT, [turnOf()], [tpl()])), []);
+check('done today: silent', rings(app(SAT, [turnOf({ done:true })], [tpl()])), []);
+check('done today: the list moves on to next week', turns(app(SAT, [turnOf({ done:true })], [tpl()])), ['w@2026-12-26']);
+check('paused: no row', turns(app(THU, [], [tpl({ active:false })])), []);
+check('paused: no alarm', rings(app(SAT, [], [tpl({ active:false })])), []);
+check('two days before: rings on Thursday', rings(app(THU, [], [tpl({ reminderDaysBefore:2 })])), ['weekly@2026-12-17T16:30:00.000Z']);
+check('a task reminder today', rings(app(THU, [task({ reminderAt:'2026-12-17T20:30:00.000Z' })], [])), ['one@2026-12-17T20:30:00.000Z']);
+check('00:30 tonight belongs to tomorrow', rings(app(THU, [task({ reminderAt:'2026-12-17T21:30:00.000Z' })], [])), []);
+check('«همیشه» has no alarm', rings(app(THU, [task({ reminderKind:'always', reminderAt:'2026-12-17T15:00:00.000Z' })], [])), []);
+check('the label', app(THU, [], [])('templateReminderLabel({ reminderTime:"19:30:00" })'), 'یادآوری ۱۹:۳۰');
+check('the label, days before', app(THU, [], [])('templateReminderLabel({ reminderTime:"08:05", reminderDaysBefore:2 })'), 'یادآوری ۲ روز قبل، ۰۸:۰۵');
+
+// تسک‌ها, as drawn
+const rows = (tasks, extra) => app(THU, tasks, [tpl()], extra)('tasksListRows().map(r => r.t ? r.t.id : "turn:" + r.turn.date)');
+const list = [task({ id:'fri', date:'2026-12-18' }), task({ id:'mon', date:'2026-12-21' }), task({ id:'undated', date:'' }), task({ id:'old', done:true, date:'2026-12-16' })];
+const filters = o => ({ tasksFilters:{ tagIds:[], priorities:[], date:'', sortBy:'default', ...o } });
+check('تسک‌ها: the coming turn sits in its place by date', rows(list), ['fri', 'turn:2026-12-19', 'mon', 'undated', 'old']);
+check('تسک‌ها: with another sort it comes after the open tasks', rows(list, filters({ sortBy:'priority' })), ['fri', 'mon', 'undated', 'turn:2026-12-19', 'old']);
+check('تسک‌ها: «مهم» leaves out a plain weekly task', rows([], { tasksTab:'important' }), []);
+check('تسک‌ها: «بدون تاریخ» leaves it out', rows([], { tasksTab:'undated' }), []);
+check('تسک‌ها: «تکرار شونده» lists templates separately', rows([], { tasksTab:'recurring' }), []);
+check('تسک‌ها: search finds it', rows([], { tasksSearch:'week' }), ['turn:2026-12-19']);
+check('تسک‌ها: search for something else', rows([], { tasksSearch:'zzz' }), []);
+check('تسک‌ها: filtered to its day', rows([], filters({ date:'2026-12-19' })), ['turn:2026-12-19']);
+check('تسک‌ها: filtered to another day', rows([], filters({ date:'2026-12-18' })), []);
+check('تسک‌ها: filtered to a tag it lacks', rows([], filters({ tagIds:['x'] })), []);
+
+/* ---------- the morning notification says what the app says ---------- */
+{
+  const templates = [
+    tpl({ id:'a', title:'a', weekdays:[6], reminderTime:'19:30:00' }),
+    tpl({ id:'b', title:'b', weekdays:[1, 4], reminderTime:'08:15:00', reminderDaysBefore:1 }),
+    tpl({ id:'c', title:'c', weekdays:[0, 1, 2, 3, 4, 5, 6], reminderTime:'23:50:00' }),
+    tpl({ id:'d', title:'d', weekdays:[2], reminderTime:null }),
+    tpl({ id:'e', title:'e', weekdays:[5], reminderTime:'00:10:00', reminderDaysBefore:3 }),
+  ];
+  const tasks = [
+    task({ id:'t1', title:'t1', reminderAt:'2026-12-20T05:00:00.000Z' }),
+    task({ id:'t2', title:'t2', reminderAt:'2026-12-22T21:10:00.000Z' }),
+    task({ id:'t3', title:'t3', reminderAt:'2026-12-24T12:00:00.000Z', reminderKind:'yearly' }),
+  ];
+  const row = t => ({ id:t.id, title:t.title, weekdays:t.weekdays, reminder_time:t.reminderTime, reminder_days_before:t.reminderDaysBefore });
+  for(let i = 0; i < 14; i++){
+    const day = new Date(Date.parse('2026-12-17T12:00:00Z') + i * 86400_000).toISOString().slice(0, 10);
+    const inApp = app(day + 'T08:00:00+03:00', tasks, templates)('remindersToday().map(x => x.title + " " + new Date(x.at).toTimeString().slice(0,5))');
+    const inPush = ringingToday(tasks.map(t => ({ title:t.title, reminder_at:t.reminderAt, reminder_kind:t.reminderKind })), templates.map(row), [], day).map(x => x.title + ' ' + x.time);
+    check(`morning notification = بریف on ${day}`, inPush.sort(), inApp.sort());
+  }
+  check('a turn that is already a task is not announced twice',
+    ringingToday([], [row(templates[0])], [{ recurring_template_id:'a', date:'2026-12-19' }], '2026-12-19'), []);
+}
+
+/* ---------- MCP: the real index.ts, on a database made of arrays ---------- */
+const db = {};
+let nextId = 1;
+const comparable = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v) ? Date.parse(v) : v;
+function from(table){
+  const all = db[table] ||= [];
+  let op = 'select', payload = null, one = false;
+  const where = [];
+  const add = f => { where.push(f); return q; };
+  const q = {
+    select:() => q, order:() => q, limit:() => q, range:() => q, not:() => q, or:() => q,
+    single:() => { one = true; return q; }, maybeSingle:() => { one = true; return q; },
+    insert:v => { op = 'insert'; payload = v; return q; }, upsert:v => { op = 'insert'; payload = v; return q; },
+    update:v => { op = 'update'; payload = v; return q; }, delete:() => { op = 'delete'; return q; },
+    eq:(c, v) => add(r => (r[c] ?? null) === v), is:(c, v) => add(r => (r[c] ?? null) === v),
+    in:(c, v) => add(r => v.includes(r[c])),
+    neq:(c, v) => add(r => (r[c] ?? null) !== v),
+    gte:(c, v) => add(r => r[c] != null && comparable(r[c]) >= comparable(v)),
+    gt:(c, v) => add(r => r[c] != null && comparable(r[c]) > comparable(v)),
+    lte:(c, v) => add(r => r[c] != null && comparable(r[c]) <= comparable(v)),
+    lt:(c, v) => add(r => r[c] != null && comparable(r[c]) < comparable(v)),
+    then(ok, no){
+      let out;
+      if(op === 'insert'){
+        out = [].concat(payload).map(v => ({ id:'row' + nextId++, ...v }));
+        all.push(...out);
+      }else{
+        out = all.filter(r => where.every(f => f(r)));
+        if(op === 'update') out.forEach(r => Object.assign(r, payload));
+        if(op === 'delete') out.forEach(r => all.splice(all.indexOf(r), 1));
+      }
+      out = out.map(r => ({ ...r }));
+      return Promise.resolve({ data:one ? out[0] ?? null : out, error:null, count:out.length }).then(ok, no);
+    },
+  };
+  return q;
+}
+let handler;
+{
+  const src = read('supabase/functions/madar-mcp/index.ts').replace(/^import .*$/gm, '');
+  const ctx = vm.createContext({
+    ...mcpReminders, Request, Response, URL, atob, console,
+    Deno:{ env:{ get:() => 'https://test.invalid' }, serve:f => { handler = f; } },
+    createClient:() => ({ from, rpc:async () => ({ data:'gate', error:null }), auth:{ getUser:async () => ({ data:{ user:{ id:'u' } }, error:null }) } }),
+  });
+  vm.runInContext(stripTypeScriptTypes(src, { mode:'transform' }), ctx);
+}
+async function ai(name, args){
+  const res = await handler(new Request('https://test.invalid/madar-mcp', {
+    method:'POST', headers:{ authorization:'Bearer test', 'content-type':'application/json' },
+    body:JSON.stringify({ jsonrpc:'2.0', id:1, method:'tools/call', params:{ name, arguments:args } }),
+  }));
+  const { result } = await res.json();
+  return result.isError ? { error:result.content[0].text } : result.structuredContent;
+}
+const create = (section, ...records) => ai('create', { section, records });
+
+let r = await create('tasks', { title:'no zone', reminder_at:'2099-12-19T19:30:00' });
+check('MCP: a time without a zone is the user\'s time', db.tasks[0]?.reminder_at, '2099-12-19T16:30:00.000Z');
+check('MCP: a reminder with no date is that day\'s task', db.tasks[0]?.date, '2099-12-19');
+check('MCP: the answer says when it rings, in the user\'s time', r.created?.[0]?.reminder_local, '2099-12-19 19:30');
+r = await create('tasks', { title:'utc', date:'2099-12-25', reminder_at:'2099-12-19T16:30:00Z' });
+check('MCP: a date that was given is kept', r.created?.[0]?.date, '2099-12-25');
+check('MCP: Z stays Z', r.created?.[0]?.reminder_at, '2099-12-19T16:30:00.000Z');
+let n = db.tasks.length;
+r = await create('tasks', { title:'no hour', reminder_at:'2099-12-19' });
+check('MCP: a day without an hour is refused', /needs a day and an hour/.test(r.error || ''), true);
+r = await create('tasks', { title:'fine', reminder_at:'2099-12-19T10:00' }, { title:'not a day', reminder_at:'2099-02-31T10:00' });
+check('MCP: an impossible day is refused', /not a real day/.test(r.error || ''), true);
+r = await create('tasks', { title:'late', reminder_at:'2001-01-01T10:00' });
+check('MCP: a moment that has passed is refused', /already passed/.test(r.error || ''), true);
+r = await create('tasks', { title:'kind', reminder_kind:'sometimes' });
+check('MCP: an unknown kind is refused', /reminder_kind must be/.test(r.error || ''), true);
+check('MCP: nothing of a refused call was written', db.tasks.length, n);
+r = await create('tasks', { title:'no reminder' });
+check('MCP: a plain task is left alone', [r.created?.[0]?.date ?? null, r.created?.[0]?.reminder_at ?? null], [null, null]);
+
+db.tasks.push({ id:'later', title:'backlog', date:null, done:false, reminder_at:null });
+r = await ai('update', { section:'tasks', ids:['later'], changes:{ reminder_at:'2099-12-20T00:30:00+03:00' } });
+check('MCP: an undated task that gets a reminder gets its day', [r.updated?.[0]?.date, r.updated?.[0]?.reminder_at], ['2099-12-20', '2099-12-19T21:30:00.000Z']);
+db.tasks.push({ id:'rang', title:'rang', date:'2001-01-01', done:false, reminder_at:'2001-01-01T07:00:00+00:00' });
+r = await ai('update', { section:'tasks', ids:['rang'], changes:{ title:'renamed', reminder_at:'2001-01-01T07:00:00Z' } });
+check('MCP: a reminder that already rang can stay as it is', r.updated?.[0]?.title, 'renamed');
+
+const sat = new Date('2099-12-19T00:00:00Z').getUTCDay();
+r = await create('recurring_templates', { title:'every week', active:true, weekdays:[sat], reminder_time:'7:05' });
+check('MCP: reminder_time is stored as HH:MM', r.created?.[0]?.reminder_time, '07:05');
+r = await create('recurring_templates', { title:'bad hour', weekdays:[sat], reminder_time:'25:00' });
+check('MCP: an impossible hour is refused', /reminder_time must be HH:MM/.test(r.error || ''), true);
+r = await create('recurring_templates', { title:'no days', weekdays:[] });
+check('MCP: a weekly task with no weekday is refused', /weekdays must be/.test(r.error || ''), true);
+
+db.tasks.push({ id:'shelved', title:'parked', date:'2099-12-18', done:false, shelved_at:'2099-12-10T00:00:00Z', reminder_at:'2099-12-18T09:00:00Z' });
+r = await ai('get_today', { date:'2099-12-17' });
+check('MCP: get_today lists the coming turn of a weekly task', r.weekly_next_7_days?.map(x => `${x.title} ${x.date} ${x.reminder_local}`), ['every week 2099-12-19 2099-12-19 07:05']);
+check('MCP: get_today gives reminders in the user\'s time', r.reminders_next_7_days?.find(x => x.title === 'no zone')?.reminder_local, '2099-12-19 19:30');
+check('MCP: get_today leaves out a shelved task\'s reminder', r.reminders_next_7_days?.some(x => x.title === 'parked'), false);
+
+console.log(failed ? `\n${failed} failed, ${passed} passed` : `reminders ok — ${passed} checks`);
+process.exit(failed ? 1 : 0);

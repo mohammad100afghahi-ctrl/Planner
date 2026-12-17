@@ -706,6 +706,8 @@ function briefSections({ quiet = true } = {}){
     day.push({ icon:'list-check', tone:'text-indigo-400', text:`${fd(open.length)} کار برای امروز`, sub: planned ? `${formatDuration(planned)} برنامه‌ریزی شده` : '', go:"navigateTo('today')" });
   }
   if(late.length) day.push({ icon:'clock', tone:'text-rose-400', text:`${fd(late.length)} کار عقب‌افتاده`, sub:overdueHeading(late), go:"state.todayOverdueOpen=true; navigateTo('today')" });
+  // what rings today, a weekly task's alarm included (send-push: reminders-today.ts)
+  remindersToday().forEach(r => day.push({ icon:'bell', tone:'text-indigo-400', text:esc(r.title), sub:`یادآوری ساعت ${hhmm(new Date(r.at))}`, go:"navigateTo('tasks')" }));
   const en = briefEnglishRow(today);
   if(en) day.push(en);
 

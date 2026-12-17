@@ -21,6 +21,48 @@ function tasksListData(){
   if(q) list = list.filter(t => t.title.includes(q) || (t.notes || '').includes(q));
   return list;
 }
+/* The list as it's drawn: the tasks, plus the coming turn of each weekly task — that one
+   has no task row until its day, and تقویم already shows it. */
+function tasksListRows(){
+  const rows = tasksListData().map(t => ({ t }));
+  const tab = state.tasksTab, f = state.tasksFilters, q = (state.tasksSearch || '').trim();
+  if(tab === 'recurring' || tab === 'undated' || f.date === 'none') return rows; // تکرار شونده lists the templates themselves
+  const turns = (f.date ? getRecurringPreviewsForDate(f.date).map(tpl => ({ tpl, date:f.date })) : upcomingTurns()).filter(({ tpl }) =>
+    (tab === 'important' ? tpl.priority === 'high' : tab === 'normal' ? tpl.priority !== 'high' : true) &&
+    (!f.tagIds.length || tpl.tagIds.some(id => f.tagIds.includes(id))) &&
+    (!f.priorities.length || f.priorities.includes(tpl.priority)) &&
+    (!q || tpl.title.includes(q) || (tpl.notes || '').includes(q)));
+  turns.forEach(turn => {
+    // in its place by date; with another sort picked, after the open tasks
+    let i = rows.findIndex(r => r.t && (r.t.done || (f.sortBy === 'default' && (r.t.date || '9999') > turn.date)));
+    if(i === -1) i = rows.length;
+    rows.splice(i, 0, { turn });
+  });
+  return rows;
+}
+function taskTurnItem({ tpl, date }, mob){
+  const sp = mob ? 'text-[9px] font-black text-slate-400 flex items-center gap-1 bg-slate-800 px-2 py-0.5 rounded-md' : 'text-[10px] font-bold text-slate-500 flex items-center gap-1';
+  const ic = mob ? 'text-[8px]' : 'text-[9px]';
+  const rem = templateReminderLabel(tpl);
+  return `
+    <div onclick="openRecurringEditor('${tpl.id}')" class="task-list-item p-4 rounded-2xl border border-dashed border-slate-800 ${mob ? 'bg-slate-900/50 active:bg-slate-800/80' : 'bg-slate-800/40 hover:bg-slate-800/60'} flex items-center justify-between gap-4 cursor-pointer transition-all">
+      <div class="flex items-center ${mob ? 'gap-3' : 'gap-4'} min-w-0">
+        <div class="w-6 h-6 rounded-lg bg-indigo-500/10 text-indigo-400 flex items-center justify-center shrink-0">${fa('rotate', 'text-[10px]')}</div>
+        <div class="min-w-0">
+          <h4 class="text-sm font-bold text-slate-200 leading-tight mb-1.5" dir="auto">${esc(tpl.title)}</h4>
+          <div class="flex items-center flex-wrap ${mob ? 'gap-2' : 'gap-3'}">
+            <span class="${sp}">${fa('calendar', ic)} ${jDate(date)}</span>
+            ${rem ? `<span class="${sp}">${fa('bell', ic)} ${rem}</span>` : ''}
+            ${tpl.durationMin ? `<span class="${sp}">${fa(mob ? 'clock' : 'hourglass-half', ic)} ${fmtMin(tpl.durationMin)}</span>` : ''}
+          </div>
+        </div>
+      </div>
+      ${fa('chevron-left', `text-slate-700 shrink-0 ${mob ? 'text-[10px]' : 'text-xs'}`)}
+    </div>`;
+}
+const tasksRowsHtml = (rows, mob) => rows.length
+  ? rows.map(r => r.turn ? taskTurnItem(r.turn, mob) : (mob ? taskListItemMob : taskListItemDesk)(r.t)).join('')
+  : tasksEmpty();
 function tasksFilterPanel(){
   if(!state.filterPanelOpen.tasksFilters) return '';
   const f = state.tasksFilters;
@@ -66,6 +108,7 @@ function recurringTemplatesBlock(mob){
         <div class="min-w-0">
           <h4 class="text-sm font-bold text-slate-200 leading-tight" dir="auto">${esc(tpl.title)}</h4>
           <p class="text-[10px] font-bold text-slate-500 mt-1.5">${tpl.active ? '' : 'متوقف · '}${WEEKDAY_DISPLAY_ORDER.filter(d => tpl.weekdays.includes(d)).map(d => WEEKDAYS_FA[d]).join('، ')}</p>
+          ${tpl.reminderTime ? `<p class="text-[10px] font-bold text-slate-500 mt-1 flex items-center gap-1">${fa('bell', 'text-[9px]')} ${templateReminderLabel(tpl)}</p>` : ''}
         </div>
       </div>
       <div class="flex items-center gap-1 shrink-0">
@@ -81,7 +124,7 @@ const tasksEmpty = () => `
     <p class="text-xs font-bold italic text-center">تسکی با فیلتر فعلی پیدا نشد.</p>
   </div>`;
 function renderTasksDesktop(){
-  const list = tasksListData();
+  const rows = tasksListRows();
   const undated = state.tasks.filter(t => !t.done && !t.date).length;
   const fc = filterActiveCount(state.tasksFilters, true);
   const tab = state.tasksTab === 'undated' ? 'all' : state.tasksTab;
@@ -104,7 +147,7 @@ function renderTasksDesktop(){
       <div class="flex-1 overflow-y-auto p-4 space-y-2 custom-scrollbar" data-scroll="tasks">
         ${renderStatusBars()}
         ${tab === 'recurring' ? `<h3 class="text-[10px] font-black text-slate-500 uppercase tracking-widest px-2 pt-2">الگوهای تکرار</h3>${recurringTemplatesBlock(false)}<h3 class="text-[10px] font-black text-slate-500 uppercase tracking-widest px-2 pt-6">نوبت‌های ساخته‌شده</h3>` : ''}
-        ${list.length ? list.map(taskListItemDesk).join('') : tasksEmpty()}
+        ${tasksRowsHtml(rows, false)}
       </div>
     </main>
     ${state.taskEditor ? renderTaskEditor({ inline:true }) : `
@@ -143,10 +186,10 @@ function taskListItemMob(t){
     </div>`;
 }
 function renderTasksMobile(){
-  const list = tasksListData();
+  const rows = tasksListRows();
   const tab = state.tasksTab === 'archive' ? 'all' : state.tasksTab;
   return `
-    ${mobHeader(mobTitle('تسک‌ها', `<span class="text-[9px] font-bold text-indigo-400 bg-indigo-500/10 px-2 py-0.5 rounded-full border border-indigo-500/10">${fd(list.length)} مورد</span>`), `
+    ${mobHeader(mobTitle('تسک‌ها', `<span class="text-[9px] font-bold text-indigo-400 bg-indigo-500/10 px-2 py-0.5 rounded-full border border-indigo-500/10">${fd(rows.length)} مورد</span>`), `
       <div class="flex items-center gap-2">
         ${mobIconBtn('magnifying-glass', 'state.tasksSearchOpen=!state.tasksSearchOpen; if(!state.tasksSearchOpen) state.tasksSearch=\'\'; render()', 'جست‌وجو')}
         ${mobIconBtn('plus', 'openTaskEditorNew()', 'تسک جدید', 'primary')}
@@ -166,7 +209,7 @@ function renderTasksMobile(){
           </div>` : ''}
         ${tasksFilterPanel()}
         ${tab === 'recurring' ? `<h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest px-1">الگوهای تکرار</h3>${recurringTemplatesBlock(true)}<h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest px-1 pt-4">نوبت‌های ساخته‌شده</h3>` : ''}
-        <div id="tasks-mobile-list" class="space-y-3">${list.length ? list.map(taskListItemMob).join('') : tasksEmpty()}</div>
+        <div id="tasks-mobile-list" class="space-y-3">${tasksRowsHtml(rows, true)}</div>
       </div>
     </main>
     ${mobFab('openTaskEditorNew()', 'تسک جدید')}`;
@@ -175,8 +218,7 @@ function renderTasksMobile(){
 function refreshTasksMobileList(){
   const el = document.getElementById('tasks-mobile-list');
   if(!el) return;
-  const list = tasksListData();
-  el.innerHTML = list.length ? list.map(taskListItemMob).join('') : tasksEmpty();
+  el.innerHTML = tasksRowsHtml(tasksListRows(), true);
 }
 
 /* ---------- task editor ---------- */
@@ -423,12 +465,14 @@ function calendarDayCard(t){
     </div>`;
 }
 function calendarPreviewCard(tpl){
+  const rem = templateReminderLabel(tpl);
   return `
     <div class="bg-slate-950/40 p-4 rounded-2xl border border-dashed border-slate-800 opacity-60 hover:opacity-100 transition-opacity group">
       <div class="flex items-center justify-between mb-2">
         <h4 class="text-xs font-bold text-slate-500" dir="auto">${esc(tpl.title)}</h4>
         ${fa('rotate', 'text-[10px] text-slate-600')}
       </div>
+      ${rem ? `<p class="text-[9px] font-bold text-indigo-400 mb-2 flex items-center gap-1">${fa('bell', 'text-[9px]')} ${rem}</p>` : ''}
       <div class="flex items-center justify-between">
         <span class="text-[9px] font-black text-indigo-900 uppercase tracking-widest bg-indigo-500/5 px-1.5 py-0.5 rounded">تکرار هفتگی</span>
         <div class="flex items-center gap-2">
@@ -602,21 +646,21 @@ function renderCalendarMobile(){
           </div>
           <div class="space-y-3">
             ${tasks.map(item).join('')}
-            ${previews.map(tpl => `
+            ${previews.map(tpl => { const rem = templateReminderLabel(tpl); return `
               <div class="bg-slate-900 border border-dashed border-slate-800 p-4 rounded-2xl flex items-center justify-between gap-4 opacity-70">
                 <div class="flex items-center gap-3 min-w-0">
                   <div class="w-6 h-6 border-2 border-slate-800 rounded-lg bg-slate-950 shrink-0"></div>
                   <div class="min-w-0">
                     <h4 class="text-xs font-bold text-slate-400" dir="auto">${esc(tpl.title)}</h4>
                     <div class="flex items-center gap-3 mt-1">
-                      <span class="text-[9px] font-bold text-slate-500">تکرار هفتگی — خودش ساخته می‌شه</span>
+                      <span class="text-[9px] font-bold ${rem ? 'text-indigo-400' : 'text-slate-500'}">${rem || 'تکرار هفتگی — خودش ساخته می‌شه'}</span>
                       <button type="button" onclick="openRecurringEditor('${tpl.id}')" class="text-[9px] font-black text-indigo-400">ویرایش</button>
                       <button type="button" onclick="deleteRecurringFuture('${tpl.id}')" class="text-[9px] font-black text-rose-400">توقف</button>
                     </div>
                   </div>
                 </div>
-                ${fa('rotate', 'text-slate-600 text-[10px] shrink-0')}
-              </div>`).join('')}
+                ${fa(rem ? 'bell' : 'rotate', `${rem ? 'text-indigo-500' : 'text-slate-600'} text-[10px] shrink-0`)}
+              </div>`; }).join('')}
             ${!tasks.length && !previews.length ? `<p class="text-[11px] font-bold text-slate-600 text-center py-6">کاری برای این روز ثبت نشده</p>` : ''}
           </div>
         </div>

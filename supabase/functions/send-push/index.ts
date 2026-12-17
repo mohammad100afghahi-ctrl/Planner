@@ -3,6 +3,7 @@ import { createClient, SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
 import jalaali from "npm:jalaali-js@1.2.8";
 import { hooshavarNightRun } from "./hooshavar-night.ts"; // هوشاور › گزارش شبانه — remove with it
+import { ringingToday, turnRingingToday } from "./reminders-today.ts";
 
 /* ---------- اعلان روی گوشی ----------
    Three ways in:
@@ -375,6 +376,25 @@ async function timedFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
   return out;
 }
 
+async function remindersFor(sb: SupabaseClient, uid: string, today: string) {
+  const start = Date.parse(today + "T00:00:00Z") - TZ_OFFSET_HOURS * 3600_000;
+  const [tasks, templates] = await Promise.all([
+    sb.from("tasks").select("title, reminder_at, reminder_kind").eq("user_id", uid).eq("done", false).is("shelved_at", null)
+      .gte("reminder_at", new Date(start).toISOString()).lt("reminder_at", new Date(start + 86400_000).toISOString()),
+    sb.from("recurring_templates").select("id, title, weekdays, reminder_time, reminder_days_before").eq("user_id", uid).eq("active", true).not("reminder_time", "is", null),
+  ]);
+  if (tasks.error) throw tasks.error;
+  if (templates.error) throw templates.error;
+  const days = [...new Set((templates.data || []).map((t: any) => turnRingingToday(t, today)).filter(Boolean))];
+  let made: any[] = [];
+  if (days.length) {
+    const r = await sb.from("tasks").select("recurring_template_id, date").eq("user_id", uid).not("recurring_template_id", "is", null).in("date", days);
+    if (r.error) throw r.error;
+    made = r.data || [];
+  }
+  return ringingToday(tasks.data || [], templates.data || [], made, today);
+}
+
 async function digestFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
   const today = localToday();
   const [rem, subs, tasks, overdue, review, care, careItems, repairs, maint] = await Promise.all([
@@ -424,6 +444,10 @@ async function digestFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
   let englishLine = "";
   try { englishLine = await englishDigestLine(sb, uid, today); } catch (e) { console.error("english digest", e); }
   if (englishLine) rows.push({ line: englishLine, rank: 4 });
+  // what rings today: named with its hour, so the morning already knows about it
+  try {
+    for (const r of await remindersFor(sb, uid, today)) rows.push({ line: `${clip(r.title, 40)} — یادآوری ${fa(r.time)}`, rank: 0, n: 0 });
+  } catch (e) { console.error("reminders digest", e); }
   const dated = [
     ...(rem.data || []).map((r: any) => ({ r, n: daysUntil(r.date, today) })).filter(({ r, n }) => n <= (r.lead_days || 0))
       .map(({ r, n }) => ({ n, line: `${clip(r.title, 40)} — ${reminderLabel(r, n)}` })),

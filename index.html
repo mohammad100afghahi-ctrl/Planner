@@ -1202,10 +1202,13 @@ function startRealtimeSync(){
       if(state.recurringTemplates.some(t => t.id === row.id)) return;
       state.recurringTemplates.push({ id:row.id, title:row.title, notes:row.notes || '', priority:row.priority, durationMin:row.duration_min, weekdays:row.weekdays||[], active:!!row.active, reminderTime:row.reminder_time, reminderDaysBefore:row.reminder_days_before || 0, tagIds:[] });
       render();
+      generateArrivedTemplate(row.id);
     },
     onUpdate(row){
       const t = state.recurringTemplates.find(t => t.id === row.id);
       if(!t) return;
+      const weekday = new Date().getDay(), wasToday = t.active && t.weekdays.includes(weekday);
+      if(!wasToday && row.active && (row.weekdays || []).includes(weekday)) generateArrivedTemplate(row.id);
       t.title = row.title; t.notes = row.notes || ''; t.priority = row.priority; t.durationMin = row.duration_min; t.weekdays = row.weekdays||[]; t.active = !!row.active;
       t.reminderTime = row.reminder_time; t.reminderDaysBefore = row.reminder_days_before || 0;
       render();
@@ -2501,8 +2504,15 @@ function editorSetPriority(level){
 function editorQuickDate(which){
   const d = state.taskEditor.draft;
   const dt = which === 'tomorrow' ? tomorrowDate() : new Date();
-  d.date = dateKey(dt);
+  editorMoveDate(dateKey(dt));
   render();
+}
+/* a reminder that is on the task's own day goes with it (the database does the same
+   for a move from anywhere else) — and here it moves in the form, where it can be seen */
+function editorMoveDate(value){
+  const d = state.taskEditor.draft;
+  if(d.date && value && d.reminderEnabled && d.reminderDate === d.date) d.reminderDate = value;
+  d.date = value;
 }
 function editorClearDate(){
   const ed = state.taskEditor;
@@ -2510,7 +2520,7 @@ function editorClearDate(){
   ed.calendarOpen = false;
   render();
 }
-function editorSetDate(value){ state.taskEditor.draft.date = value; render(); }
+function editorSetDate(value){ editorMoveDate(value); render(); }
 
 /* ---------- custom Jalali calendar (task date picker) ---------- */
 function toggleTaskCalendar(){
@@ -2539,7 +2549,7 @@ function calendarNextMonth(){
 function calendarPickDay(jy, jm, jd){
   const g = window.jalaali.toGregorian(jy, jm, jd);
   const picked = new Date(g.gy, g.gm - 1, g.gd);
-  state.taskEditor.draft.date = dateKey(picked);
+  editorMoveDate(dateKey(picked));
   render(); // the calendar stays open with the day's tasks below it
 }
 
@@ -2703,6 +2713,8 @@ async function confirmTaskEditor(){
   ed.draft.notes = (ed.draft.notes || '').trim();
   const reminderRow = taskReminderRow(ed.draft);
   if(!reminderRow) return;
+  // a task that starts ringing on a day is that day's task — undated, it would be in no day of تقویم and not on امروز
+  if(!ed.draft.date && reminderRow.reminder_at && !(ed.mode === 'edit' && state.tasks.find(t => t.id === ed.taskId)?.reminderAt)) ed.draft.date = dateKey(new Date(reminderRow.reminder_at));
 
   if(ed.mode === 'create' && ed.draft.recurring.enabled){
     if(ed.draft.recurring.weekdays.length === 0){ return; } // need at least one day picked
@@ -2882,6 +2894,15 @@ async function maybeGenerateTodayForTemplate(tpl){
 }
 function generateRecurringInstances(){
   state.recurringTemplates.forEach(tpl => { maybeGenerateTodayForTemplate(tpl); });
+}
+/* A weekly task made or switched on from elsewhere (an AI, another device) for today gets
+   today's task now, not at the next full load. The wait lets its tags arrive, and lets the
+   device that made it make the task first. */
+function generateArrivedTemplate(templateId){
+  setTimeout(() => {
+    const tpl = state.recurringTemplates.find(t => t.id === templateId);
+    if(tpl && dataLoaded && !usingLocalCopy) maybeGenerateTodayForTemplate(tpl);
+  }, 2500);
 }
 
 /* ---------- rendering: custom Jalali calendar ---------- */
