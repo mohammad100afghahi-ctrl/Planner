@@ -13,7 +13,7 @@ class EnglishTest {
   private val min = 60_000L
 
   // 2026-12-14 is a Monday; rest = Friday (5)
-  private val on = English.State().let { English.turnOn(it, 30, 5, false, at("2026-12-14T07:00"), zone) }
+  private val on = English.State().let { English.turnOn(it, 30, 5, false, 10, at("2026-12-14T07:00"), zone) }
 
   @Test fun daysTurnAtSeven() {
     assertEquals("2026-12-13", English.appDay(at("2026-12-14T06:59"), zone).toString())
@@ -79,5 +79,16 @@ class EnglishTest {
     val off = English.State()
     assertFalse(English.closed(off, at("2026-12-14T09:00"), zone))
     assertEquals(20, English.sync(off, 20, 5, at("2026-12-14T09:00"), zone).goal)
+  }
+
+  @Test fun fewerClosedAppsAskForThePassword() {
+    val all = on
+    val ten = on.copy(top = true, count = 10)
+    assertTrue(English.scopeLoosens(all, true, 10)) // everything → ten
+    assertTrue(English.scopeLoosens(ten, true, 5)) // ten → five
+    assertFalse(English.scopeLoosens(ten, true, 15)) // ten → fifteen
+    assertFalse(English.scopeLoosens(ten, false, 10)) // ten → everything
+    assertFalse(English.scopeLoosens(ten, true, 10))
+    assertFalse(English.scopeLoosens(all.copy(on = false), true, 5)) // not on yet: nothing to loosen
   }
 }

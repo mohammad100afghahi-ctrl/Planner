@@ -142,7 +142,10 @@ class LockService : AccessibilityService() {
     val nowUp = SystemClock.elapsedRealtime()
     val sinceLast = (nowUp - lastScan).coerceIn(0, 20_000)
     if (lastLimited.isNotEmpty()) LockStore.addUse(this, lastLimited, sinceLast)
-    if (lastShown.isNotEmpty() && getSystemService(PowerManager::class.java).isInteractive) Usage.add(this, lastShown, sinceLast)
+    // free time only: while «اول انگلیسی» closes things, what's used instead isn't a habit (Usage)
+    if (lastShown.isNotEmpty() && getSystemService(PowerManager::class.java).isInteractive && !English.closed(this, LockClock.now(this))) {
+      Usage.add(this, lastShown, sinceLast)
+    }
     lastScan = nowUp
 
     val seen = HashSet<Int>()

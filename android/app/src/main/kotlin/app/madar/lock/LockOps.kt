@@ -52,21 +52,25 @@ object LockOps {
     "english.on" -> {
       if (!Phone.serviceOn(c)) fail("اول «اجازهٔ دیدن پنجره‌ها» رو روشن کن")
       val was = English.load(c)
-      // already on: only what tightens (a lower goal, a rest day from today or the top ten would loosen it for free)
+      val top = a.optBoolean("top")
+      val count = topCount(a, was.count)
+      // already on: only what tightens (a lower goal, a rest day from today, the most used apps or fewer of them would loosen it for free)
       if (was.on) {
         English.sync(c, goal(a), weekday(a))
-        if (was.top && !a.optBoolean("top")) English.setTop(c, false)
+        if (was.top && !English.scopeLoosens(was, top, count) && (!top || count != was.count)) English.setScope(c, top, count)
       } else {
-        English.on(c, goal(a), weekday(a), a.optBoolean("top"))
+        English.on(c, goal(a), weekday(a), top, count)
       }
       state(c)
     }
-    // all ⇄ the ten most used apps: down to ten lets more through, so it waits for the password like «off»
+    // everything ⇄ the N most used apps, and how many: fewer closed lets more through, so it waits for the password like «off»
     "english.scope" -> {
+      val was = English.load(c)
       val top = a.optBoolean("top")
-      gate(c, op, top && English.load(c).on && !English.load(c).top, "«اول انگلیسی» فقط ${Fa.digits(Usage.TOP)} اپ پرکار رو ببنده، نه کل گوشی") {
-        English.setTop(c, top)
-      }
+      val count = topCount(a, was.count)
+      val what = if (!was.top) "«اول انگلیسی» فقط ${Fa.digits(count)} اپ پرکار رو ببنده، نه کل گوشی"
+        else "«اول انگلیسی» به‌جای ${Fa.digits(was.count)} اپ پرکار فقط ${Fa.digits(count)} تا رو ببنده"
+      gate(c, op, English.scopeLoosens(was, top, count), what) { English.setScope(c, top, count) }
     }
     "english.off" -> gate(c, op, English.load(c).on, "«اول انگلیسی» خاموش بشه و گوشی دیگه منتظر انگلیسی نمونه") { English.off(c) }
     "english.sync" -> { English.sync(c, goal(a), weekday(a)); state(c) }
@@ -126,8 +130,9 @@ object LockOps {
       .put("stores", JSONArray(Stores.packages.toList()))
       .put("alwaysOpen", JSONArray(LockStore.alwaysOpen(c).map { app(c, it, null) }.sortedBy { it.getString("label").lowercase() }))
       .put("english", English.info(c).also { en ->
-        // «۱۰ اپ پرکار»: which ones it closes now (none yet while it is still learning)
-        if (en.optBoolean("top")) Usage.top(c)?.let { top -> en.put("apps", JSONArray(top.map { app(c, it, null) })) } ?: en.put("learning", true)
+        // «اپ‌های پرکار»: which ones it closes now (none yet while it is still learning), and the counts there are to pick from
+        en.put("counts", JSONArray(Usage.COUNTS))
+        if (en.optBoolean("top")) Usage.top(c, en.getInt("count"))?.let { top -> en.put("apps", JSONArray(top.map { app(c, it, null) })) } ?: en.put("learning", true)
       })
   }
 
@@ -178,6 +183,10 @@ object LockOps {
   private fun goal(o: JSONObject) = o.optInt("goal").takeIf { it in 1..180 } ?: fail("bad goal")
 
   private fun weekday(o: JSONObject) = o.optInt("rest", -1).takeIf { it in 0..6 } ?: fail("bad rest day")
+
+  /** How many of the most used apps «اول انگلیسی» closes: one of Usage.COUNTS, [was] when the page doesn't say. */
+  private fun topCount(o: JSONObject, was: Int) =
+    if (!o.has("count")) was else o.optInt("count").takeIf { it in Usage.COUNTS } ?: fail("bad count")
 
   private fun clock(m: Int) = m.takeIf { it in 0 until 24 * 60 } ?: fail("bad time")
 

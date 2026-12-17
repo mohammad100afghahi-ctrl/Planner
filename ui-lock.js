@@ -267,14 +267,17 @@ function lockEnglishLeft(){
 }
 async function lockEnglishOn(){
   if(!englishTableReady){ showSaveError('صفحهٔ انگلیسی هنوز بار نشده؛ چند ثانیه دیگه دوباره بزن'); return; }
-  await lockDo('english.on', { ...lockEnglishArgs(), top:!!state.lockEnTop });
+  await lockDo('english.on', { ...lockEnglishArgs(), top:!!state.lockEnTop, count:lockEnCount(lockEnglish()) });
 }
-/* what it closes: the whole phone, or only the ten apps used most lately (android …/lock/Usage.kt);
-   chosen before turning it on, changed after with english.scope (down to ten asks for the password) */
-function lockEnglishScope(top){
+/* what it closes: the whole phone, or only the N apps used most lately (android …/lock/Usage.kt; N one of
+   en.counts, from app 1.27 — 1.26 has ten and no choice); chosen before turning it on, changed after with
+   english.scope (everything → the most used, or fewer of them, asks for the password) */
+const lockEnCount = en => state.lockEnCount || (en && en.count) || 10;
+function lockEnglishScope(top, count){
   const en = lockEnglish();
-  if(!en || !en.on){ state.lockEnTop = top; render(); return; }
-  if(!!en.top !== top) lockDo('english.scope', { top });
+  if(count === undefined) count = en && en.on ? (en.count || 10) : lockEnCount(en);
+  if(!en || !en.on){ state.lockEnTop = top; state.lockEnCount = count; render(); return; }
+  if(!!en.top !== top || (top && en.count !== undefined && en.count !== count)) lockDo('english.scope', { top, count });
 }
 
 /* ---------- pieces ---------- */
@@ -367,10 +370,13 @@ function lockPhoneCard(st, mob){
 function lockEnglishCard(st, mob){
   const en = st.english;
   if(!en) return ''; // an app from before it (1.20 and older)
-  // which apps: an app before 1.26 has no choice (no `top`) and closes the whole phone
-  const scope = en.top === undefined ? '' : `<div class="mt-4">${segmented([['all', 'کل گوشی'], ['top', `${fd(10)} اپ پرکار`]], (en.on ? en.top : state.lockEnTop) ? 'top' : 'all', v => `lockEnglishScope(${v === 'top'})`)}</div>`;
+  // which apps: an app before 1.26 has no choice (no `top`) and closes the whole phone; 1.26 closes ten, 1.27 on lets you pick how many (`counts`)
+  const top = en.on ? !!en.top : !!state.lockEnTop;
+  const n = en.on ? (en.count || 10) : lockEnCount(en);
+  const scope = en.top === undefined ? '' : `<div class="mt-4">${segmented([['all', 'کل گوشی'], ['top', en.counts ? 'اپ‌های پرکار' : `${fd(10)} اپ پرکار`]], top ? 'top' : 'all', v => `lockEnglishScope(${v === 'top'})`)}</div>
+    ${top && en.counts ? `<div class="mt-2">${segmented(en.counts.map(c => [String(c), `${fd(c)} تا`]), String(n), v => `lockEnglishScope(true, ${Number(v)})`)}</div>` : ''}`;
   if(!en.on) return lockCard('اول انگلیسی', 'language', `
-    <p class="text-[11px] text-slate-500 leading-relaxed">${state.lockEnTop && en.top !== undefined ? `تا انگلیسی امروز تموم نشده، ${fd(10)} اپی که هفتهٔ اخیر بیشترین وقتت رو گرفتن بسته می‌مونن؛ فهرستش با استفاده‌ت عوض می‌شه.` : 'تا انگلیسی امروز تموم نشده، گوشی مثل «قفل کل گوشی» بسته می‌مونه.'} فقط تایمر جلسه‌ای که روی همین گوشی بزنی حساب می‌شه.</p>
+    <p class="text-[11px] text-slate-500 leading-relaxed">${top && en.top !== undefined ? `تا انگلیسی امروز تموم نشده، ${fd(n)} اپی که بیشترین وقتت رو می‌گیرن بسته می‌مونن. فهرست با استفاده‌ت عوض می‌شه و فقط وقتی گوشی بازه شمرده می‌شه.` : 'تا انگلیسی امروز تموم نشده، گوشی مثل «قفل کل گوشی» بسته می‌مونه.'} فقط تایمر جلسه‌ای که روی همین گوشی بزنی حساب می‌شه.</p>
     ${scope}
     <div class="mt-4">${lockBtn('روشن کن', 'lockEnglishOn()', true)}</div>`, mob);
   const pct = Math.min(100, Math.round(en.doneMin / en.goal * 100));
@@ -389,7 +395,7 @@ function lockEnglishCard(st, mob){
       ${lockBtn('خاموش کردن', "lockDo('english.off')")}
     </div>`, mob, en.closed ? 'border-amber-500/30' : '');
 }
-// the apps «۱۰ اپ پرکار» closes right now, or while there's under a day of use to go by, that everything is
+// the apps «اپ‌های پرکار» closes right now, or while there's under a day of use to go by, that everything is
 function lockTopApps(en){
   if(en.learning || !en.apps) return `<p class="text-[10px] text-slate-500 leading-relaxed mt-3">مدار تا فردا یاد می‌گیره کدوم اپ‌ها بیشترین وقتت رو می‌گیرن؛ تا اون موقع کل گوشی بسته می‌شه.</p>`;
   if(!en.apps.length) return '';
