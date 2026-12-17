@@ -9,7 +9,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Bundle
-import android.speech.RecognizerIntent
 import android.text.SpannableString
 import android.text.style.StrikethroughSpan
 import android.view.View
@@ -54,13 +53,13 @@ object Widgets {
   const val EXTRA_ID = "id"
   const val EXTRA_DONE = "done"
   const val EXTRA_VIEW = "view"
-  val VIEWS = setOf("today", "brief", "lock", "english")
+  // voice-task = «تسک جدید» with the microphone already on (ui-voice.js: Google's transcription, better at Persian)
+  val VIEWS = setOf("today", "brief", "lock", "english", "voice-task")
 
   private const val REQ_OPEN = 100
   private const val REQ_TICKS = 200
   private const val REQ_ROWS = 201
   private const val REQ_ADD = 300
-  private const val REQ_VOICE = 301
 
   private fun ids(c: Context, k: Kind): IntArray =
     runCatching { AppWidgetManager.getInstance(c).getAppWidgetIds(ComponentName(c, k.cls)) }.getOrDefault(IntArray(0))
@@ -399,16 +398,12 @@ object Widgets {
   private fun add(c: Context, opts: Bundle?): RemoteViews {
     val v = RemoteViews(c.packageName, R.layout.widget_add)
     v.setOnClickPendingIntent(R.id.add, PendingIntent.getActivity(c, REQ_ADD, Intent(c, AddTaskActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-    v.setOnClickPendingIntent(
-      R.id.voice,
-      PendingIntent.getActivity(c, REQ_VOICE, Intent(c, AddTaskActivity::class.java).putExtra(AddTaskActivity.EXTRA_VOICE, true), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
-    )
+    // the site records (Chrome's own microphone permission: the app asks for none) and Google writes it down
+    v.setOnClickPendingIntent(R.id.voice, open(c, "voice-task"))
     val width = opts?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) ?: 0
-    v.setViewVisibility(R.id.voice, if ((width in 1 until 100) || !canHear(c)) View.GONE else View.VISIBLE)
+    v.setViewVisibility(R.id.voice, if (width in 1 until 100) View.GONE else View.VISIBLE)
     return v
   }
-
-  fun canHear(c: Context) = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).resolveActivity(c.packageManager) != null
 
   // ---- shared
 

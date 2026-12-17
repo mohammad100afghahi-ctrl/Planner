@@ -74,7 +74,7 @@ class TvBridge(private val activity: TvActivity) : WebViewCompat.WebMessageListe
 
   private fun handle(op: String, a: JSONObject, done: (JSONObject) -> Unit) {
     when (op) {
-      "hello" -> done(JSONObject().put("version", BuildConfig.VERSION_CODE).put("voice", activity.canListen()).put("lock", true).put("english", true))
+      "hello" -> done(JSONObject().put("version", BuildConfig.VERSION_CODE).put("voice", activity.canListen()).put("record", true).put("lock", true).put("english", true))
       "sync" -> {
         Reminders.save(activity, a.optJSONArray("items") ?: JSONArray(), a.optLong("guestUntil"), a.optString("next"))
         done(JSONObject())
@@ -83,6 +83,9 @@ class TvBridge(private val activity: TvActivity) : WebViewCompat.WebMessageListe
         event("voice", JSONObject().put("text", words))
       }
       "voice.stop" -> { activity.stopListening(); done(JSONObject()) }
+      // the page's microphone (ui-tv.js tvVoiceStart): the TV records, Google writes it down (transcribe)
+      "record" -> activity.record({ done(it) }) { words -> event("voice", JSONObject().put("text", words)) }
+      "voice.finish" -> { activity.finishRecording(); done(JSONObject()) }
       // «اول انگلیسی»: today's timer minutes from the dashboard, and on / off from the lock page (off is a loosening)
       "english" -> {
         TvEnglish.report(activity, a.optString("day"), a.optInt("doneMin").coerceIn(0, 24 * 60), goal(a), rest(a))

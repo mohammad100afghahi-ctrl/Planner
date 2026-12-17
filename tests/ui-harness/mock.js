@@ -64,7 +64,7 @@
       const event = name => setTimeout(() => bridge.onmessage && bridge.onmessage({ data:JSON.stringify({ event:name }) }), 600);
       const a = m.args || {};
       switch(m.op){
-        case 'hello': return answer({ version:3, voice:true, lock:true, english:true });
+        case 'hello': return answer({ version:3, voice:true, record: opts.tvrec !== '0', lock:true, english:true });
         case 'english': {
           const e = st.english; window.__tvEnglish = a;
           if(e.on){ e.goal = Math.max(e.goal, a.goal); if(a.rest !== e.rest) e.restNext = a.rest; } else { e.goal = a.goal; e.rest = a.rest; }
@@ -84,6 +84,14 @@
           bridge.listenId = m.id;
           return;
         }
+        case 'record': { // 1.11: a recording (any bytes: the fake «transcribe» answers heard=…) after voicems, or at «تموم شد»
+          const send = ok => { bridge.listen = null; bridge.onmessage({ data:JSON.stringify({ id:m.id, ok }) }); };
+          bridge.listen = [setTimeout(() => send(opts.voice === '' ? { error:'none' } : { audio:'UklGRg==' }), Number(opts.voicems) || 1500)];
+          bridge.listenId = m.id;
+          bridge.finish = () => { bridge.listen.forEach(clearTimeout); send({ audio:'UklGRg==' }); };
+          return;
+        }
+        case 'voice.finish': if(bridge.listen) setTimeout(bridge.finish, 60); return answer({});
         case 'voice.stop':
           if(bridge.listen){ bridge.listen.forEach(clearTimeout); bridge.listen = null; setTimeout(() => bridge.onmessage({ data:JSON.stringify({ id:bridge.listenId, ok:{ text:'', error:'cancel' } }) }), 60); }
           return answer({});
@@ -255,6 +263,12 @@
       functions: { invoke: async () => ({ data:{ text: window.FIXTURE.encouragement }, error:null }) },
     };
   }};
+  // the microphone (ui-voice.js): a tone from an AudioContext instead of the real one (no prompt, works headless)
+  if(navigator.mediaDevices) navigator.mediaDevices.getUserMedia = async () => {
+    const ac = new AudioContext(), osc = ac.createOscillator(), dest = ac.createMediaStreamDestination();
+    osc.connect(dest); osc.start();
+    return dest.stream;
+  };
   const realFetch = window.fetch.bind(window);
   window.fetch = (input, init) => {
     const url = typeof input === 'string' ? input : input.url;
@@ -273,6 +287,9 @@
           : a === 'approve' && q.code !== '4821' ? (status = 400, { error:'این عدد با تلویزیون نمی‌خونه — دوباره از روی صفحهٔ تلویزیون نگاهش کن.', retry:true })
           : { ok:true };
       }
+      // transcribe (ui-voice.js, the TV's microphone): heard=<words> is what Google «writes»; heard=! = Google says no
+      if(url.includes('transcribe')) body = opts.heard === '!' ? (status = 502, { error:'سقف رایگان گوگل پر شده؛ کمی بعد دوباره بگو', kind:'rate' })
+        : { text: opts.heard != null ? opts.heard : 'فردا ساعت ۵ دندون‌پزشکی' };
       if(url.includes('generate-ai-report')) body = /"break"/.test((init && init.body) || '') ? { step:'شماره‌ی بیمه‌گذار رو از کارت بیمه پیدا کن و ذخیره کن' } : { ok:true };
       return Promise.resolve(new Response(JSON.stringify(body), { status, headers:{ 'Content-Type':'application/json' } }));
     }

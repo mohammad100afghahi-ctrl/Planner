@@ -55,7 +55,11 @@ function lockOnMessage(data){
   // madar://lock while the page is up (the icon's shortcut, the warning notification)
   // a widget opens Madar at its own view (android …/widget/WidgetOpenActivity)
   // the block screen's «شروع انگلیسی» opens the English page (android …/lock/BlockScreen)
-  if(m.type === 'open'){ if(['lock', 'today', 'brief', 'english'].includes(m.view)) navigateTo(m.view); return; }
+  if(m.type === 'open'){
+    if(m.view === 'voice-task'){ if(state.view !== 'today') navigateTo('today'); voiceTaskByVoice(); }
+    else if(['lock', 'today', 'brief', 'english'].includes(m.view)) navigateTo(m.view);
+    return;
+  }
   if(m.type === 'state'){
     lockSetState(m.data);
     const after = lockLink.after;

@@ -405,6 +405,7 @@ global.jalaali = {
 <script src="./ui-lock.js"></script>
 <script src="./ui-tv.js"></script>
 <script src="./ui-widget.js"></script>
+<script src="./ui-voice.js"></script>
 <!-- هوشاور: the tab, then one file per exercise (remove an exercise = drop its line) -->
 <script src="./hooshavar.js"></script>
 <script src="./hooshavar-night.js"></script>
@@ -6080,12 +6081,14 @@ function bootApp(){
   const tvId = params.get('tv');
   if(tvId && TV_PAIR_ID.test(tvId) && !IN_TV_APP){ state.tvApprove = { id:tvId }; history.replaceState(null, '', location.pathname); }
   const askedView = params.get('view');
-  if(askedView){ state.view = askedView === 'ai-reports' && !WEEKLY_REVIEW_VISIBLE ? 'today' : askedView; history.replaceState(null, '', location.pathname); }
+  const byVoice = askedView === 'voice-task'; // the phone widget's microphone (ui-voice.js)
+  if(askedView){ state.view = byVoice || (askedView === 'ai-reports' && !WEEKLY_REVIEW_VISIBLE) ? 'today' : askedView; history.replaceState(null, '', location.pathname); }
   startApp();
   loadAll();
   refreshPushStatus();
   loadBackups();
   hooshavarLoad();
+  if(byVoice) voiceTaskByVoice();
 }
 function startApp(){
   appStarted = true;

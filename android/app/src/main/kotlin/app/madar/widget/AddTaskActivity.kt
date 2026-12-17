@@ -1,11 +1,9 @@
 package app.madar.widget
 
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.speech.RecognizerIntent
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
@@ -16,9 +14,10 @@ import android.widget.Toast
 import app.madar.R
 
 /**
- * «افزودن» on the home screen: a sheet over whatever is on screen. What is typed (or said) is read
- * the way the TV reads speech («فردا ساعت ۵ دندون‌پزشکی» = tomorrow, a reminder at 17:00), but by
- * the site, in the hidden page (ui-widget.js widgetAdd): here it only waits in WidgetStore.
+ * «افزودن» on the home screen: a sheet over whatever is on screen. What is typed is read the way the
+ * TV reads speech («فردا ساعت ۵ دندون‌پزشکی» = tomorrow, a reminder at 17:00), but by the site, in the
+ * hidden page (ui-widget.js widgetAdd): here it only waits in WidgetStore. Speaking happens in Madar
+ * itself (the microphone opens it at «تسک جدید», listening: ui-voice.js and Google's transcription).
  */
 class AddTaskActivity : Activity() {
   private lateinit var input: EditText
@@ -37,9 +36,7 @@ class AddTaskActivity : Activity() {
       if (enter) save()
       enter
     }
-    val voice = findViewById<View>(R.id.voice)
-    voice.visibility = if (Widgets.canHear(this)) View.VISIBLE else View.GONE
-    voice.setOnClickListener { listen() }
+    findViewById<View>(R.id.voice).setOnClickListener { speak() }
 
     // the window reaches under the bars and the keyboard: the sheet sits above them
     val pad = sheet.paddingBottom
@@ -56,7 +53,8 @@ class AddTaskActivity : Activity() {
     if (savedInstanceState == null) {
       sheet.translationY = resources.displayMetrics.density * 240
       sheet.animate().translationY(0f).setDuration(180).start()
-      if (intent.getBooleanExtra(EXTRA_VOICE, false) && Widgets.canHear(this)) listen() else showKeyboard()
+      // a widget placed before 1.28 still sends EXTRA_VOICE until it is redrawn
+      if (intent.getBooleanExtra(EXTRA_VOICE, false)) speak() else showKeyboard()
     }
   }
 
@@ -68,30 +66,11 @@ class AddTaskActivity : Activity() {
     }
   }
 
-  private fun listen() {
-    val ask = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-      .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-      .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
-      .putExtra(RecognizerIntent.EXTRA_PROMPT, getString(R.string.widget_add_voice_prompt))
-    try {
-      @Suppress("DEPRECATION") startActivityForResult(ask, REQ_SPEECH)
-    } catch (_: ActivityNotFoundException) {
-      findViewById<View>(R.id.voice).visibility = View.GONE
-      showKeyboard()
-    }
-  }
-
-  @Deprecated("Activity result API needs androidx.activity; this app has none")
-  override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-    @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
-    if (requestCode != REQ_SPEECH) return
-    val heard = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim().orEmpty()
-    if (heard.isNotEmpty()) {
-      input.setText(heard)
-      input.setSelection(input.text.length)
-    }
-    // what was heard is shown first: «ثبت» is still the user's
-    showKeyboard()
+  private fun speak() {
+    // Madar's own task, not this sheet's (taskAffinity app.madar.add)
+    runCatching { startActivity(Intent(this, WidgetOpenActivity::class.java).putExtra(Widgets.EXTRA_VIEW, "voice-task").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    closing = true
+    finish()
   }
 
   private fun save() {

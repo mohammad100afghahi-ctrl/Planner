@@ -364,6 +364,7 @@ function renderTodayDesktop(){
               <input type="text" id="today-quick-add" data-preserve placeholder="افزودن تسک سریع برای امروز..." value="${ea(state.quickAddTitle || '')}"
                 oninput="state.quickAddTitle=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault(); quickAddTodayTask();}"
                 class="flex-1 bg-transparent border-none text-sm text-slate-200 px-3 focus:outline-none placeholder:text-slate-600">
+              ${voiceMic('quick', 'w-8 h-8 rounded-lg')}
               <button type="button" onclick="quickAddTodayTask()" aria-label="افزودن" class="bg-indigo-600 hover:bg-indigo-500 text-white w-8 h-8 rounded-lg flex items-center justify-center transition-all">${fa('plus', 'text-xs')}</button>
             </div>
             <div class="space-y-3">
@@ -480,6 +481,7 @@ function renderTodayMobile(){
             <input type="text" id="today-quick-add" data-preserve placeholder="افزودن تسک سریع..." value="${ea(state.quickAddTitle || '')}"
               oninput="state.quickAddTitle=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault(); quickAddTodayTask();}"
               class="flex-1 bg-transparent border-none text-xs text-slate-200 px-2 focus:outline-none placeholder:text-slate-600 h-9">
+            ${voiceMic('quick', 'w-9 h-9 rounded-lg')}
             <button type="button" onclick="quickAddTodayTask()" aria-label="افزودن" class="bg-indigo-600 text-white w-9 h-9 rounded-lg flex items-center justify-center transition-all shrink-0 shadow-lg shadow-indigo-900/20">${fa('plus', 'text-xs')}</button>
           </div>
           <div class="space-y-3">

@@ -1329,6 +1329,7 @@ function newIdeaComposer(mob){
         <div class="flex items-center gap-3 text-slate-500">
           <label class="hover:text-white transition-colors cursor-pointer" aria-label="افزودن عکس">${fa('image', 'text-xs')}<input type="file" accept="image/*" multiple onchange="handleNewIdeaImages(this)" hidden></label>
           <button type="button" onclick="state.ideaTagsOpen=!state.ideaTagsOpen; state.newIdeaBody=document.getElementById('new-idea-body').value; render()" aria-label="تگ‌ها" class="${selected.length ? 'text-indigo-400' : ''} hover:text-white transition-colors">${fa('tag', 'text-xs')}</button>
+          ${voiceMic('idea', 'w-6 h-6 rounded-md text-xs')}
         </div>
         <button type="button" onclick="addIdea()" class="bg-indigo-600 text-white px-4 py-1.5 rounded-lg text-[9px] font-black">ذخیره ایده</button>
       </div>
@@ -1348,7 +1349,10 @@ function newIdeaComposer(mob){
           <span class="flex items-center gap-2 text-slate-500 text-[11px] font-bold">${fa('tags', 'text-[10px]')} افزودن تگ</span>
           <div class="flex gap-2 flex-wrap">${tagChips || '<span class="text-[10px] text-slate-600">تگی نداری</span>'}</div>
         </div>
-        <button type="button" onclick="addIdea()" class="bg-indigo-600 hover:bg-indigo-500 text-white px-8 py-2.5 rounded-xl text-[11px] font-black transition-all">ثبت ایده</button>
+        <div class="flex items-center gap-2">
+          ${voiceMic('idea', 'w-10 h-10 rounded-xl border border-slate-800')}
+          <button type="button" onclick="addIdea()" class="bg-indigo-600 hover:bg-indigo-500 text-white px-8 py-2.5 rounded-xl text-[11px] font-black transition-all">ثبت ایده</button>
+        </div>
       </div>
     </div>`;
 }

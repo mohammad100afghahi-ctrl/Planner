@@ -269,7 +269,9 @@ function taskEditorBody(){
   const ed = state.taskEditor, d = ed.draft, desk = isDesk();
   const todayStr = dateKey(new Date()), tomorrowStr = dateKey(tomorrowDate());
   const recurringCreate = ed.mode === 'create' && d.recurring.enabled;
-  const title = field('عنوان تسک', `<input type="text" id="editor-title" value="${ea(d.title)}" placeholder="چیزی بنویسید..." oninput="state.taskEditor.draft.title=this.value; updateDurationSuggestionLive();" class="${titleInputCls()}">`, desk ? 'space-y-1' : 'space-y-1.5');
+  const mic = voiceMic('task', 'w-12 rounded-2xl bg-slate-900 border border-slate-800');
+  const titleInput = `<input type="text" id="editor-title" value="${ea(d.title)}" placeholder="چیزی بنویسید..." oninput="state.taskEditor.draft.title=this.value; updateDurationSuggestionLive();" class="${titleInputCls()}${mic ? ' min-w-0' : ''}">`;
+  const title = field('عنوان تسک', mic ? `<div class="flex gap-2">${titleInput}${mic}</div>` : titleInput, desk ? 'space-y-1' : 'space-y-1.5');
   const notes = field('یادداشت‌ها', `<textarea id="editor-notes" placeholder="جزئیات بیشتر..." oninput="state.taskEditor.draft.notes=this.value" class="${textareaCls()}">${esc(d.notes || '')}</textarea>`, desk ? 'space-y-1' : 'space-y-1.5');
   const chosen = d.tagIds.map(tagById).filter(Boolean);
   const others = state.tags.filter(t => !d.tagIds.includes(t.id));

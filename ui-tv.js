@@ -204,7 +204,7 @@ function tvTasksCard(){
         <h3 class="text-base font-black text-white">برنامه امروز</h3>
         <span class="flex items-center gap-4">
           <span class="text-xs font-bold text-slate-500">${openCount ? `${fd(openCount)} کار باز` : ''}${openCount && d.planned ? `، ${formatDuration(d.planned)}` : ''}</span>
-          ${tvAppHas('voice') ? `<button type="button" data-tvnav="voice" onclick="tvVoiceStart()" aria-label="کار تازه با صدا" class="tv-focus w-10 h-10 rounded-xl bg-slate-950 border border-slate-800 text-slate-400 flex items-center justify-center">${fa('microphone', 'text-base')}</button>` : ''}
+          ${tvMicHere() ? `<button type="button" data-tvnav="voice" onclick="tvVoiceStart()" aria-label="کار تازه با صدا" class="tv-focus w-10 h-10 rounded-xl bg-slate-950 border border-slate-800 text-slate-400 flex items-center justify-center">${fa('microphone', 'text-base')}</button>` : ''}
         </span>
       </div>
       ${list.length ? `<div class="tv-list flex-1 overflow-y-auto space-y-2" data-scroll="tv-tasks">${list.join('')}</div>` : empty}
@@ -734,6 +734,8 @@ async function tvApproveConfirm(){
 const tvApp = { seq:0, wait:new Map(), hello:null, synced:'', englishSynced:'' };
 const tvHasApp = () => IN_TV_APP && typeof window.MadarTV === 'object' && !!window.MadarTV && typeof window.MadarTV.postMessage === 'function';
 const tvAppHas = what => !!(tvApp.hello && tvApp.hello[what]);
+// 1.11 records by itself (Google writes it down); before that, only the TV's own recognizer
+const tvMicHere = () => tvAppHas('record') || tvAppHas('voice');
 function tvCall(op, args = {}, ms = 15000){
   if(!tvHasApp()) return Promise.reject(new Error('no app'));
   const id = ++tvApp.seq;
@@ -809,16 +811,26 @@ function tvEnglishOn(){
 
 /* ---------- a task by voice ----------
    The microphone by «برنامه امروز» (or the remote's search key, if it sends
-   it to apps) asks the TV's own speech recognizer, in Persian; what comes
-   back is read here (tvParseSpoken: when, at what time, what) and shown once
-   for OK before it's saved, with its reminder. */
+   it to apps): the TV app records (TvActivity.record) and Google's
+   transcription writes it down (ui-voice.js voiceTranscribe) — an app from
+   before 1.11 asks the TV's own speech recognizer instead. What comes back is
+   read here (tvParseSpoken: when, at what time, what) and shown once for OK
+   before it's saved, with its reminder. */
 async function tvVoiceStart(){
-  if(!tvAppHas('voice') || tvGuestUntil() || state.tvView || state.tvVoice || state.tvListen) return;
-  state.tvListen = { text:'', at:Date.now() };
+  if(!tvMicHere() || tvGuestUntil() || state.tvView || state.tvVoice || state.tvListen) return;
+  const rec = tvAppHas('record');
+  const l = state.tvListen = { text:'', at:Date.now(), rec };
   render();
   let r;
-  try{ r = await tvCall('voice', {}, 60_000); }catch(_e){ r = {}; tvVoiceStop(); } // no answer: the microphone mustn't stay on
-  state.tvListen = null;
+  try{ r = await tvCall(rec ? 'record' : 'voice', {}, 60_000); }catch(_e){ r = {}; tvVoiceStop(); } // no answer: the microphone mustn't stay on
+  if(r.audio && state.tvListen === l){
+    l.writing = true;
+    render();
+    const t = await voiceTranscribe(r.audio, 'audio/wav');
+    if(state.tvListen !== l) return; // «لغو» while Google was writing
+    r = t.error ? { error:'google', message:t.error } : { text:t.text, error:t.text ? '' : 'none' };
+  }
+  if(state.tvListen === l) state.tvListen = null;
   if(!r.text){
     tvFocusWant = 'voice'; // the recognizer had the screen: the remote comes back to the microphone
     const why = {
@@ -828,6 +840,7 @@ async function tvVoiceStart(){
       denied:['مدار اجازهٔ میکروفون نداره — دوباره بزن و «Allow» رو انتخاب کن', 'microphone-slash', 'warn'],
       language:['تشخیص گفتار این تلویزیون فارسی نداره', 'language', 'muted'],
       unavailable:['تشخیص گفتار روی این تلویزیون نیست', 'microphone-slash', 'muted'],
+      google:[r.message, 'microphone-slash', 'warn'],
     }[r.error];
     return why ? showInfoToast(why[0], { icon:why[1], tone:why[2], label:'کار با صدا' }) : render();
   }
@@ -835,7 +848,12 @@ async function tvVoiceStart(){
   render();
 }
 function tvVoiceStop(){
-  tvCall('voice.stop').catch(() => {}); // the pending «voice» answers "cancel" and closes the window
+  const l = state.tvListen;
+  if(l && l.writing){ state.tvListen = null; tvFocusWant = 'voice'; return render(); } // the recording is already gone to Google
+  tvCall('voice.stop').catch(() => {}); // the pending «voice» / «record» answers "cancel" and closes the window
+}
+function tvVoiceFinish(){
+  tvCall('voice.finish').catch(() => {}); // the recording ends now and goes to Google
 }
 /* While the TV listens (TvActivity.listen): the microphone with rings going out
    from it, and the words so far (or how to say it) in a room kept for two
@@ -847,14 +865,17 @@ function renderTvListen(l){
   return `
     <div class="tv-modal">
       <div class="tv-modal-card tv-listen bg-slate-900 border border-slate-800 rounded-3xl flex flex-col items-center text-center">
-        <div class="tv-mic" style="--tv-mic-t:-${t}ms">${fa('microphone', 'text-2xl')}</div>
-        <p class="text-sm font-black text-indigo-400 mt-8">دارم گوش می‌دم</p>
+        <div class="tv-mic${l.writing ? ' tv-mic-still' : ''}" style="--tv-mic-t:-${t}ms">${fa(l.writing ? 'circle-notch' : 'microphone', l.writing ? 'text-2xl fa-spin' : 'text-2xl')}</div>
+        <p class="text-sm font-black text-indigo-400 mt-8">${l.writing ? 'دارم می‌نویسم' : 'دارم گوش می‌دم'}</p>
         <div class="tv-listen-words">
-          ${l.text
-            ? `<p class="text-2xl font-black text-white leading-tight" dir="auto">${esc(l.text)}</p>`
+          ${l.writing ? '<p class="text-xl font-black text-slate-300">یه لحظه…</p>'
+            : l.text ? `<p class="text-2xl font-black text-white leading-tight" dir="auto">${esc(l.text)}</p>`
             : '<p class="text-xl font-black text-slate-300">بگو چی کار و کی</p><p class="text-sm font-bold text-slate-500 mt-2">مثلاً «فردا ساعت پنج نون بخرم»</p>'}
         </div>
-        <button type="button" data-tvnav="listen-cancel" data-tvdefault onclick="tvVoiceStop()" class="tv-focus px-8 py-3 rounded-2xl text-base font-black bg-slate-950 border border-slate-800 text-slate-300">لغو</button>
+        <div class="flex items-center gap-3">
+          ${l.rec && !l.writing ? `<button type="button" data-tvnav="listen-finish" data-tvdefault onclick="tvVoiceFinish()" class="tv-focus px-8 py-3 rounded-2xl text-base font-black bg-indigo-600 text-white">تموم شد</button>` : ''}
+          <button type="button" data-tvnav="listen-cancel" ${l.rec && !l.writing ? '' : 'data-tvdefault'} onclick="tvVoiceStop()" class="tv-focus px-8 py-3 rounded-2xl text-base font-black bg-slate-950 border border-slate-800 text-slate-300">لغو</button>
+        </div>
       </div>
     </div>`;
 }
@@ -938,6 +959,7 @@ function tvParseSpoken(text, now){
   else if((m = cut(/ ((?:یک|دو|سه|چهار|پنج)[ \u200c]?شنبه|جمعه|شنبه)( (بعد|دیگه|آینده))? /))){
     days = ((TV_WEEKDAY[m[1].replace(/[ \u200c]/g, '')] - now.getDay() + 7) % 7) || 7;
   }
+  const dayGiven = days !== null; // «تسک جدید» by voice keeps a date picked before, unless one was said
   if((m = cut(/ (صبح|ظهر|بعد[ \u200c]?از[ \u200c]?ظهر|عصر|شب) /))) period = m[1].replace(/[ \u200c]/g, '');
   let hour = null, minute = 0;
   if((m = cut(/ (?:ساعت )?(\d{1,2}):(\d{2}) /))){ hour = Number(m[1]); minute = Number(m[2]); }
@@ -971,7 +993,7 @@ function tvParseSpoken(text, now){
   s = s.replace(/ (یادم (بنداز|بیار|باشه)|یادآوری کن|بهم یادآوری کن|یادآوری)( که)? /g, ' ');
   let title = toFaDigits(s.replace(/\s+/g, ' ').trim().replace(/^(که|باید) /, '').trim());
   if(!title) title = String(text).trim();
-  return { title, date, minutes, past };
+  return { title, date, minutes, past, dayGiven };
 }
 
 /* ---------- the TV's lock (android/tv lock/: TvLock, TvLockService) ----------
