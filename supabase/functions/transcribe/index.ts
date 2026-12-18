@@ -85,7 +85,8 @@ function textOf(r: any): string {
 }
 // How much of a WAV is voice: 20 ms frames louder than a quiet room (RMS ≥ 0.008, about −42 dBFS;
 // the site calls 0.012 voice, the margin is for the TV remote's quieter microphone).
-// null = not a WAV this can read (then the model decides alone).
+// null = not a WAV this can read (then the model decides alone). The file is the caller's: a header that
+// lies (no channels, a chunk past the end) is a null, never a loop that doesn't move or a throw.
 const VOICE_RMS = 0.008;
 const MIN_VOICED_MS = 200;
 function voicedMs(b64: string): number | null {
@@ -94,14 +95,15 @@ function voicedMs(b64: string): number | null {
   const v = new DataView(bytes.buffer);
   const tag = (o: number) => String.fromCharCode(bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]);
   if (bytes.length < 44 || tag(0) !== "RIFF" || tag(8) !== "WAVE") return null;
-  let rate = 0, bits = 0, ch = 1, at = 12;
+  let rate = 0, bits = 0, ch = 0, at = 12;
   while (at + 8 <= bytes.length) {
     const id = tag(at), size = v.getUint32(at + 4, true), body = at + 8;
     if (id === "fmt ") {
+      if (size < 16 || body + 16 > bytes.length) return null;
       if (v.getUint16(body, true) !== 1) return null; // PCM only
       ch = v.getUint16(body + 2, true); rate = v.getUint32(body + 4, true); bits = v.getUint16(body + 14, true);
     } else if (id === "data") {
-      if (!rate || (bits !== 16 && bits !== 8)) return null;
+      if (ch < 1 || ch > 8 || rate < 1000 || rate > 192000 || (bits !== 16 && bits !== 8)) return null;
       const step = (bits / 8) * ch, end = Math.min(bytes.length, body + size);
       const frame = Math.max(1, Math.round(rate * 0.02));
       let voiced = 0, n = 0, sum = 0;
@@ -155,7 +157,8 @@ Deno.serve(async (req: Request) => {
   if (audio.length * 3 / 4 > MAX_AUDIO) return json({ error: "صدا خیلی طولانیه", kind: "audio" }, 413);
 
   // a WAV with hardly any voice in it: no text, without asking (or paying) the model, which would make some up
-  const voiced = format === "wav" ? voicedMs(audio) : null;
+  let voiced: number | null = null;
+  try { if (format === "wav") voiced = voicedMs(audio); } catch (_e) { voiced = null; }
   if (voiced !== null && voiced < MIN_VOICED_MS) {
     console.log("too quiet", { voicedMs: voiced });
     return json({ text: "" });
