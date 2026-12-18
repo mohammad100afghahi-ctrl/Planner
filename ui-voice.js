@@ -147,7 +147,7 @@ function voiceHear(r, x){
   if(!r.cur){ r.cur = { final:'', live:'', done:false, error:'', busy:false, liveAt:0 }; r.parts.push(r.cur); }
   if((r.quietMs >= VOICE_PAUSE_MS && r.phraseMs >= VOICE_PHRASE_MIN_MS) || (r.phraseMs >= VOICE_PHRASE_LONG_MS && !loud) || r.phraseMs >= VOICE_PHRASE_MAX_MS) voicePhraseEnd(r);
   // a guess only while the voice goes on: in a pause the phrase's own answer is about to be asked for anyway
-  else if(!r.cur.busy && loud && r.loudMs >= VOICE_VOICED_MS && r.phraseMs - r.cur.liveAt >= VOICE_LIVE_MS) voiceGuess(r);
+  else if(!r.cur.busy && !r.noGuess && loud && r.loudMs >= VOICE_VOICED_MS && r.phraseMs - r.cur.liveAt >= VOICE_LIVE_MS) voiceGuess(r);
 }
 
 /* The phrase so far, to the quick model: its words go in the field until the phrase's own answer replaces them. */
@@ -159,8 +159,10 @@ function voiceGuess(r){
   part.busy = true;
   voiceTranscribe(voiceBase64(wav.bytes), 'audio/wav', { fast:true }).then(res => {
     part.busy = false;
-    // a failed guess is no news: the phrase's own answer still comes, and says what went wrong
-    if(part.done || res.error || !res.text || r.dropped) return;
+    // a failed guess: no more guesses this time (no asking again and again while the server says no);
+    // the phrase's own answer still comes, and says what went wrong
+    if(res.error){ r.noGuess = true; return; }
+    if(part.done || !res.text || r.dropped) return;
     part.live = res.text;
     voiceShow(r);
   });
