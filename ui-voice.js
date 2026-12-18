@@ -16,7 +16,7 @@
             the TV reads speech (tvParseSpoken): «فردا ساعت ۵ دندون‌پزشکی» =
             tomorrow, a reminder at 17:00
      idea   the new-idea box on ایده‌ها
-     project «نوشتن سریع» on پروژه‌ها (ui-projects.js)
+     project the writing box on پروژه‌ها (ui-projects.js)
    The phone widget's microphone opens the site at ?view=voice-task (or tells
    the page that is already open, ui-lock.js): a new task with the microphone
    already on. The TV app records by itself (ui-tv.js tvVoiceStart).
@@ -50,7 +50,7 @@ function voiceMic(field, box){
 
 const VOICE_FIELD_ID = { quick:'today-quick-add', task:'editor-title', idea:'new-idea-body', project:'project-quick-body' };
 // by state, not by the DOM: the widget's microphone starts listening before the first load has drawn anything
-const VOICE_FIELD_OPEN = { quick:() => state.view === 'today', task:() => !!state.taskEditor, idea:() => state.view === 'ideas', project:() => state.view === 'projects' && state.projectQuick.open };
+const VOICE_FIELD_OPEN = { quick:() => state.view === 'today', task:() => !!state.taskEditor, idea:() => state.view === 'ideas', project:() => state.view === 'projects' && !!currentProject() && (isDesk() || state.projectStage === 'new') };
 
 async function voiceToggle(field){
   if(state.voice && (state.voice.phase === 'wait' || state.voice.phase === 'open')) return;

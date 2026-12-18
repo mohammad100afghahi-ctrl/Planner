@@ -767,7 +767,7 @@ let state = {
   projectStage: 'new', // phone: which stage's list is up
   projectSel: [], // ticked for «کپی برای AI»
   projectNote: null, // { id, text } while «چی هنوز مونده؟» is open on a card
-  projectQuick: { open:false, projectId:null, kind:'bug', body:'', images:[] }, // «نوشتن سریع»; a half-written text stays
+  projectQuick: { kind:'bug', body:'', images:[] }, // the writing box on «پروژه‌ها»; a half-written text stays
   projectEditor: null, // { id, projectId, kind, stage, body, note, hadNote, images }
   projectFolder: null, // { id (null = a new one), name, color }
   recurringEditor: null, // { templateId, title, priority, durationMin, weekdays, tagIds }

@@ -246,33 +246,25 @@ function downloadProjectItemImage(itemId, imgId){
 }
 const projectImageRows = (itemId, images) => images.map((im, n) => ({ id:im.id, item_id:itemId, data_url:im.dataUrl, position:n }));
 
-/* ---------- «نوشتن سریع» ---------- */
-// byVoice: the microphone on the add bar, listening as soon as the sheet is up
-function openProjectQuick(byVoice){
-  const p = currentProject();
-  if(!p) return openProjectFolder(null);
-  state.projectQuick.open = true;
-  state.projectQuick.projectId = p.id; // a half-written text is kept; it goes to the project on screen
-  render();
-  if(byVoice) voiceToggle('project'); else focusEl('project-quick-body');
-}
-function closeProjectQuick(){ keepProjectFields(); state.projectQuick.open = false; render(); }
+/* ---------- writing a new one ---------- */
 function setProjectQuick(key, value){ keepProjectFields(); state.projectQuick[key] = value; render(); }
-async function saveProjectQuick(){
-  if(voiceThenSave('project', saveProjectQuick)) return; // its microphone on: stops, writes, then saves (ui-voice.js)
+// forId: the project that was open when «ثبت» was tapped, kept while the voice text is still on its way
+async function saveProjectQuick(forId){
+  const projectId = forId || (currentProject() || {}).id;
+  if(!state.projects.some(p => p.id === projectId)) return;
+  if(voiceThenSave('project', () => saveProjectQuick(projectId))) return; // its microphone on: stops, writes, then saves (ui-voice.js)
   keepProjectFields();
   const q = state.projectQuick;
   const body = q.body.trim();
   if(!body && !q.images.length) return focusEl('project-quick-body');
   const at = new Date().toISOString();
-  const item = { id:uid(), projectId:q.projectId, kind:q.kind, stage:'new', body, note:'', createdAt:at, stageAt:at, images:[...q.images] };
+  const item = { id:uid(), projectId, kind:q.kind, stage:'new', body, note:'', createdAt:at, stageAt:at, images:[...q.images] };
   state.projectItems.push(item);
-  rememberProject(item.projectId);
   state.projectStage = 'new';
-  clearProjectMarks();
-  state.projectQuick = { open:false, projectId:item.projectId, kind:item.kind, body:'', images:[] };
+  state.projectQuick = { kind:item.kind, body:'', images:[] };
+  const box = document.getElementById('project-quick-body');
+  if(box) box.value = ''; // a repaint held back while the box has focus would leave the saved text in it
   render();
-  requestAnimationFrame(showProjectChip);
   const { error } = await sb.from('project_items').insert({ id:item.id, project_id:item.projectId, kind:item.kind, body:item.body });
   if(error){ writeFailed('add project item', error); return; }
   if(item.images.length){
@@ -432,11 +424,24 @@ function showProjectChip(){
   if(c.left < r.left) row.scrollLeft -= r.left - c.left;
   else if(c.right > r.right) row.scrollLeft += c.right - r.right;
 }
-const projectAddBar = () => `
-  <div class="bg-slate-900 border border-slate-800 rounded-2xl flex items-center">
-    <button type="button" onclick="openProjectQuick()" class="flex-1 min-w-0 p-3 text-start text-[12px] font-bold text-slate-600">ایراد، ایده یا سؤال تازه…</button>
-    ${voiceCan() ? `<button type="button" onclick="openProjectQuick(true)" aria-label="گفتن" class="w-10 h-10 ml-1 shrink-0 flex items-center justify-center text-slate-500 hover:text-white">${fa('microphone', 'text-xs')}</button>` : ''}
-  </div>`;
+// like «ایده‌ها»' box: what is written here goes into the open project
+function projectComposer(){
+  const q = state.projectQuick, desk = isDesk();
+  const tool = desk ? 'w-10 h-10 rounded-xl border border-slate-800' : 'w-8 h-8 rounded-lg';
+  return `
+    <div class="${desk ? 'bg-slate-950 rounded-3xl p-6' : 'bg-slate-900 rounded-2xl p-4'} border border-slate-800 focus-within:border-indigo-500/50 transition-all">
+      <textarea id="project-quick-body" data-preserve dir="auto" rows="2" oninput="state.projectQuick.body=this.value" placeholder="ایراد، ایده یا سؤال تازه…" style="field-sizing:content; min-height:2lh; max-height:40vh" class="w-full bg-transparent border-none ${desk ? 'text-lg' : 'text-[12px]'} font-bold text-white placeholder:text-slate-600 focus:outline-none resize-none">${esc(q.body)}</textarea>
+      ${q.images.length ? `<div class="flex flex-wrap gap-2 mt-3">${projectThumbs('projectQuick')}</div>` : ''}
+      <div class="flex items-center justify-between gap-2 mt-3">
+        <div class="flex gap-1.5">${Object.entries(PROJECT_KINDS).map(([v, k]) => choiceChip(k.one, q.kind === v, `setProjectQuick('kind','${v}')`, `aria-pressed="${q.kind === v}"`)).join('')}</div>
+        <div class="flex items-center gap-2">
+          <label class="${tool} flex items-center justify-center text-slate-500 hover:text-white cursor-pointer" aria-label="افزودن عکس">${fa('image', 'text-xs')}<input type="file" accept="image/*" multiple onchange="addProjectImages(this, 'projectQuick')" hidden></label>
+          ${voiceMic('project', `${tool} text-xs`)}
+          <button type="button" onclick="saveProjectQuick()" class="bg-indigo-600 hover:bg-indigo-500 text-white font-black ${desk ? 'px-8 py-2.5 rounded-xl text-[11px]' : 'px-4 py-2 rounded-lg text-[10px]'}">ثبت</button>
+        </div>
+      </div>
+    </div>`;
+}
 function projectCard(i){
   const kind = PROJECT_KINDS[i.kind] || PROJECT_KINDS.bug;
   const picked = i.stage === 'new' && state.projectSel.includes(i.id);
@@ -487,13 +492,12 @@ function projectCopyBar(p){
 }
 function renderProjectsDesktop(){
   const p = currentProject();
-  const header = deskHeader({ icon:'folder-open', title:'پروژه‌ها', sub:'ایراد، ایده و سؤالِ پروژه‌هات',
-    right: p ? `<button type="button" onclick="openProjectQuick()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black">${fa('bolt', 'ml-1')}نوشتن سریع</button>` : '' });
+  const header = deskHeader({ icon:'folder-open', title:'پروژه‌ها', sub:'ایراد، ایده و سؤالِ پروژه‌هات' });
   const body = `
     <div class="max-w-6xl mx-auto">
       ${p ? `
         ${projectChips(p)}
-        <div class="mb-6">${projectAddBar()}</div>
+        <div class="mb-6">${projectComposer()}</div>
         <div class="grid grid-cols-3 gap-6">${Object.entries(PROJECT_STAGES).map(([stage, s]) => `
           <section class="space-y-2 min-w-0">
             <h2 class="flex items-center gap-2 px-1 text-xs font-black text-white">${fa(s.icon, 'text-indigo-400')}${s.label}<span class="text-slate-600">${fd(projectItemsOf(p.id, stage).length)}</span></h2>
@@ -515,12 +519,11 @@ function renderProjectsMobile(){
         ${projectChips(p)}
         <div class="space-y-3">
           ${segmented(Object.entries(PROJECT_STAGES).map(([v, s]) => [v, `${s.label}\u200F ${fd(projectItemsOf(p.id, v).length)}`]), stage, v => `setProjectStage('${v}')`)}
-          ${stage === 'new' ? projectAddBar() : ''}
+          ${stage === 'new' ? projectComposer() : ''}
           ${projectList(p, stage)}
           ${picked ? '<div class="h-20"></div>' : ''}
         </div>` : projectsEmpty()}
     </main>
-    ${p && !picked && !state.moreMenuOpen ? `<button type="button" onclick="openProjectQuick()" aria-label="نوشتن سریع" class="fixed bottom-24 left-6 w-14 h-14 bg-indigo-600 text-white rounded-2xl shadow-2xl shadow-indigo-950/80 flex items-center justify-center z-50 active:scale-90 transition-transform">${fa('bolt', 'text-xl')}</button>` : ''}
     ${p ? projectCopyBar(p) : ''}`;
 }
 
@@ -529,24 +532,17 @@ const projectPickChips = (current, onclickFor) => chipBox(sortedProjects().map(p
   choiceChip(`<span class="inline-block w-2 h-2 rounded-full ml-1" style="background:${projectColor(p)}"></span>${esc(p.name)}`, p.id === current, onclickFor(p.id))).join(''));
 const projectKindSeg = (current, onclickFor) => segmented(Object.entries(PROJECT_KINDS).map(([v, k]) => [v, k.one]), current, onclickFor);
 // download: the sheet where tapping a picture saves it (the editor, like «ایده‌ها»)
-function projectImageStrip(target, download){
-  return `<div class="flex flex-wrap gap-2">${state[target].images.map(im => `
+function projectThumbs(target, download){
+  return state[target].images.map(im => `
       <div class="relative">
         ${download ? `<button type="button" onclick="downloadProjectItemImage('${state[target].id}','${im.id}')" aria-label="دانلود عکس" class="block">` : ''}<img class="w-20 h-20 rounded-xl object-cover border border-slate-800" src="${ea(im.dataUrl)}" alt="">${download ? '</button>' : ''}
         <button type="button" onclick="removeProjectImage('${target}','${im.id}')" aria-label="حذف عکس" class="absolute -top-2 -right-2 w-5 h-5 bg-rose-500 text-white rounded-full flex items-center justify-center text-[10px]">${fa('xmark')}</button>
-      </div>`).join('')}
+      </div>`).join('');
+}
+function projectImageStrip(target, download){
+  return `<div class="flex flex-wrap gap-2">${projectThumbs(target, download)}
     <label class="w-20 h-20 border-2 border-dashed border-slate-800 rounded-xl flex flex-col items-center justify-center text-slate-600 hover:border-indigo-500/50 hover:text-indigo-400 transition-all cursor-pointer">${fa('plus', 'text-xs mb-1')}<span class="text-[8px] font-black">تصویر</span><input type="file" accept="image/*" multiple onchange="addProjectImages(this, '${target}')" hidden></label>
   </div>`;
-}
-function renderProjectQuick(){
-  const q = state.projectQuick;
-  return renderEditorFrame({ title:'نوشتن سریع', onClose:'closeProjectQuick()', onSave:'saveProjectQuick()', saveLabel:'ثبت', body:`
-    ${field('', `<textarea id="project-quick-body" data-preserve dir="auto" oninput="state.projectQuick.body=this.value" placeholder="چی دیدی یا به ذهنت رسید؟" class="${textareaCls()} min-h-[120px]">${esc(q.body)}</textarea>
-      ${voiceMic('project', 'w-10 h-10 rounded-xl border border-slate-800')}`)}
-    ${field('پروژه', projectPickChips(q.projectId, id => `setProjectQuick('projectId','${id}')`))}
-    ${field('دسته', projectKindSeg(q.kind, v => `setProjectQuick('kind','${v}')`))}
-    ${field('تصویرها', projectImageStrip('projectQuick'))}`,
-  });
 }
 function renderProjectEditor(){
   const ed = state.projectEditor;
@@ -571,7 +567,6 @@ function renderProjectFolder(){
 }
 function projectOverlays(){
   if(state.view !== 'projects') return '';
-  return (state.projectQuick.open ? renderProjectQuick() : '')
-    + (state.projectEditor ? renderProjectEditor() : '')
+  return (state.projectEditor ? renderProjectEditor() : '')
     + (state.projectFolder ? renderProjectFolder() : '');
 }
