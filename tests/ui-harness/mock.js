@@ -263,10 +263,14 @@
       functions: { invoke: async () => ({ data:{ text: window.FIXTURE.encouragement }, error:null }) },
     };
   }};
-  // the microphone (ui-voice.js): a tone from an AudioContext instead of the real one (no prompt, works headless)
+  // the microphone (ui-voice.js): a tone from an AudioContext instead of the real one (no prompt, works headless).
+  // It «talks» like a person: 1.6 s of voice, 0.9 s of pause, again and again — so each pause ends a phrase.
   if(navigator.mediaDevices) navigator.mediaDevices.getUserMedia = async () => {
-    const ac = new AudioContext(), osc = ac.createOscillator(), dest = ac.createMediaStreamDestination();
-    osc.connect(dest); osc.start();
+    const ac = new AudioContext(), osc = ac.createOscillator(), amp = ac.createGain(), dest = ac.createMediaStreamDestination();
+    osc.frequency.value = 180; osc.connect(amp); amp.connect(dest);
+    const t0 = ac.currentTime;
+    for(let k = 0; k < 60; k++){ amp.gain.setValueAtTime(0.25, t0 + k * 2.5); amp.gain.setValueAtTime(0.0005, t0 + k * 2.5 + 1.6); }
+    osc.start();
     return dest.stream;
   };
   const realFetch = window.fetch.bind(window);
@@ -287,11 +291,20 @@
           : a === 'approve' && q.code !== '4821' ? (status = 400, { error:'این عدد با تلویزیون نمی‌خونه — دوباره از روی صفحهٔ تلویزیون نگاهش کن.', retry:true })
           : { ok:true };
       }
-      // transcribe (ui-voice.js, the TV's microphone): heard=<words> is what comes back; heard=! = the server says no.
-      // window.lastTranscribe keeps the last request's mime and size, to check what the page sent.
-      if(url.includes('transcribe')){ try{ const b = JSON.parse(init.body); window.lastTranscribe = { mime:b.mime, bytes:Math.round(b.audio.length * 3 / 4), head:atob(b.audio.slice(0, 16)).slice(0, 12) }; }catch(_e){} }
-      if(url.includes('transcribe')) body = opts.heard === '!' ? (status = 502, { error:'سرور تبدیل صدا الان شلوغه؛ کمی بعد دوباره بگو', kind:'rate' })
-        : { text: opts.heard != null ? opts.heard : 'فردا ساعت ۵ دندون‌پزشکی' };
+      // transcribe (ui-voice.js, the TV's microphone): heard=<words> is what comes back, heard=a|b|c = the first
+      // phrase «a», the second «b»…; heard=! = the server says no. Each answer takes 0.9 s (transcribems=…).
+      // window.transcribeLog keeps every request's mime and size, to check what the page sent.
+      if(url.includes('transcribe')){
+        let b = {};
+        try{ b = JSON.parse(init.body); }catch(_e){}
+        const log = window.transcribeLog = window.transcribeLog || [];
+        log.push({ mime:b.mime, bytes:Math.round(String(b.audio || '').length * 3 / 4), head:atob(String(b.audio || '').slice(0, 16)).slice(0, 12) });
+        window.lastTranscribe = log[log.length - 1];
+        const phrases = String(opts.heard != null ? opts.heard : 'فردا ساعت ۵ دندون‌پزشکی').split('|');
+        const reply = opts.heard === '!' ? new Response(JSON.stringify({ error:'سرور تبدیل صدا الان شلوغه؛ کمی بعد دوباره بگو', kind:'rate' }), { status:502 })
+          : new Response(JSON.stringify({ text:phrases[Math.min(log.length - 1, phrases.length - 1)] }), { status:200, headers:{ 'Content-Type':'application/json' } });
+        return new Promise(ok => setTimeout(() => ok(reply), Number(opts.transcribems) || 900));
+      }
       if(url.includes('generate-ai-report')) body = /"break"/.test((init && init.body) || '') ? { step:'شماره‌ی بیمه‌گذار رو از کارت بیمه پیدا کن و ذخیره کن' } : { ok:true };
       return Promise.resolve(new Response(JSON.stringify(body), { status, headers:{ 'Content-Type':'application/json' } }));
     }

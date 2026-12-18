@@ -188,3 +188,30 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .tv-mic-still::before, .tv-mic-still::after { animation: none; opacity: 0; }
 @keyframes tv-mic { from { transform: scale(1); opacity: .9; } to { transform: scale(1.9); opacity: 0; } }
 .tv-listen-words { min-height: 84px; margin: 12px 0 28px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+/* گفتن (ui-voice.js): while the microphone listens its bars follow the voice (--lv, 0…1, set
+   every frame), an arc runs round the button while a phrase is being written, and the box of
+   the field the words go into glows. !important: a skin's own button and card surfaces
+   (skins.css) are more specific, and this lasts only while speaking. */
+@property --voice-a { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+#app .voice-rec { position: relative; color: rgb(var(--t-indigo-400)) !important; background-color: rgb(var(--c-indigo-500) / .16) !important; border-color: rgb(var(--c-indigo-500) / .45) !important; box-shadow: 0 0 0 calc(var(--lv, 0) * 6px) rgb(var(--c-indigo-500) / .18) !important; transition: box-shadow .12s ease-out; }
+.voice-bars { display: flex; align-items: center; gap: .16em; height: 1.05em; pointer-events: none; }
+.voice-bars i { display: block; width: .2em; height: 100%; border-radius: 99px; background-color: currentColor; transform: scaleY(calc(.24 + var(--lv, 0) * var(--k))); transition: transform .09s linear; }
+.voice-bars i:nth-child(1) { --k: .5; }
+.voice-bars i:nth-child(2) { --k: .95; }
+.voice-bars i:nth-child(3) { --k: .76; }
+.voice-bars i:nth-child(4) { --k: .42; }
+.voice-writing::after { content: ''; position: absolute; inset: -3px; border-radius: inherit; padding: 2px; pointer-events: none;
+  background: conic-gradient(from var(--voice-a), transparent 0 58%, rgb(var(--c-indigo-500) / .5) 78%, rgb(var(--t-indigo-400)) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  animation: voice-arc .95s linear infinite; }
+@keyframes voice-arc { to { --voice-a: 360deg; } }
+#app .voice-live-box { border-color: rgb(var(--c-indigo-500) / .6) !important; animation: voice-glow 2.4s ease-in-out infinite; transition: border-color .25s; }
+@keyframes voice-glow {
+  0%, 100% { box-shadow: 0 0 0 3px rgb(var(--c-indigo-500) / .1), 0 0 22px -8px rgb(var(--c-indigo-500) / .45); }
+  50% { box-shadow: 0 0 0 3px rgb(var(--c-indigo-500) / .16), 0 0 32px -6px rgb(var(--c-indigo-500) / .65); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-writing::after { animation: none; }
+  #app .voice-live-box { animation: none; box-shadow: 0 0 0 3px rgb(var(--c-indigo-500) / .14); }
+  .voice-bars i { transition: none; }
+}
