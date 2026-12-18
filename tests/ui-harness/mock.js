@@ -287,8 +287,10 @@
           : a === 'approve' && q.code !== '4821' ? (status = 400, { error:'این عدد با تلویزیون نمی‌خونه — دوباره از روی صفحهٔ تلویزیون نگاهش کن.', retry:true })
           : { ok:true };
       }
-      // transcribe (ui-voice.js, the TV's microphone): heard=<words> is what Google «writes»; heard=! = Google says no
-      if(url.includes('transcribe')) body = opts.heard === '!' ? (status = 502, { error:'سقف رایگان گوگل پر شده؛ کمی بعد دوباره بگو', kind:'rate' })
+      // transcribe (ui-voice.js, the TV's microphone): heard=<words> is what comes back; heard=! = the server says no.
+      // window.lastTranscribe keeps the last request's mime and size, to check what the page sent.
+      if(url.includes('transcribe')){ try{ const b = JSON.parse(init.body); window.lastTranscribe = { mime:b.mime, bytes:Math.round(b.audio.length * 3 / 4), head:atob(b.audio.slice(0, 16)).slice(0, 12) }; }catch(_e){} }
+      if(url.includes('transcribe')) body = opts.heard === '!' ? (status = 502, { error:'سرور تبدیل صدا الان شلوغه؛ کمی بعد دوباره بگو', kind:'rate' })
         : { text: opts.heard != null ? opts.heard : 'فردا ساعت ۵ دندون‌پزشکی' };
       if(url.includes('generate-ai-report')) body = /"break"/.test((init && init.body) || '') ? { step:'شماره‌ی بیمه‌گذار رو از کارت بیمه پیدا کن و ذخیره کن' } : { ok:true };
       return Promise.resolve(new Response(JSON.stringify(body), { status, headers:{ 'Content-Type':'application/json' } }));
