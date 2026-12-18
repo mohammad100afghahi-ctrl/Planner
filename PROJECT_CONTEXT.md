@@ -589,6 +589,10 @@ gate?, card, overlay?, summary?})` + `sql/hooshavar_<اسم>.sql` (خط‌های
   `OPENROUTER_API_KEY`؛ مدل پیش‌فرض `google/gemini-3.8-flash`، با secret `TRANSCRIBE_MODEL` بی‌deploy عوض می‌شه. هر درخواست
   `provider: {only: ["google-vertex","google-ai-studio"], data_collection: "deny"}` داره؛ یعنی فقط سرورهای خود Google و فقط اونایی که با
   داده آموزش نمی‌بینن (اگه هیچ‌کدوم نبود، خطای `policy`). لاگ تابع مدل، provider و هزینهٔ هر بار رو می‌نویسه.
+  سیاست هر دو طبق خود OpenRouter (۲۰۲۶-۱۲-۱۸): «Prompt training: No». AI Studio ورودی رو ۵۵ روز نگه می‌داره (برای سوءاستفاده)؛ Vertex
+  «Safety Retention» (فقط برای جلوگیری از سوءاستفاده، نه آموزش). ZDR گوگل رو روشن نکن: AI Studio رو می‌بنده و Vertex فقط با Safety Retention
+  مجازه. حساب OpenRouter کاربر بازبینی شد: هر سه کلید «آموزش» و «تخفیف ۱٪ داده» خاموش، Input & output logging و Traces خاموش، BYOK برای
+  Google نیست (وگرنه ممکن بود از کلید رایگان خودش رد بشه).
 - **تست:** harness `&heard=<کلمه‌ها>` (و `heard=!` برای خطا)؛ `window.lastTranscribe` نوع و اندازهٔ صدای فرستاده رو نگه می‌داره. سرور واقعی:
   `net.http_post` از دیتابیس با هدر `x-cron-secret` = `(select value from private.cron_secrets where name='ai_report')` (فقط به‌شکل
   زیرپرس، هیچ‌وقت خوندنش)، بعد `net._http_response`. هیچ‌وقت با حساب کاربر.
