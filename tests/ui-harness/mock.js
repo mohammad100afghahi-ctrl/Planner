@@ -265,7 +265,9 @@
   }};
   // the microphone (ui-voice.js): a tone from an AudioContext instead of the real one (no prompt, works headless).
   // It «talks» like a person: 1.6 s of voice, 0.9 s of pause, again and again — so each pause ends a phrase.
+  // micms=… : the microphone takes that long to open (a phone's does), to see the button's «opening» pulse
   if(navigator.mediaDevices) navigator.mediaDevices.getUserMedia = async () => {
+    if(opts.micms) await new Promise(ok => setTimeout(ok, Number(opts.micms)));
     const ac = new AudioContext(), osc = ac.createOscillator(), amp = ac.createGain(), dest = ac.createMediaStreamDestination();
     osc.frequency.value = 180; osc.connect(amp); amp.connect(dest);
     const t0 = ac.currentTime;
@@ -293,16 +295,21 @@
       }
       // transcribe (ui-voice.js, the TV's microphone): heard=<words> is what comes back, heard=a|b|c = the first
       // phrase «a», the second «b»…; heard=! = the server says no. Each answer takes 0.9 s (transcribems=…).
-      // window.transcribeLog keeps every request's mime and size, to check what the page sent.
+      // A guess at a phrase still being said (fast:true) gets the first half of that phrase's words, marked «~».
+      // window.transcribeLog keeps every request's mime, size and fast, to check what the page sent.
       if(url.includes('transcribe')){
         let b = {};
         try{ b = JSON.parse(init.body); }catch(_e){}
         const log = window.transcribeLog = window.transcribeLog || [];
-        log.push({ mime:b.mime, bytes:Math.round(String(b.audio || '').length * 3 / 4), head:atob(String(b.audio || '').slice(0, 16)).slice(0, 12) });
+        log.push({ mime:b.mime, bytes:Math.round(String(b.audio || '').length * 3 / 4), head:atob(String(b.audio || '').slice(0, 16)).slice(0, 12), fast:!!b.fast, at:Date.now() });
         window.lastTranscribe = log[log.length - 1];
         const phrases = String(opts.heard != null ? opts.heard : 'فردا ساعت ۵ دندون‌پزشکی').split('|');
-        const reply = opts.heard === '!' ? new Response(JSON.stringify({ error:'سرور تبدیل صدا الان شلوغه؛ کمی بعد دوباره بگو', kind:'rate' }), { status:502 })
-          : new Response(JSON.stringify({ text:phrases[Math.min(log.length - 1, phrases.length - 1)] }), { status:200, headers:{ 'Content-Type':'application/json' } });
+        const finals = log.filter(x => !x.fast).length;
+        const said = phrases[Math.min(b.fast ? finals : finals - 1, phrases.length - 1)];
+        const words = said.split(' ');
+        const text = b.fast ? words.slice(0, Math.ceil(words.length / 2)).join(' ') + '~' : said;
+        const reply = opts.heard === '!' && !b.fast ? new Response(JSON.stringify({ error:'سرور تبدیل صدا الان شلوغه؛ کمی بعد دوباره بگو', kind:'rate' }), { status:502 })
+          : new Response(JSON.stringify({ text }), { status:200, headers:{ 'Content-Type':'application/json' } });
         return new Promise(ok => setTimeout(() => ok(reply), Number(opts.transcribems) || 900));
       }
       if(url.includes('generate-ai-report')) body = /"break"/.test((init && init.body) || '') ? { step:'شماره‌ی بیمه‌گذار رو از کارت بیمه پیدا کن و ذخیره کن' } : { ok:true };

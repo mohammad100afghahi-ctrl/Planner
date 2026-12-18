@@ -1,10 +1,13 @@
 /* ---------- گفتن به‌جای نوشتن ----------
-   A microphone by a text field: tap, speak, tap again. While you talk, every
-   pause ends a phrase: it goes off to supabase/functions/transcribe (a Google
-   Gemini model through OpenRouter, paid, on servers that don't train on it —
-   better at Persian than the phone's own recognizer) and its words are typed
-   into the field, letter by letter, while you go on to the next one. The
-   recording is 16 kHz mono WAV, made here from the microphone's samples.
+   A microphone by a text field: tap, speak, tap again. The words show up while
+   you are still talking: every ~0.9 s the phrase heard so far goes to
+   supabase/functions/transcribe with fast:true (a quicker Google model) and its
+   guess is put in the field; at each pause the phrase goes once more to the
+   better model and that answer replaces the guess. All of it through OpenRouter,
+   paid, on Google servers that don't train on it. The recording is 16 kHz mono
+   WAV, made here from the microphone's samples. A request takes ~1.5 s whatever
+   is done here (measured 2026-12-18: 3.1 Flash Lite ~1.45 s, 3.8 Flash ~1.9 s),
+   so the guesses trail the voice by about that much.
    Nothing is saved by itself: the field's own button still saves. The fields:
      quick  «افزودن تسک سریع» on امروز (phone and desktop)
      task   «عنوان تسک» in «تسک جدید» — a new, still empty task is read like
@@ -14,24 +17,26 @@
    The phone widget's microphone opens the site at ?view=voice-task (or tells
    the page that is already open, ui-lock.js): a new task with the microphone
    already on. The TV app records by itself (ui-tv.js tvVoiceStart).
-   How it looks (ui.css «گفتن»): the button's bars follow the voice, an arc runs
-   round it while a phrase is being written, the field's box glows crimson. */
+   How it looks (ui.css «گفتن»): the button pulses while the microphone opens
+   (start talking when its bars move), the bars follow the voice, an arc runs
+   round it while the last phrases are being written, the field's box glows. */
 
 const VOICE_MAX_MS = 120_000;      // an idea told in one go, not a lecture
 const VOICE_MIN_MS = 700;          // a tap and a tap back: nothing was said
 const VOICE_RATE = 16_000;         // what speech needs; a minute is ~1.9 MB of WAV
 const VOICE_SILENT = 0.004;        // loudest sample below this: only the room, nothing to send (and pay for)
-const VOICE_PAUSE_MS = 650;        // a pause this long ends a phrase: it is written while you go on
+const VOICE_PAUSE_MS = 550;        // a pause this long ends a phrase: it goes to the better model while you go on
 const VOICE_PHRASE_MIN_MS = 1200;  // a shorter phrase waits for the next pause (one word alone is read badly)
-const VOICE_PHRASE_LONG_MS = 14_000; // past this, the next dip in the voice ends the phrase
-const VOICE_PHRASE_MAX_MS = 22_000;  // and past this, the phrase ends anyway
+const VOICE_PHRASE_LONG_MS = 9_000;  // past this, the next dip in the voice ends the phrase
+const VOICE_PHRASE_MAX_MS = 15_000;  // and past this, the phrase ends anyway
+const VOICE_LIVE_MS = 900;         // the phrase so far is guessed again once it has grown this much (one guess at a time)
 const VOICE_LEAD_MS = 260;         // quiet kept in front of a phrase, so its first syllable isn't cut
 const VOICE_FLOOR_MAX = 0.008;     // the loudest a room's hum is taken to be (voice = 3× the room, and at least 0.012)
 const VOICE_VOICED_MS = 250;       // a phrase with less voice than this (a cough, a click) isn't sent: given next to
                                    // nothing, the model makes words up (the server checks this too, transcribe voicedMs)
 let voiceRec = null;               // the recording in progress (see voiceToggle)
-// state.voice = { field, phase:'rec'|'wait' } — drives the buttons; one microphone at a time.
-// 'wait': the microphone is off and the last phrases are still being written.
+// state.voice = { field, phase:'open'|'rec'|'wait' } — drives the buttons; one microphone at a time.
+// 'open': tapped, the microphone isn't on yet. 'wait': it is off and the last phrases are still being written.
 
 function voiceCan(){
   return !IN_TV_APP && !IN_WIDGET_APP && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && (window.AudioContext || window.webkitAudioContext));
@@ -43,9 +48,9 @@ function voiceMic(field, box){
   const phase = state.voice && state.voice.field === field ? state.voice.phase : null;
   const live = phase === 'rec' || phase === 'wait';
   const inner = live ? '<span class="voice-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>' : fa('microphone');
-  const tone = live ? `voice-rec${phase === 'wait' ? ' voice-writing' : ''}` : 'text-slate-500 hover:text-white';
-  const label = phase === 'rec' ? 'تموم شد' : phase === 'wait' ? 'در حال نوشتن' : 'گفتن';
-  return `<button type="button" data-voice="${field}" onclick="voiceToggle('${field}')" ${phase === 'wait' ? 'disabled' : ''} aria-label="${label}" title="${label}" class="${box} ${tone} flex items-center justify-center shrink-0 transition-colors">${inner}</button>`;
+  const tone = phase === 'open' ? 'voice-rec voice-opening' : live ? `voice-rec${phase === 'wait' ? ' voice-writing' : ''}` : 'text-slate-500 hover:text-white';
+  const label = phase === 'open' ? 'میکروفون داره روشن می‌شه' : phase === 'rec' ? 'تموم شد' : phase === 'wait' ? 'در حال نوشتن' : 'گفتن';
+  return `<button type="button" data-voice="${field}" onclick="voiceToggle('${field}')" ${phase === 'wait' || phase === 'open' ? 'disabled' : ''} aria-label="${label}" title="${label}" class="${box} ${tone} flex items-center justify-center shrink-0 transition-colors">${inner}</button>`;
 }
 
 const VOICE_FIELD_ID = { quick:'today-quick-add', task:'editor-title', idea:'new-idea-body' };
@@ -53,20 +58,33 @@ const VOICE_FIELD_ID = { quick:'today-quick-add', task:'editor-title', idea:'new
 const VOICE_FIELD_OPEN = { quick:() => state.view === 'today', task:() => !!state.taskEditor, idea:() => state.view === 'ideas' };
 
 async function voiceToggle(field){
-  if(state.voice && state.voice.phase === 'wait') return;
+  if(state.voice && (state.voice.phase === 'wait' || state.voice.phase === 'open')) return;
   if(voiceRec){
     const same = voiceRec.field === field;
     voiceStop();
     if(same) return;
   }
   if(!navigator.onLine){ showSaveError('برای گفتن اینترنت لازمه'); return; }
+  // the button answers the tap at once; the microphone itself takes a moment (its bars move once it hears)
+  // — and the keyboard goes away, so a typed-in field no longer holds the repaint back (preservedFieldFocused)
+  if(document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  state.voice = { field, phase:'open' };
+  render();
+  const giveUp = () => { if(state.voice && state.voice.field === field && state.voice.phase === 'open'){ state.voice = null; render(); } };
   let stream;
   try{
     stream = await navigator.mediaDevices.getUserMedia({ audio:{ echoCancellation:true, noiseSuppression:true } });
   }catch(e){
+    giveUp();
     showSaveError(e && e.name === 'NotAllowedError'
       ? 'اجازهٔ میکروفون بسته‌ست؛ از قفل کنار آدرس سایت (یا تنظیمات Chrome) بازش کن'
       : 'میکروفون باز نشد');
+    return;
+  }
+  // gone meanwhile: the page went to the background, or the field away
+  if(document.hidden || !VOICE_FIELD_OPEN[field]() || !state.voice || state.voice.field !== field){
+    stream.getTracks().forEach(t => t.stop());
+    giveUp();
     return;
   }
   // the raw samples, not MediaRecorder: its webm isn't a format every Google endpoint takes, WAV is
@@ -83,7 +101,7 @@ async function voiceToggle(field){
     r = {
       field, stream, ctx, src, node, rate:ctx.sampleRate, startedAt:Date.now(),
       pcm:[], phraseMs:0, spoke:false, loudMs:0, quietMs:0, floor:null, level:0, lv:0, // the phrase being heard
-      jobs:[], heard:'', sent:0, typeQ:'', typeAt:0, typeCarry:0,           // phrases being written, words being typed
+      cur:null, parts:[], base:voiceFieldText(field), shown:null, heard:'', sent:0,  // what was said, phrase by phrase
       newTask: field === 'task' && !!ed && ed.mode === 'create' && !String(ed.draft.title || '').trim(),
     };
     node.onaudioprocess = e => { if(voiceRec === r) voiceHear(r, new Float32Array(e.inputBuffer.getChannelData(0))); };
@@ -92,6 +110,7 @@ async function voiceToggle(field){
   }catch(_e){
     stream.getTracks().forEach(t => t.stop());
     if(r) r.ctx.close().catch(() => {});
+    giveUp();
     showSaveError('میکروفون باز نشد');
     return;
   }
@@ -99,14 +118,13 @@ async function voiceToggle(field){
   // the field went away (editor closed, another page): so does the recording
   r.watch = setInterval(() => { if(voiceRec === r && !VOICE_FIELD_OPEN[field]()) voiceStop(true); }, 1000);
   voiceRec = r;
-  // the keyboard goes away while speaking — and a typed-in field no longer holds the repaint back (preservedFieldFocused)
-  if(document.activeElement && document.activeElement.blur) document.activeElement.blur();
   state.voice = { field, phase:'rec' };
   render();
   voicePaint(r);
 }
 
-/* Every ~0.13 s of sound: how loud it is (for the bars), and whether a pause has ended a phrase. */
+/* Every ~0.13 s of sound: how loud it is (for the bars), whether a pause has ended a phrase,
+   and whether the phrase has grown enough to be guessed again. */
 function voiceHear(r, x){
   const ms = x.length / r.rate * 1000;
   let sum = 0;
@@ -125,24 +143,50 @@ function voiceHear(r, x){
     while(r.pcm.length > 1 && r.phraseMs - r.pcm[0].length / r.rate * 1000 >= VOICE_LEAD_MS){ r.phraseMs -= r.pcm[0].length / r.rate * 1000; r.pcm.shift(); }
     return;
   }
+  if(r.failed) return;
+  if(!r.cur){ r.cur = { final:'', live:'', done:false, error:'', busy:false, liveAt:0 }; r.parts.push(r.cur); }
   if((r.quietMs >= VOICE_PAUSE_MS && r.phraseMs >= VOICE_PHRASE_MIN_MS) || (r.phraseMs >= VOICE_PHRASE_LONG_MS && !loud) || r.phraseMs >= VOICE_PHRASE_MAX_MS) voicePhraseEnd(r);
+  // a guess only while the voice goes on: in a pause the phrase's own answer is about to be asked for anyway
+  else if(!r.cur.busy && loud && r.loudMs >= VOICE_VOICED_MS && r.phraseMs - r.cur.liveAt >= VOICE_LIVE_MS) voiceGuess(r);
+}
+
+/* The phrase so far, to the quick model: its words go in the field until the phrase's own answer replaces them. */
+function voiceGuess(r){
+  const part = r.cur;
+  part.liveAt = r.phraseMs;
+  const wav = voiceWav(r.pcm, r.rate);
+  if(wav.peak < VOICE_SILENT) return;
+  part.busy = true;
+  voiceTranscribe(voiceBase64(wav.bytes), 'audio/wav', { fast:true }).then(res => {
+    part.busy = false;
+    // a failed guess is no news: the phrase's own answer still comes, and says what went wrong
+    if(part.done || res.error || !res.text || r.dropped) return;
+    part.live = res.text;
+    voiceShow(r);
+  });
 }
 
 function voicePhraseEnd(r){
-  if(r.failed) return; // the server already said no: nothing more goes out
-  const chunks = r.pcm, loudMs = r.loudMs;
-  r.pcm = []; r.phraseMs = 0; r.spoke = false; r.loudMs = 0; r.quietMs = 0;
-  if(loudMs < VOICE_VOICED_MS) return;
+  const part = r.cur, chunks = r.pcm, loudMs = r.loudMs;
+  r.cur = null; r.pcm = []; r.phraseMs = 0; r.spoke = false; r.loudMs = 0; r.quietMs = 0;
+  if(!part) return;
+  if(r.failed || loudMs < VOICE_VOICED_MS) return voiceDrop(r, part);
   const wav = voiceWav(chunks, r.rate);
-  if(wav.peak < VOICE_SILENT || wav.ms < 300) return;
+  if(wav.peak < VOICE_SILENT || wav.ms < 300) return voiceDrop(r, part);
   r.sent++;
-  const job = { done:false, text:'', error:'' };
-  r.jobs.push(job);
   // each phrase alone: given the words before it, the model filled a quiet phrase with a fitting made-up sentence
   voiceTranscribe(voiceBase64(wav.bytes), 'audio/wav').then(res => {
-    job.done = true; job.text = res.text; job.error = res.error;
+    part.done = true; part.final = res.text; part.error = res.error;
     voiceFlush(r);
   });
+}
+
+// a phrase that turned out to be nothing (a cough, a click): its guess, if any, goes too
+function voiceDrop(r, part){
+  const i = r.parts.indexOf(part);
+  if(i >= 0) r.parts.splice(i, 1);
+  if(part.live) voiceShow(r);
+  voiceMaybeDone(r);
 }
 
 /* drop = the recording goes nowhere (the field went away, the app went to the background) */
@@ -153,43 +197,44 @@ function voiceStop(drop){
   clearTimeout(r.timer);
   clearInterval(r.watch);
   r.stopped = true;
+  if(drop){
+    // the guesses go, the phrases already written stay (what is in the field is what was said)
+    r.parts = r.parts.filter(p => p.done && !p.error);
+    voiceShow(r);
+  }
   r.dropped = !!drop;
   try{ r.src.disconnect(); r.node.disconnect(); }catch(_e){}
   r.ctx.close().catch(() => {});
   r.stream.getTracks().forEach(t => t.stop());
   if(r.dropped){
-    r.jobs = []; r.typeQ = '';
+    r.parts = [];
     if(state.voice && state.voice.field === r.field){ state.voice = null; render(); }
     return;
   }
   // the last phrase, without waiting for a pause (a tap-and-tap-back is left to the «nothing heard» below)
   if(r.spoke && Date.now() - r.startedAt >= VOICE_MIN_MS) voicePhraseEnd(r);
+  else if(r.cur){ const part = r.cur; r.cur = null; voiceDrop(r, part); }
   if(state.voice && state.voice.field === r.field){ state.voice = { field:r.field, phase:'wait' }; render(); }
   voiceFlush(r);
 }
 
-/* Phrases come back in any order; their words go into the field in the order they were said. */
+/* A phrase's answer is back: it replaces that phrase's guess. A server error stops the microphone. */
 function voiceFlush(r){
   if(r.dropped) return;
-  while(r.jobs.length && r.jobs[0].done){
-    const job = r.jobs.shift();
-    if(job.error){
-      showSaveError(job.error);
-      r.failed = true;
-      r.jobs = [];
-      if(voiceRec === r) voiceStop();
-      break;
-    }
-    if(job.text){
-      r.heard = (r.heard ? r.heard + ' ' : '') + job.text;
-      voiceType(r, job.text);
-    }
+  const bad = r.parts.find(p => p.done && p.error);
+  if(bad && !r.failed){
+    showSaveError(bad.error);
+    r.failed = true;
+    r.parts = r.parts.filter(p => p.done && !p.error);
+    if(voiceRec === r) voiceStop();
   }
+  r.heard = r.parts.filter(p => p.done && p.final).map(p => p.final).join(' ');
+  voiceShow(r);
   voiceMaybeDone(r);
 }
 
 function voiceMaybeDone(r){
-  if(!r.stopped || r.dropped || r.finished || r.jobs.length || r.typeQ) return;
+  if(!r.stopped || r.dropped || r.finished || r.parts.some(p => !p.done)) return;
   r.finished = true;
   if(!state.voice || state.voice.field !== r.field) return; // another microphone took over meanwhile
   state.voice = null;
@@ -213,14 +258,19 @@ function voiceMaybeDone(r){
   }
 }
 
-/* ---- the words, typed into the field ---- */
-function voiceType(r, text){
-  const was = voiceFieldText(r.field) + r.typeQ;
-  r.typeQ += (was && !/\s$/.test(was) ? ' ' : '') + text;
-  if(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches){
-    voiceAppend(r.field, r.typeQ);
-    r.typeQ = '';
+/* ---- the words in the field: what was there before, then each phrase's answer or, until it is back, its guess ---- */
+function voiceShow(r){
+  if(r.dropped) return;
+  const now = voiceFieldText(r.field);
+  if(r.shown != null && now !== r.shown){
+    // typed into meanwhile: that is the text now, and only words not yet shown are added to it
+    r.base = now;
+    r.parts = r.parts.filter(p => !p.done && !p.live);
   }
+  const said = r.parts.map(p => p.done ? p.final : p.live).filter(Boolean).join(' ');
+  const text = said ? r.base + (r.base && !/\s$/.test(r.base) ? ' ' : '') + said : r.base;
+  r.shown = text;
+  if(text !== now) voiceSet(r.field, text);
 }
 
 function voiceFieldText(field){
@@ -231,14 +281,12 @@ function voiceFieldText(field){
   return state.taskEditor ? state.taskEditor.draft.title || '' : '';
 }
 
-function voiceAppend(field, s){
-  if(!s) return;
+function voiceSet(field, text){
+  if(field === 'quick') state.quickAddTitle = text;
+  else if(field === 'idea') state.newIdeaBody = text;
+  else if(state.taskEditor) state.taskEditor.draft.title = text;
   const el = document.getElementById(VOICE_FIELD_ID[field]);
-  const next = voiceFieldText(field) + s;
-  if(field === 'quick') state.quickAddTitle = next;
-  else if(field === 'idea') state.newIdeaBody = next;
-  else if(state.taskEditor) state.taskEditor.draft.title = next;
-  if(el){ el.value = next; voiceScrollEnd(el); }
+  if(el){ el.value = text; voiceScrollEnd(el); }
 }
 
 // the newest words in sight: the end of a right-to-left line is on its left
@@ -247,12 +295,11 @@ function voiceScrollEnd(el){
   el.scrollLeft = getComputedStyle(el).direction === 'rtl' ? -el.scrollWidth : el.scrollWidth;
 }
 
-/* One loop while the microphone is busy: the bars follow the voice, the arc
-   shows while words are on their way, the field's box glows, the words are
-   typed (faster the more are waiting, so a long phrase never lags far behind).
+/* One loop while the microphone is busy: the bars follow the voice, the arc shows
+   while finished phrases are still on their way, the field's box glows.
    It works on whatever the last render drew, so a repaint mid-sentence loses nothing. */
 function voicePaint(r){
-  const tick = now => {
+  const tick = () => {
     const busy = !r.dropped && !r.finished;
     const btn = document.querySelector(`[data-voice="${r.field}"]`);
     const el = document.getElementById(VOICE_FIELD_ID[r.field]);
@@ -264,21 +311,9 @@ function voicePaint(r){
     r.lv += ((voiceRec === r ? r.level : 0) - r.lv) * 0.35;
     if(btn){
       btn.style.setProperty('--lv', r.lv.toFixed(3));
-      btn.classList.toggle('voice-writing', r.jobs.length > 0 || !!r.typeQ || !!r.stopped);
+      btn.classList.toggle('voice-writing', !!r.stopped || r.parts.some(p => !p.done && p !== r.cur));
     }
     if(box && !box.classList.contains('voice-live-box')) box.classList.add('voice-live-box');
-    if(r.typeQ){
-      const dt = r.typeAt ? Math.min(250, now - r.typeAt) : 16;
-      r.typeCarry += dt * Math.max(38, r.typeQ.length * 3) / 1000; // letters a second
-      const n = Math.floor(r.typeCarry);
-      if(n > 0){
-        r.typeCarry -= n;
-        voiceAppend(r.field, r.typeQ.slice(0, n));
-        r.typeQ = r.typeQ.slice(n);
-        if(!r.typeQ) voiceMaybeDone(r);
-      }
-    }
-    r.typeAt = now;
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
@@ -315,14 +350,15 @@ function voiceBase64(bytes){
   return btoa(s);
 }
 
-/* base64 audio → { text } or { error } (Persian, for the user). The TV's microphone sends its WAV here too. */
-async function voiceTranscribe(audio, mime){
+/* base64 audio → { text } or { error } (Persian, for the user). The TV's microphone sends its WAV here too.
+   fast: a guess at a phrase still being said (the quicker model). */
+async function voiceTranscribe(audio, mime, opts){
   try{
     const { data:{ session } } = await sb.auth.getSession();
     const res = await fetch(`${SUPABASE_URL}/functions/v1/transcribe`, {
       method:'POST',
       headers:{ 'Content-Type':'application/json', 'Authorization':`Bearer ${session?.access_token}` },
-      body: JSON.stringify({ audio, mime }),
+      body: JSON.stringify({ audio, mime, fast:!!(opts && opts.fast) }),
     });
     const data = await res.json().catch(() => ({}));
     if(!res.ok) return { text:'', error: data.error || 'سرور تبدیل صدا الان جواب نداد؛ چند لحظه دیگه دوباره بگو' };

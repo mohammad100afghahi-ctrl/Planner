@@ -15,7 +15,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
    OPENROUTER_API_KEY) lives only here, never in the site (the repository is
    public). Nothing is stored.
 
-     {audio: base64, mime}   user JWT → {text}  |  {error, kind}
+     {audio: base64, mime, fast?}   user JWT → {text}  |  {error, kind}
 
    The site sends a long dictation phrase by phrase, at each pause, so the words
    show up while the user is still talking (ui-voice.js). Each phrase goes alone:
@@ -35,8 +35,13 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
    the database can run a self-test without anyone's session (net.http_post
    with private.cron_secrets, like the cron jobs). */
 
-// secret TRANSCRIBE_MODEL can swap the model without a deploy (an OpenRouter slug that takes audio)
+// secret TRANSCRIBE_MODEL can swap the model without a deploy (an OpenRouter slug that takes audio).
+// FAST_MODEL guesses at a phrase still being said (fast:true), so the words show while the user talks;
+// the phrase's own answer, from MODEL, replaces the guess. Measured 2026-12-18 (bench below, a 1-second clip):
+// 3.1 Flash Lite ~1.45 s, 3.5 Flash Lite ~1.55 s, 3.8 Flash ~1.9 s, 3.7 Flash ~2.3 s; 2.5 Flash Lite thinks
+// and misheard English as Persian; Gemini 4 Hydrogen thinks (~2.4 s).
 const MODEL = Deno.env.get("TRANSCRIBE_MODEL") || "google/gemini-3.8-flash";
+const FAST_MODEL = Deno.env.get("TRANSCRIBE_FAST_MODEL") || "google/gemini-3.1-flash-lite";
 const MAX_AUDIO = 4 * 1024 * 1024; // bytes; a minute of 16 kHz WAV is ~1.9 MB
 // mime → OpenRouter's input_audio.format
 const FORMAT: Record<string, string> = {
@@ -167,8 +172,12 @@ Deno.serve(async (req: Request) => {
   const key = Deno.env.get("OPENROUTER_API_KEY");
   if (!key) return json({ error: ERROR_FA.key, kind: "key" }, 503);
 
-  const ask = {
-    model: MODEL,
+  // the database's self-test (x-cron-secret) may try another Google model and gets the timing back
+  const bench = cronSecret && body?.bench && typeof body.bench === "object" ? body.bench : null;
+  const fast = body?.fast === true;
+  const model = typeof bench?.model === "string" && /^google\/[a-z0-9.\-]+$/.test(bench.model) ? bench.model : fast ? FAST_MODEL : MODEL;
+  const ask: Record<string, unknown> = {
+    model,
     messages: [
       { role: "system", content: INSTRUCTIONS },
       { role: "user", content: [{ type: "input_audio", input_audio: { data: audio, format } }] },
@@ -179,6 +188,10 @@ Deno.serve(async (req: Request) => {
     // Google's own servers only, and none that trains on what it's sent
     provider: { only: ["google-vertex", "google-ai-studio"], data_collection: "deny" },
   };
+  if (bench?.reasoning === "default") delete ask.reasoning;
+  if (bench?.reasoning === "none") ask.reasoning = { effort: "none", exclude: true };
+  if (bench?.sort === "latency") (ask.provider as Record<string, unknown>).sort = "latency";
+  const t0 = Date.now();
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), 45_000);
   let res: Response;
@@ -211,6 +224,8 @@ Deno.serve(async (req: Request) => {
   }
   const text = textOf(r);
   const none = heardNothing(text);
-  console.log("transcribed", { model: r?.model, provider: r?.provider, tokens: r?.usage?.prompt_tokens, cost: r?.usage?.cost, heard: !none });
+  const ms = Date.now() - t0;
+  console.log("transcribed", { model: r?.model, provider: r?.provider, fast, ms, tokens: r?.usage?.prompt_tokens, cost: r?.usage?.cost, heard: !none });
+  if (bench) return json({ text, ms, model: r?.model, provider: r?.provider, usage: r?.usage });
   return json({ text: none ? "" : text });
 });

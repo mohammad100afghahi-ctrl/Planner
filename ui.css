@@ -188,8 +188,8 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .tv-mic-still::before, .tv-mic-still::after { animation: none; opacity: 0; }
 @keyframes tv-mic { from { transform: scale(1); opacity: .9; } to { transform: scale(1.9); opacity: 0; } }
 .tv-listen-words { min-height: 84px; margin: 12px 0 28px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-/* گفتن (ui-voice.js): while the microphone listens its bars follow the voice (--lv, 0…1, set
-   every frame), an arc runs round the button while a phrase is being written, and the box of
+/* گفتن (ui-voice.js): while the microphone opens the button pulses; while it listens its bars follow
+   the voice (--lv, 0…1, set every frame), an arc runs round the button while a phrase is being written, and the box of
    the field the words go into glows. !important: a skin's own button and card surfaces
    (skins.css) are more specific, and this lasts only while speaking. */
 @property --voice-a { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
@@ -205,6 +205,8 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
   animation: voice-arc .95s linear infinite; }
 @keyframes voice-arc { to { --voice-a: 360deg; } }
+#app .voice-opening { animation: voice-open .8s ease-in-out infinite; }
+@keyframes voice-open { 50% { opacity: .45; } }
 #app .voice-live-box { border-color: rgb(var(--c-indigo-500) / .6) !important; animation: voice-glow 2.4s ease-in-out infinite; transition: border-color .25s; }
 @keyframes voice-glow {
   0%, 100% { box-shadow: 0 0 0 3px rgb(var(--c-indigo-500) / .1), 0 0 22px -8px rgb(var(--c-indigo-500) / .45); }
@@ -212,6 +214,7 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 }
 @media (prefers-reduced-motion: reduce) {
   .voice-writing::after { animation: none; }
+  #app .voice-opening { animation: none; opacity: .6; }
   #app .voice-live-box { animation: none; box-shadow: 0 0 0 3px rgb(var(--c-indigo-500) / .14); }
   .voice-bars i { transition: none; }
 }

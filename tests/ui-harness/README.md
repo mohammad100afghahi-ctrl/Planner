@@ -23,7 +23,8 @@ are only collected in `window.__writes` so flows can be checked.
   recognizer; the fake app records (1.11, `record`) unless `&tvrec=0`, and then `&heard=<words>` is what the fake «transcribe» writes
   (`&heard=!` = the server refuses). `&heard=` works on the site's microphones too (ui-voice.js): the fake microphone is a tone that
   «talks» 1.6 s and pauses 0.9 s, so each pause sends a phrase; `&heard=a|b|c` answers the first phrase «a», the second «b»…, each
-  after 0.9 s (`&transcribems=`). `window.transcribeLog` lists what was sent (mime, bytes). On the emulator the real app's bridge wins (the fake only fills in when there's none).
+  after 0.9 s (`&transcribems=`); a guess at a phrase still being said (`fast`) gets the first half of its words with «~».
+  `&micms=` makes the microphone take that long to open (the button pulses meanwhile). `window.transcribeLog` lists what was sent (mime, bytes, fast). On the emulator the real app's bridge wins (the fake only fills in when there's none).
 - `/compare.html?ref=/refs/desktop/<id>.html&app=/app%3Fview%3D<view>&s=0.5&x=640&w=400&h=450`
   — reference (left) and app (right) cropped to the same region; desktop pages
   are 1440×900, phone pages use `pw=375&ph=812&w=375&h=500`.
