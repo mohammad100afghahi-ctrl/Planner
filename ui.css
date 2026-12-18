@@ -189,7 +189,7 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 @keyframes tv-mic { from { transform: scale(1); opacity: .9; } to { transform: scale(1.9); opacity: 0; } }
 .tv-listen-words { min-height: 84px; margin: 12px 0 28px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 /* گفتن (ui-voice.js): while the microphone opens the button pulses; while it listens its bars follow
-   the voice (--lv, 0…1, set every frame), an arc runs round the button while a phrase is being written, and the box of
+   the voice (--lv, 0…1, set every frame), an arc runs round the button while the text is being written, and the box of
    the field the words go into glows. !important: a skin's own button and card surfaces
    (skins.css) are more specific, and this lasts only while speaking. */
 @property --voice-a { syntax: '<angle>'; inherits: false; initial-value: 0deg; }

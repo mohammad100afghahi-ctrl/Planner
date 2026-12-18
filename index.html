@@ -1820,6 +1820,7 @@ function removeNewIdeaImage(imgId){
   render();
 }
 async function addIdea(){
+  if(voiceThenSave('idea', addIdea)) return; // its microphone on: stops, writes, then saves (ui-voice.js)
   const el = document.getElementById('new-idea-body');
   const body = el.value.trim();
   const images = [...(state.newIdeaImages || [])];
@@ -2339,6 +2340,7 @@ function skipTaskCompletion(){ state.taskCompletionModal = null; render(); }
 /* «افزودن تسک سریع برای امروز»: just a title, dated today — everything else
    can be set later in the editor. Focus stays in the field for the next one. */
 async function quickAddTodayTask(){
+  if(voiceThenSave('quick', quickAddTodayTask)) return; // its microphone on: stops, writes, then saves (ui-voice.js)
   const el = document.getElementById('today-quick-add');
   const title = ((el && el.value) || state.quickAddTitle || '').trim();
   if(!title) return;
@@ -2708,6 +2710,7 @@ function editorMoveSubtask(idx, direction){
   render();
 }
 async function confirmTaskEditor(){
+  if(voiceThenSave('task', confirmTaskEditor)) return; // its microphone on: stops, writes, then saves (ui-voice.js)
   const titleInput = document.getElementById('editor-title');
   const title = titleInput.value.trim();
   if(!title){ titleInput.focus(); return; }

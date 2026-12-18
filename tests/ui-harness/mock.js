@@ -294,21 +294,17 @@
           : { ok:true };
       }
       // transcribe (ui-voice.js, the TV's microphone): heard=<words> is what comes back, heard=a|b|c = the first
-      // phrase «a», the second «b»…; heard=! = the server says no. Each answer takes 0.9 s (transcribems=…).
-      // A guess at a phrase still being said (fast:true) gets the first half of that phrase's words, marked «~».
-      // window.transcribeLog keeps every request's mime, size and fast, to check what the page sent.
+      // recording «a», the second «b»…; heard=! = the server says no. Each answer takes 0.9 s (transcribems=…).
+      // window.transcribeLog keeps every request's mime and size, to check what the page sent.
       if(url.includes('transcribe')){
         let b = {};
         try{ b = JSON.parse(init.body); }catch(_e){}
         const log = window.transcribeLog = window.transcribeLog || [];
-        log.push({ mime:b.mime, bytes:Math.round(String(b.audio || '').length * 3 / 4), head:atob(String(b.audio || '').slice(0, 16)).slice(0, 12), fast:!!b.fast, at:Date.now() });
+        log.push({ mime:b.mime, bytes:Math.round(String(b.audio || '').length * 3 / 4), head:atob(String(b.audio || '').slice(0, 16)).slice(0, 12), keys:Object.keys(b).join(','), at:Date.now() });
         window.lastTranscribe = log[log.length - 1];
-        const phrases = String(opts.heard != null ? opts.heard : 'فردا ساعت ۵ دندون‌پزشکی').split('|');
-        const finals = log.filter(x => !x.fast).length;
-        const said = phrases[Math.min(b.fast ? finals : finals - 1, phrases.length - 1)];
-        const words = said.split(' ');
-        const text = b.fast ? words.slice(0, Math.ceil(words.length / 2)).join(' ') + '~' : said;
-        const reply = opts.heard === '!' && !b.fast ? new Response(JSON.stringify({ error:'سرور تبدیل صدا الان شلوغه؛ کمی بعد دوباره بگو', kind:'rate' }), { status:502 })
+        const said = String(opts.heard != null ? opts.heard : 'فردا ساعت ۵ دندون‌پزشکی').split('|');
+        const text = said[Math.min(log.length - 1, said.length - 1)];
+        const reply = opts.heard === '!' ? new Response(JSON.stringify({ error:'سرور تبدیل صدا الان شلوغه؛ کمی بعد دوباره بگو', kind:'rate' }), { status:502 })
           : new Response(JSON.stringify({ text }), { status:200, headers:{ 'Content-Type':'application/json' } });
         return new Promise(ok => setTimeout(() => ok(reply), Number(opts.transcribems) || 900));
       }
