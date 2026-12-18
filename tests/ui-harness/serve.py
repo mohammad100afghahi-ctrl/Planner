@@ -43,7 +43,7 @@ class H(SimpleHTTPRequestHandler):
             html = re.sub(r'<script src="https://cdn\.jsdelivr\.net/npm/@supabase/supabase-js@[^"]*"[^>]*></script>',
                           lambda _m: f'<script>window.__MOCK_OPTS={json.dumps(opts)};</script><script src="./fixture.js"></script><script src="./mock.js"></script>',
                           html, count=1)
-            html = html.replace("if('serviceWorker' in navigator){", "if(false){")
+            html = html.replace("if('serviceWorker' in navigator && !IN_WIDGET_APP){", "if(false){")
             return self.send_bytes(html.encode(), 'text/html; charset=utf-8')
         if u.path in ('/mock.js', '/fixture.js', '/compare.html'):
             kind = 'text/html; charset=utf-8' if u.path.endswith('.html') else 'application/javascript'

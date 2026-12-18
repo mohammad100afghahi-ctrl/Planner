@@ -16,6 +16,7 @@
             the TV reads speech (tvParseSpoken): «فردا ساعت ۵ دندون‌پزشکی» =
             tomorrow, a reminder at 17:00
      idea   the new-idea box on ایده‌ها
+     project «نوشتن سریع» on پروژه‌ها (ui-projects.js)
    The phone widget's microphone opens the site at ?view=voice-task (or tells
    the page that is already open, ui-lock.js): a new task with the microphone
    already on. The TV app records by itself (ui-tv.js tvVoiceStart).
@@ -47,9 +48,9 @@ function voiceMic(field, box){
   return `<button type="button" data-voice="${field}" onclick="voiceToggle('${field}')" ${phase === 'wait' || phase === 'open' ? 'disabled' : ''} aria-label="${label}" title="${label}" class="${box} ${tone} flex items-center justify-center shrink-0 transition-colors">${inner}</button>`;
 }
 
-const VOICE_FIELD_ID = { quick:'today-quick-add', task:'editor-title', idea:'new-idea-body' };
+const VOICE_FIELD_ID = { quick:'today-quick-add', task:'editor-title', idea:'new-idea-body', project:'project-quick-body' };
 // by state, not by the DOM: the widget's microphone starts listening before the first load has drawn anything
-const VOICE_FIELD_OPEN = { quick:() => state.view === 'today', task:() => !!state.taskEditor, idea:() => state.view === 'ideas' };
+const VOICE_FIELD_OPEN = { quick:() => state.view === 'today', task:() => !!state.taskEditor, idea:() => state.view === 'ideas', project:() => state.view === 'projects' && state.projectQuick.open };
 
 async function voiceToggle(field){
   if(state.voice && (state.voice.phase === 'wait' || state.voice.phase === 'open')) return;
@@ -266,6 +267,8 @@ function voiceInsert(r, text){
     state.quickAddTitle = voiceJoin(box ? box.value : state.quickAddTitle, text);
   } else if(r.field === 'idea'){
     state.newIdeaBody = voiceJoin(box ? box.value : state.newIdeaBody, text);
+  } else if(r.field === 'project'){
+    state.projectQuick.body = voiceJoin(box ? box.value : state.projectQuick.body, text);
   } else if(r.field === 'task'){
     const ed = state.taskEditor;
     if(!ed) return render(); // closed while the text was on its way
@@ -277,7 +280,7 @@ function voiceInsert(r, text){
   render();
   const el = document.getElementById(id);
   if(!el) return;
-  el.value = r.field === 'quick' ? state.quickAddTitle : r.field === 'idea' ? state.newIdeaBody : state.taskEditor.draft.title;
+  el.value = r.field === 'quick' ? state.quickAddTitle : r.field === 'idea' ? state.newIdeaBody : r.field === 'project' ? state.projectQuick.body : state.taskEditor.draft.title;
   voiceScrollEnd(el);
   if(r.thenSave) return; // saved next: no keyboard for a field that is about to be emptied
   el.focus();

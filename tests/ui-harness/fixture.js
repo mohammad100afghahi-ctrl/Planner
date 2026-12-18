@@ -159,10 +159,26 @@
   // the old «یادآوری‌ها» table: a row moved into a task (since deleted) must stay out of the brief
   const reminders = [{ id:'rem-migrated', title:'یادآوری قدیمیِ منتقل‌شده', kind:'once', date:day(-59), lead_days:1, note:null,
     done:false, migrated_task_id:'rem-migrated', created_at:at(-80, 9) }];
+  // «پروژه‌ها» (ui-projects.js): made-up projects
+  const projects = [['pr-app', 'اپ دفترچه', '#e24e50'], ['pr-shop', 'سایت فروشگاه', '#22c7dd'], ['pr-bot', 'ربات یادآور', '#7fbf6a']]
+    .map(([id, name, color], n) => ({ id, name, color, position:n, created_at:at(-30, 9 + n) }));
+  const pi = (id, project_id, kind, stage, body, o) => Object.assign({ id, project_id, kind, stage, body, note:'', created_at:at(-5, 9), stage_at:at(-2, 9), project_item_images:[] }, o);
+  const project_items = [
+    pi('p1', 'pr-app', 'bug', 'new', 'وقتی صفحه رو می‌چرخونی متن تایپ‌شده پاک می‌شه', { stage_at:at(0, 8) }),
+    pi('p2', 'pr-app', 'bug', 'new', 'دکمهٔ ذخیره روی گوشی کوچیک زیر کیبورد می‌ره', { note:'فقط توی حالت افقی هنوز پنهونه' }),
+    pi('p3', 'pr-app', 'idea', 'new', 'حالت تاریک خودکار بر اساس ساعت', { project_item_images:[{ id:'pim1', data_url:svg('#1e293b', '#475569'), position:0 }] }),
+    pi('p4', 'pr-app', 'question', 'new', 'می‌شه بدون اینترنت هم عکس اضافه کرد؟\nOr is it only text for now?'),
+    pi('p5', 'pr-app', 'bug', 'ai', 'اعلان دو بار پشت سر هم میاد'),
+    pi('p6', 'pr-app', 'idea', 'ai', 'Export to PDF from the list page'),
+    pi('p7', 'pr-app', 'question', 'ai', 'فرق ذخیرهٔ محلی و ابری اینجا چیه؟'),
+    pi('p8', 'pr-app', 'bug', 'done', 'ورود بعضی وقت‌ها دو بار رمز می‌خواست'),
+    pi('p9', 'pr-shop', 'bug', 'new', 'سبد خرید بعد از رفرش خالی می‌شه'),
+    pi('p10', 'pr-shop', 'idea', 'ai', 'فیلتر بر اساس قیمت'),
+  ];
   window.FIXTURE = {
     encouragement:'هر گام کوچک، بخشی از یک مسیر بزرگ است. تو از دیروزت بهتری.',
     tables:{ tags, tasks, recurring_templates, tag_goals:[{ tag_id:T.design, weekly_minutes:600, reason:'به دلیل ددلاین پروژه مدار' }, { tag_id:T.en, weekly_minutes:300, reason:'برای حفظ زنجیره یادگیری' }],
-      ai_reports, purchases, ideas, subscriptions, reminders, prompts, wins, mother_care_items, mother_care:[mother_care],
+      ai_reports, purchases, ideas, projects, project_items, subscriptions, reminders, prompts, wins, mother_care_items, mother_care:[mother_care],
       home_repairs, home_repair_parts, home_maintenance, ai_health:[], english_settings:[english_settings], english_homework, english_chunks, english_practice, english_sessions, english_misses, backups, hooshavar_night },
   };
 })();

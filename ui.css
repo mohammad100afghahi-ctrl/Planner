@@ -218,3 +218,7 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
   #app .voice-live-box { animation: none; box-shadow: 0 0 0 3px rgb(var(--c-indigo-500) / .14); }
   .voice-bars i { transition: none; }
 }
+
+/* «پروژه‌ها»: the «کپی برای AI» bar floats over the cards, so it stays solid in every skin
+   (no bg-slate class: the glass skin would make it see-through) */
+.project-bar { background-color: rgb(var(--c-slate-900)); border-color: rgb(var(--c-indigo-500) / .35); }

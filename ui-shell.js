@@ -71,7 +71,7 @@ const WEEKLY_REVIEW_VISIBLE = false;
 const IN_ANDROID_APP = /android/i.test(navigator.userAgent) && (window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true);
 const NAV_GROUPS = [
   { label:'برنامه‌ریزی', items:[['today','امروز','calendar-day'], ['brief','بریف','sun'], ['tasks','تسک‌ها','list-check'], ['calendar','تقویم جلالی','calendar-days'], ['english','انگلیسی','language']] },
-  { label:'محتوا', items:[['ideas','ایده‌ها','lightbulb'], ['prompts','پرامپت‌ها','terminal']] },
+  { label:'محتوا', items:[['ideas','ایده‌ها','lightbulb'], ['projects','پروژه‌ها','folder-open'], ['prompts','پرامپت‌ها','terminal']] },
   { label:'مالی', items:[['purchases','خریدها','cart-shopping'], ['subscriptions','اشتراک‌ها','credit-card']] },
   { label:'شخصی', items:[['wins','تونستم','trophy'], ['mother','مادر','heart'], ['repairs','تعمیرات','hammer'], ['hooshavar','هوشاور','seedling'], ...(IN_ANDROID_APP ? [['lock','قفل','lock']] : [])] },
   { label:'سیستم', items:[['settings','تنظیمات','gear'], ['archive','آرشیو','box-archive'], ...(WEEKLY_REVIEW_VISIBLE ? [['ai-reports','مرور هفته','clipboard-check']] : [])] },
@@ -82,11 +82,12 @@ const NAV_ACTIVE = {
   mother:['bg-rose-500/10 text-rose-400 border-rose-500/20', 'text-rose-500'],
   hooshavar:['bg-emerald-500/10 text-emerald-400 border-emerald-500/20', 'text-emerald-500'],
 };
-const NAV_ICON_TINT = new Set(['brief','tasks','calendar','ideas','prompts','subscriptions','wins','archive','ai-reports']);
+const NAV_ICON_TINT = new Set(['brief','tasks','calendar','ideas','projects','prompts','subscriptions','wins','archive','ai-reports']);
 let resetScrollOnRender = false;
 function navigateTo(view){
   if(state.view === 'lock' && view !== 'lock') lockLeave();
   if(view === 'lock' && state.view !== 'lock') lockEnter();
+  if(view !== 'projects') clearProjectMarks();
   if(state.view !== view) resetScrollOnRender = true;
   state.moreMenuOpen = false;
   state.tabEdit = false;
@@ -746,7 +747,7 @@ function renderInfoToast(){
 /* ---------- render ---------- */
 const DESKTOP_VIEWS = {
   today:() => renderTodayDesktop(), brief:() => renderBriefDesktop(), tasks:() => renderTasksDesktop(), calendar:() => renderCalendarDesktop(),
-  english:() => renderEnglishDesktop(), ideas:() => renderIdeasDesktop(), prompts:() => renderPromptsDesktop(),
+  english:() => renderEnglishDesktop(), ideas:() => renderIdeasDesktop(), projects:() => renderProjectsDesktop(), prompts:() => renderPromptsDesktop(),
   purchases:() => renderPurchasesDesktop(), subscriptions:() => renderSubscriptionsDesktop(), wins:() => renderWinsDesktop(),
   mother:() => renderMotherDesktop(), repairs:() => renderRepairsDesktop(), settings:() => renderSettingsDesktop(),
   archive:() => renderArchiveDesktop(), 'ai-reports':() => renderAIReportsDesktop(), hooshavar:() => renderHooshavarDesktop(),
@@ -754,7 +755,7 @@ const DESKTOP_VIEWS = {
 };
 const MOBILE_VIEWS = {
   today:() => renderTodayMobile(), brief:() => renderBriefMobile(), tasks:() => renderTasksMobile(), calendar:() => renderCalendarMobile(),
-  english:() => renderEnglishMobile(), ideas:() => renderIdeasMobile(), prompts:() => renderPromptsMobile(),
+  english:() => renderEnglishMobile(), ideas:() => renderIdeasMobile(), projects:() => renderProjectsMobile(), prompts:() => renderPromptsMobile(),
   purchases:() => renderPurchasesMobile(), subscriptions:() => renderSubscriptionsMobile(), wins:() => renderWinsMobile(),
   mother:() => renderMotherMobile(), repairs:() => renderRepairsMobile(), settings:() => renderSettingsMobile(),
   archive:() => renderArchiveMobile(), 'ai-reports':() => renderAIReportsMobile(), hooshavar:() => renderHooshavarMobile(),
@@ -770,6 +771,7 @@ function renderOverlays(){
     state.purchaseEditor ? renderPurchaseEditorModal() : '',
     state.newPurchaseOpen ? renderNewPurchaseModal() : '',
     state.ideaEditor ? renderIdeaEditorModal() : '',
+    projectOverlays(),
     state.promptEditor ? renderPromptEditorModal() : '',
     state.winEditor ? renderWinEditorModal() : '',
     state.motherEditor ? renderMotherEditorModal() : '',
