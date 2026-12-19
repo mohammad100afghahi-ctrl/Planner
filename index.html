@@ -392,6 +392,7 @@ global.jalaali = {
 <script src="./ui-pages.js"></script>
 <script src="./ui-projects.js"></script>
 <script src="./ui-system.js"></script>
+<script src="./ui-security.js"></script>
 <script src="./ui-lock.js"></script>
 <script src="./ui-tv.js"></script>
 <script src="./ui-widget.js"></script>
@@ -883,12 +884,14 @@ async function selectAllRows(build){
 }
 async function loadAll(attempt){
   loadError = false;
+  // under a weak session (ورود دومرحله‌ای, ui-security.js) a queued update would land on no rows and be dropped as done
+  if(outbox.length && navigator.onLine && await sessionStrong() === false) return sessionNotStrong();
   await flushOutbox();
   if(outbox.length || !navigator.onLine) return loadFromLocalCopy();
   const writesBefore = restWriteSeq;
   // a query that throws instead of answering counts as a failed one, not a crash
   const ask = q => Promise.resolve(q).catch(error => ({ data:null, error }));
-  const [core, remindersRes, promptsRes, winsRes, motherRes, homeRes, healthRes, englishRes, projectsRes, tvRes] = await Promise.all([
+  const [core, remindersRes, promptsRes, winsRes, motherRes, homeRes, healthRes, englishRes, projectsRes, tvRes, strong] = await Promise.all([
     Promise.all([
       sb.from('tags').select('*').order('created_at'),
       selectAllRows(() => sb.from('tasks')
@@ -928,7 +931,10 @@ async function loadAll(attempt){
     ].map(ask)),
     loadProjectRows(),
     ask(sb.from('tv_settings').select('*').maybeSingle()),
+    sessionStrong(),
   ]);
+  // the tables answered a weak session with no rows: not the user's data — keep the copy, ask for the code
+  if(strong === false) return sessionNotStrong();
   if(restWriteSeq !== writesBefore && (attempt || 0) < 2) return loadAll((attempt || 0) + 1);
 
   let fromServer = true;
@@ -6108,9 +6114,13 @@ let appStarted = false;
    on-device copy is on screen, which is usually before the login token has
    been refreshed — bootApp() must still run once after it. */
 let appBooted = false;
-function bootApp(){
+async function bootApp(){
   if(appBooted) return;
   appBooted = true;
+  // ورود دومرحله‌ای (ui-security.js): the code first; a right one boots again
+  if(await mfaStepNeeded()) return renderMfaChallenge();
+  mfaWaiting = false;
+  if(IN_TV_APP || IN_WIDGET_APP) deviceClaim();
   const params = new URLSearchParams(location.search);
   // the QR on the TV app's sign-in screen (ui-tv.js): ask before the TV gets in
   const tvId = params.get('tv');

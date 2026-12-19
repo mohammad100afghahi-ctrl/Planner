@@ -1,0 +1,130 @@
+-- ============================================================
+--  مدار — ورود دومرحله‌ای (TOTP) که خود دیتابیس اجراش می‌کنه (2026-12-19)
+--  Applied as migration mfa_strong_session. Plan: docs/security.md (مرحلهٔ ۱).
+--
+--  The code screen in the site alone would be for show: whoever has the
+--  password gets an aal1 token and can talk to the REST API directly. So every
+--  table gets a restrictive policy «strong session»: once the account has a
+--  verified TOTP factor, a request goes through only if its session is
+--    * aal2 (password + code), or
+--    * an AI's token (client_id claim; mcp_security.sql already keeps those to
+--      madar-mcp and to what it allows), or
+--    * a device session tv-pair made: the TV app and the phone widgets' hidden
+--      page can't type a code. tv-pair mints their magic-link token
+--      (device_link_add), and the device, once signed in with it, claims it for
+--      its session (device_link_claim). A magic link from the e-mail flow, which
+--      anyone who has the mailbox could ask for, was never added, so its session
+--      stays out.
+--  Before a factor is verified nothing changes.
+--  Lost the authenticator app: delete the user's row from auth.mfa_factors.
+-- ============================================================
+
+create table if not exists public.device_sessions (
+  token_hash text primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  kind text not null check (kind in ('tv', 'widget')),
+  session_id uuid,
+  created_at timestamptz not null default now(),
+  claimed_at timestamptz
+);
+create index if not exists device_sessions_session_idx on public.device_sessions (session_id);
+alter table public.device_sessions enable row level security;
+revoke all on public.device_sessions from public, anon, authenticated;
+grant select, insert, update, delete on public.device_sessions to service_role;
+
+-- the TV and the widgets' page that are signed in today: their sessions came from tv-pair (the site has no e-mail sign-in)
+insert into public.device_sessions (token_hash, user_id, kind, session_id, claimed_at)
+select 'legacy:' || s.id, s.user_id, 'tv', s.id, now()
+  from auth.sessions s
+ where exists (select 1 from auth.mfa_amr_claims c where c.session_id = s.id and c.authentication_method = 'otp')
+on conflict (token_hash) do nothing;
+
+create or replace function private.session_ok() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce(auth.jwt() ->> 'aal', '') = 'aal2'
+      or coalesce(auth.jwt() ->> 'client_id', '') <> ''
+      or not exists (select 1 from auth.mfa_factors f where f.user_id = auth.uid() and f.status = 'verified')
+      or exists (select 1 from public.device_sessions d
+                  where d.user_id = auth.uid()
+                    and d.session_id = nullif(auth.jwt() ->> 'session_id', '')::uuid)
+$$;
+revoke all on function private.session_ok() from public, anon;
+grant execute on function private.session_ok() to authenticated;
+
+-- the site asks before it trusts an answer: under a weak session the tables answer with no rows, not an error
+create or replace function public.session_ok() returns boolean
+language sql stable set search_path = '' as $$ select private.session_ok() $$;
+revoke all on function public.session_ok() from public, anon;
+grant execute on function public.session_ok() to authenticated;
+
+-- tv-pair (service role) only
+create or replace function public.device_link_add(p_hash text, p_user uuid, p_kind text) returns void
+language sql security definer set search_path = '' as $$
+  delete from public.device_sessions
+   where (session_id is null and created_at < now() - interval '2 hours')
+      or (session_id is not null and not exists (select 1 from auth.sessions s where s.id = session_id));
+  insert into public.device_sessions (token_hash, user_id, kind) values (p_hash, p_user, p_kind)
+  on conflict (token_hash) do nothing;
+$$;
+create or replace function public.device_link_claim(p_hash text, p_user uuid, p_session uuid) returns boolean
+language sql security definer set search_path = '' as $$
+  with done as (
+    update public.device_sessions set session_id = p_session, claimed_at = now()
+     where token_hash = p_hash and user_id = p_user and session_id is null
+       and created_at > now() - interval '2 hours'
+       and exists (select 1 from auth.sessions s where s.id = p_session and s.user_id = p_user)
+    returning 1)
+  select exists (select 1 from done)
+$$;
+revoke all on function public.device_link_add(text, uuid, text) from public, anon, authenticated;
+revoke all on function public.device_link_claim(text, uuid, uuid) from public, anon, authenticated;
+grant execute on function public.device_link_add(text, uuid, text) to service_role;
+grant execute on function public.device_link_claim(text, uuid, uuid) to service_role;
+
+-- every table of مدار (tv_pairings and device_sessions have no policies at all: service role only)
+do $$
+declare t text;
+begin
+  for t in select tablename from pg_tables where schemaname = 'public'
+            and tablename not in ('tv_pairings', 'device_sessions') loop
+    execute format('drop policy if exists "strong session" on public.%I', t);
+    execute format('create policy "strong session" on public.%I as restrictive for all to authenticated
+      using ((select private.session_ok())) with check ((select private.session_ok()))', t);
+  end loop;
+end $$;
+
+-- the backup RPCs run as their owner (RLS doesn't apply), so they check for themselves
+create or replace function public.backup_now()
+ returns jsonb language plpgsql security definer set search_path to '' as $function$
+declare
+  uid uuid := auth.uid();
+  r public.backups;
+begin
+  if uid is null then raise exception 'not signed in'; end if;
+  if not private.not_ai() then raise exception 'not allowed for connected apps'; end if;
+  if not private.session_ok() then raise exception 'second step needed'; end if;
+  r := private.store_backup(uid, 'download');
+  return r.data;
+end $function$;
+
+create or replace function public.restore_backup(p_data jsonb, p_mode text default 'merge'::text)
+ returns uuid language plpgsql security definer set search_path to '' as $function$
+begin
+  if auth.uid() is null then raise exception 'not signed in'; end if;
+  if not private.not_ai() then raise exception 'not allowed for connected apps'; end if;
+  if not private.session_ok() then raise exception 'second step needed'; end if;
+  return private.restore_payload(auth.uid(), p_data, p_mode);
+end $function$;
+
+create or replace function public.restore_backup_id(p_id uuid, p_mode text default 'merge'::text)
+ returns uuid language plpgsql security definer set search_path to '' as $function$
+declare
+  payload jsonb;
+begin
+  if auth.uid() is null then raise exception 'not signed in'; end if;
+  if not private.not_ai() then raise exception 'not allowed for connected apps'; end if;
+  if not private.session_ok() then raise exception 'second step needed'; end if;
+  select data into payload from public.backups where id = p_id and user_id = auth.uid();
+  if payload is null then raise exception 'backup not found' using errcode = '22023'; end if;
+  return private.restore_payload(auth.uid(), payload, p_mode);
+end $function$;

@@ -1,7 +1,7 @@
 /* App-shell cache for مدار.
    Bump CACHE_NAME (e.g. medar-shell-v2) whenever index.html/manifest/icons change,
    so returning visitors pick up the new version instead of a stale cached copy. */
-const CACHE_NAME = 'medar-shell-v165';
+const CACHE_NAME = 'medar-shell-v166';
 const APP_SHELL = [
   './',
   './index.html',
@@ -17,6 +17,7 @@ const APP_SHELL = [
   './ui-pages.js',
   './ui-projects.js',
   './ui-system.js',
+  './ui-security.js',
   './ui-lock.js',
   './ui-tv.js',
   './ui-widget.js',

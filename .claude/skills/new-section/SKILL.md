@@ -8,7 +8,7 @@ description: چک‌لیست اضافه یا حذف کردن یه بخش، جد�
 بدون پرسیدن از کاربر، همه رو توی همون تغییر انجام بده:
 
 1. **جدول** (اگه لازمه): مراحل «جدول تازه» در `docs/site.md`: `user_id`، RLS فقط مالک، grant به `authenticated` و
-   `service_role`، realtime و `registerRealtimeSync`، policy MCP طبق `sql/mcp_security.sql`، فایل `sql/<بخش>.sql`، اعمال با
+   `service_role`، realtime و `registerRealtimeSync`، policy MCP طبق `sql/mcp_security.sql`، policy «strong session» طبق `sql/mfa.sql`، فایل `sql/<بخش>.sql`، اعمال با
    `apply_migration`.
 2. **پشتیبان:** جدول در `private.backup_tables()` با برچسب فارسی (`BACKUP_TABLE_LABELS`) و شمارش. حذف بخش یعنی بیرون از پشتیبان.
 3. **MCP:** بخش در `SECTIONS` (و hooks) در `supabase/functions/madar-mcp/index.ts`، بعد deploy.

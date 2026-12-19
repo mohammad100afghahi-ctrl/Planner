@@ -34,7 +34,8 @@
    (edge functionها). جای خالی grant = خطای 42501 بی‌صدا.
 3. `alter publication supabase_realtime add table …` + یه `registerRealtimeSync` در index.html.
 4. policy محدودکنندهٔ «ai only via mcp» (یا «no ai» اگه هوش مصنوعی‌ها نباید ببینن) طبق
-   `sql/mcp_security.sql`.
+   `sql/mcp_security.sql`، **و** policy محدودکنندهٔ «strong session» طبق `sql/mfa.sql` (ورود دومرحله‌ای؛ بدونش رمز تنها
+   اون جدول رو باز می‌کنه).
 5. پشتیبان: جدول توی `private.backup_tables()` (بعد از والدهاش) با `create or replace`،
    + برچسب در `BACKUP_TABLE_LABELS` و شمارش در `currentBackupCounts`. اگه پشتیبان‌های
    قدیمی می‌شکنن، `version` در `private.backup_payload` بالا بره.

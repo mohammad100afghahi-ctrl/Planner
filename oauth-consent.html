@@ -195,7 +195,55 @@ async function revoke(clientId, btn){
   loadGrants();
 }
 
-function start(){ return authId ? loadRequest() : loadGrants(); }
+/* ورود دومرحله‌ای (docs/security.md): an account with a code app gives the code here
+   too, before anything is shown or allowed — the tables answer only aal2 sessions */
+async function start(){
+  const { data:{ session } } = await sb.auth.getSession();
+  if(session && await needCode()) return renderCode();
+  return authId ? loadRequest() : loadGrants();
+}
+async function needCode(){
+  try{
+    const { data } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+    return !!data && data.nextLevel === 'aal2' && data.currentLevel !== 'aal2';
+  }catch(_e){ return false; }
+}
+function renderCode(){
+  shell(`
+    <form class="space-y-6" onsubmit="submitCode(event)">
+      <p class="text-[11px] text-slate-500 font-medium">کد ۶ رقمی اپ Authenticator رو بزن.</p>
+      <input id="mfaCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required dir="ltr" aria-label="کد ورود دومرحله‌ای" class="${inputCls} text-center text-2xl font-black tracking-widest">
+      <button type="submit" id="mfaSubmit" class="w-full py-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-black shadow-lg shadow-indigo-900/40 transition-all disabled:opacity-50">تأیید</button>
+      <div class="text-[11px] font-bold text-rose-400 min-h-[1em]" id="mfaError" role="alert"></div>
+    </form>`);
+  document.getElementById('mfaCode').focus();
+}
+async function submitCode(e){
+  e.preventDefault();
+  const btn = document.getElementById('mfaSubmit');
+  const errEl = document.getElementById('mfaError');
+  const code = document.getElementById('mfaCode').value
+    .replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 0x06f0)).replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x0660)).replace(/\D/g, '');
+  if(code.length !== 6){ errEl.textContent = 'کد ۶ رقمیه.'; return; }
+  btn.disabled = true; errEl.textContent = '';
+  try{
+    const { data, error } = await sb.auth.mfa.listFactors();
+    const factorId = !error && data && data.totp && data.totp[0] && data.totp[0].id;
+    if(!factorId) throw error || new Error('no factor');
+    const { error: vErr } = await sb.auth.mfa.challengeAndVerify({ factorId, code });
+    if(vErr){
+      btn.disabled = false;
+      errEl.textContent = /invalid|expired|code/i.test(vErr.message || '')
+        ? 'این کد درست نیست یا وقتش گذشته — کد تازه رو بزن.' : 'تأیید نشد — دوباره امتحان کن.';
+      return;
+    }
+  }catch(_e){
+    btn.disabled = false;
+    errEl.textContent = 'تأیید نشد — اینترنتت رو چک کن و دوباره امتحان کن.';
+    return;
+  }
+  start();
+}
 
 async function loadRequest(){
   const { data:{ session } } = await sb.auth.getSession();

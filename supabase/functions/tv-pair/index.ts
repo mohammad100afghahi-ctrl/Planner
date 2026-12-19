@@ -19,13 +19,22 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
    at the screen that is waiting. 5 wrong codes and the pairing is gone.
 
      {action:"device"}                phone app, user JWT → {token_hash}
+     {action:"claim", token_hash}     TV / hidden page, its new JWT → {ok}
    The phone app's home-screen widgets (android/app widget/, ui-widget.js) run
    the site in a hidden WebView that needs a session of its own: sharing the
    site's would break, since a refresh token is good for one refresh and the
    two would keep pushing each other out. The site, signed in inside the app,
    asks here and hands the token to the app over its message channel; the app
    turns it into that session with verifyOtp. Same rule as approve: never for
-   an AI's token. */
+   an AI's token.
+
+   ورود دومرحله‌ای (sql/mfa.sql, docs/security.md): once the account has a TOTP
+   factor, the tables only answer aal2 sessions — and device sessions, since a
+   TV or the widgets' page can't type a code. So every token made here is noted
+   (device_link_add), and the device, signed in with it, sends it back with its
+   new JWT (claim) to have its session counted as a device. approve and device
+   want an aal2 caller (or an account without a factor): otherwise the password
+   alone could mint a device. */
 
 const TTL_MS = 10 * 60_000;
 const MAX_OPEN_PER_IP = 10; // codes waiting from one address — a TV makes a new one every ~10 minutes
@@ -60,6 +69,13 @@ function jwtClaims(token: string): Record<string, unknown> {
     return {};
   }
 }
+// aal2, or the account has no verified factor yet (nothing to step up to)
+function strongCaller(user: any, token: string): boolean {
+  const verified = (user?.factors || []).some((f: any) => f?.status === "verified");
+  return !verified || jwtClaims(token).aal === "aal2";
+}
+const needCode = () => json({ error: "اول کد ورود دومرحله‌ای رو توی مدار بزن، بعد دوباره امتحان کن." }, 403);
+
 const ID_SHAPE = /^[A-Za-z0-9_-]{16}$/;
 const latinDigits = (s: string) =>
   s.replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660));
@@ -114,6 +130,7 @@ Deno.serve(async (req: Request) => {
       const { data: { user } } = await sb.auth.getUser(token);
       if (!user || !user.email) return json({ error: "برای این کار باید وارد حسابت شده باشی." }, 401);
       if (jwtClaims(token).client_id) return json({ error: "forbidden" }, 403);
+      if (!strongCaller(user, token)) return needCode();
       const id = String(body?.id || "");
       if (!ID_SHAPE.test(id)) return json({ error: "این کد درست نیست." }, 400);
       const code = latinDigits(String(body?.code || "")).trim();
@@ -138,6 +155,8 @@ Deno.serve(async (req: Request) => {
       if (linkErr) throw linkErr;
       const hashed = link?.properties?.hashed_token;
       if (!hashed) throw new Error("no hashed_token from generateLink");
+      const { error: addErr } = await sb.rpc("device_link_add", { p_hash: hashed, p_user: user.id, p_kind: "tv" });
+      if (addErr) throw addErr;
       const { data: done, error: upErr } = await sb.from("tv_pairings")
         .update({ user_id: user.id, token_hash: hashed, approved_at: new Date(now).toISOString() })
         .eq("id", id).is("approved_at", null).select("id");
@@ -151,11 +170,27 @@ Deno.serve(async (req: Request) => {
       const { data: { user } } = await sb.auth.getUser(token);
       if (!user || !user.email) return json({ error: "برای این کار باید وارد حسابت شده باشی." }, 401);
       if (jwtClaims(token).client_id) return json({ error: "forbidden" }, 403);
+      if (!strongCaller(user, token)) return needCode();
       const { data: link, error: linkErr } = await sb.auth.admin.generateLink({ type: "magiclink", email: user.email });
       if (linkErr) throw linkErr;
       const hashed = link?.properties?.hashed_token;
       if (!hashed) throw new Error("no hashed_token from generateLink");
+      const { error: addErr } = await sb.rpc("device_link_add", { p_hash: hashed, p_user: user.id, p_kind: "widget" });
+      if (addErr) throw addErr;
       return json({ token_hash: hashed });
+    }
+
+    if (action === "claim") {
+      const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+      const { data: { user } } = await sb.auth.getUser(token);
+      if (!user) return json({ error: "not signed in" }, 401);
+      const c = jwtClaims(token) as any;
+      if (c.client_id || !c.session_id) return json({ error: "forbidden" }, 403);
+      const hash = String(body?.token_hash || "");
+      if (!hash || hash.length > 200) return json({ error: "bad request" }, 400);
+      const { data: ok, error } = await sb.rpc("device_link_claim", { p_hash: hash, p_user: user.id, p_session: c.session_id });
+      if (error) throw error;
+      return ok ? json({ ok: true }) : json({ error: "unknown token" }, 404);
     }
 
     return json({ error: "unknown action" }, 400);

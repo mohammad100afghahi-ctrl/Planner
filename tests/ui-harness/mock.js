@@ -247,16 +247,46 @@
   window.supabase = { createClient(){
     return {
       from: chain,
-      rpc: async (fn, args) => { writes.push({ rpc:fn, args }); return fn === 'backup_now' ? { data:{ app:'madar', created_at:new Date().toISOString(), tables:{} }, error:null } : { data:'pre-id', error:null }; },
+      // ورود دومرحله‌ای (ui-security.js): weak=1 = the server says this session isn't strong enough
+      rpc: async (fn, args) => { if(fn === 'session_ok') return { data: opts.weak !== '1', error:null }; writes.push({ rpc:fn, args }); return fn === 'backup_now' ? { data:{ app:'madar', created_at:new Date().toISOString(), tables:{} }, error:null } : { data:'pre-id', error:null }; },
       auth: {
         storageKey: 'sb-mock-auth',
-        onAuthStateChange(cb){ setTimeout(() => cb(signedIn ? 'SIGNED_IN' : 'INITIAL_SESSION', signedIn ? session : null), 0); return { data:{ subscription:{ unsubscribe(){} } } }; },
+        onAuthStateChange(cb){ window.__authCb = cb; setTimeout(() => cb(signedIn ? 'SIGNED_IN' : 'INITIAL_SESSION', signedIn ? session : null), 0); return { data:{ subscription:{ unsubscribe(){} } } }; },
         getSession: async () => ({ data:{ session: signedIn ? session : null } }),
         getUser: async () => ({ data:{ user: signedIn ? session.user : null } }),
         refreshSession: async () => ({ data:{ session } }),
         signOut: async () => ({ error:null }),
         signInWithPassword: async () => ({ error:{ message:'invalid login (mock)' } }),
         verifyOtp: async (args) => { writes.push({ verifyOtp:args }); return { error:{ message:'no sign-in in the harness (mock)' } }; },
+        /* ورود دومرحله‌ای: mfa=on = turned on, mfa=step = turned on and this session still needs the code.
+           The right code is 123456; enroll hands out a fake QR and key */
+        mfa: {
+          _on: opts.mfa === 'on' || opts.mfa === 'step', _aal: opts.mfa === 'step' ? 'aal1' : 'aal2', _pending: null,
+          async listFactors(){
+            const v = this._on ? [{ id:'mock-factor', factor_type:'totp', status:'verified', friendly_name:'Madar' }] : [];
+            return { data:{ totp:v, all: this._pending ? [...v, this._pending] : v }, error:null };
+          },
+          async getAuthenticatorAssuranceLevel(){ return { data:{ currentLevel:this._aal, nextLevel:this._on ? 'aal2' : 'aal1' }, error:null }; },
+          async enroll(p){
+            writes.push({ mfa:'enroll', p });
+            this._pending = { id:'mock-new-factor', factor_type:'totp', status:'unverified' };
+            const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="white"/><rect x="1" y="1" width="3" height="3"/><rect x="5" y="4" width="2" height="3"/></svg>';
+            return { data:{ id:'mock-new-factor', type:'totp', totp:{ qr_code:'data:image/svg+xml;utf-8,' + svg, secret:'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', uri:'otpauth://totp/Madar' } }, error:null };
+          },
+          async challengeAndVerify({ factorId, code }){
+            writes.push({ mfa:'verify', factorId, code });
+            if(code !== '123456') return { error:{ message:'Invalid TOTP code entered' } };
+            if(factorId === 'mock-new-factor'){ this._pending = null; this._on = true; }
+            this._aal = 'aal2';
+            setTimeout(() => window.__authCb && window.__authCb('MFA_CHALLENGE_VERIFIED', session), 0);
+            return { data:{}, error:null };
+          },
+          async unenroll({ factorId }){
+            writes.push({ mfa:'unenroll', factorId });
+            if(factorId === 'mock-factor') this._on = false; else this._pending = null;
+            return { data:{}, error:null };
+          },
+        },
       },
       channel(){ const c = { state:'joined', on(){ return c; }, subscribe(){ return c; } }; return c; },
       removeChannel(){},

@@ -827,6 +827,7 @@ function restoreScrolls(saved){
   if(window.scrollY !== saved.win) window.scrollTo(0, saved.win);
 }
 function render(){
+  if(mfaWaiting) return; // the code screen (ui-security.js) stays until the code is right
   if(tabDragging()) return; // a «بخش‌ها» tile is being dragged: tabDrop draws everything once it lands
   const ev = window.event;
   if(preservedFieldFocused() && !(ev && USER_EVENT_TYPES.has(ev.type))){ renderDeferred = true; return; }

@@ -896,6 +896,7 @@ async function tvPairPoll(){
   if(data.state === 'waiting') return tvPairLater(tvPairPoll, 2500);
   if(data.state !== 'approved') return tvPairStart();
   tvPair = null;
+  deviceClaimLater(data.token_hash); // ورود دومرحله‌ای: bootApp() hands it back for this session (ui-security.js)
   // a magic-link token: «magiclink» is its own type; newer servers also take «email»
   let { error } = await sb.auth.verifyOtp({ token_hash:data.token_hash, type:'magiclink' });
   if(error) ({ error } = await sb.auth.verifyOtp({ token_hash:data.token_hash, type:'email' }));

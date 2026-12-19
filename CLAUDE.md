@@ -14,15 +14,15 @@ Chrome با بخش‌های بومی مثل «قفل»، ویجت‌ها و زن
 | کجا | چی |
 |---|---|
 | `index.html` | state، داده، Supabase، realtime، پشتیبان، push |
-| `ui-*.js` | صفحه‌ها: shell (ناوبری، ورود)، today (امروز و بریف)، tasks، pages (انگلیسی، اشتراک‌ها، ایده‌ها، مادر و…)، projects، system (تنظیمات)، lock، tv، widget، voice |
+| `ui-*.js` | صفحه‌ها: shell (ناوبری، ورود)، today (امروز و بریف)، tasks، pages (انگلیسی، اشتراک‌ها، ایده‌ها، مادر و…)، projects، system (تنظیمات)، security (ورود دومرحله‌ای)، lock، tv، widget، voice |
 | `hooshavar*.js` | تب «هوشاور» و تمرین‌هاش |
 | `ui.css`، `themes.css`، `skins.css`، `tailwind.css` | ظاهر؛ `tailwind.css` ساخته می‌شه و دستی ویرایش نمی‌شه |
 | `sw.js` | service worker و کش |
 | `sql/` | شِمای هر بخش، برای مستندسازی (دوباره اجراش نکن) |
-| `supabase/functions/` | `send-push` (اعلان و cron)، `madar-mcp` (سرور MCP)، `tv-pair` (ورود تلویزیون و نشست ویجت)، `transcribe` (صدا به متن) |
+| `supabase/functions/` | `send-push` (اعلان و cron)، `madar-mcp` (سرور MCP)، `tv-pair` (ورود تلویزیون و نشست ویجت، ثبت «دستگاه»)، `transcribe` (صدا به متن) |
 | `android/`، `android/tv/` | اپ گوشی و اپ تلویزیون (Kotlin) |
 | `tests/ui-harness/` | اجرای سایت روی دادهٔ نمونه، بدون Supabase |
-| `docs/` | راهنمای هر بخش: `site.md`، `lock.md`، `android.md`، `tv.md`، `voice.md`. قبل از کار روی هر بخش، فایلش رو بخون |
+| `docs/` | راهنمای هر بخش: `site.md`، `lock.md`، `android.md`، `tv.md`، `voice.md`، `security.md` (نقشهٔ امنیت؛ قبل از هر کار روی ورود، دسترسی، MCP یا داده‌ها). قبل از کار روی هر بخش، فایلش رو بخون |
 
 ## گیت و انتشار
 
