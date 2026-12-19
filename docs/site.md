@@ -41,6 +41,9 @@
    قدیمی می‌شکنن، `version` در `private.backup_payload` بالا بره.
 6. MCP: بخش در `SECTIONS` (و hooks) در `madar-mcp/index.ts`؛ کلید غیر `id` → `PK`.
 7. شِما در `sql/<بخش>.sql`؛ اعمال با `apply_migration`.
+8. صندوق رمزدار: هر ستون متنی باید توی یکی از فهرست‌های `vault.js` باشه (`VAULT_FIELDS` قفل، `VAULT_PLAIN` عمداً باز،
+   `VAULT_LATER` نوبتش بعداً، `VAULT_SYSTEM` مال سرور) و ستون‌ها توی `tests/vault/schema.json`؛ وگرنه `node tests/vault/check.mjs`
+   خطا می‌ده. جدول قفل: سرور متنش رو نمی‌فهمه (docs/security.md، مرحلهٔ ۲).
 
 **نوشتن داده.** نوشتن‌ها خوش‌بینانه‌ن (اول state و render). شکست: `persist(promise,
 {message, rollback})` برای یه نوشتن ساده، وگرنه `writeFailed(label, error)` که

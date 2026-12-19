@@ -25,6 +25,10 @@ are only collected in `window.__writes` so flows can be checked.
   «talks» 1.6 s and pauses 0.9 s; the whole recording goes once when the microphone is tapped off (or the field's save button is
   tapped); `&heard=a|b|c` answers the first recording «a», the second «b»…, each after 0.9 s (`&transcribems=`).
   `&micms=` makes the microphone take that long to open (the button pulses meanwhile). `window.transcribeLog` lists what was sent (mime, bytes, the body's keys). On the emulator the real app's bridge wins (the fake only fills in when there's none).
+  `&vault=none|locked|open` sets up «صندوق رمزدار» (mock.js `vaultPrep`): `locked` and `open` seal the sample rows of the locked
+  sections; `open` also keeps the key on the device. The passphrase is `VAULT_TEST_PASS` in mock.js, the recovery key
+  `window.__vaultRecovery`. Writes (sealed or not) are listed in `window.__writes`. Crypto, the door and the table check
+  run without a browser: `node tests/vault/check.mjs`.
 - `/compare.html?ref=/refs/desktop/<id>.html&app=/app%3Fview%3D<view>&s=0.5&x=640&w=400&h=450`
   — reference (left) and app (right) cropped to the same region; desktop pages
   are 1440×900, phone pages use `pw=375&ph=812&w=375&h=500`.
