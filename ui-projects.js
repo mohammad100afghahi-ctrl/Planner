@@ -1,8 +1,10 @@
 /* ---------- «پروژه‌ها» ----------
    Bugs, ideas and questions of the things being built, one folder per project,
    kept apart from «ایده‌ها». An item moves تازه → دادم به AI → حل شد:
-     · new ones are ticked and «کپی برای AI» copies them as one text (to paste
-       into any AI chat) and moves them to «دادم به AI»;
+     · a new one's circle marks it done straight away (most are reminders, told
+       to an AI in other words); «انتخاب» turns the circles into tick boxes, and the
+       ticked ones go to «دادم به AI» as they are, or «کپی برای AI» copies them as
+       one text (to paste into any AI chat) and moves them there;
      · there, «حل شد», or «هنوز خرابه» — back to تازه with a note of what is
        still wrong, which goes out with the next copy.
    Phone: project chips, then one stage at a time. Desktop: the three stages
@@ -110,10 +112,14 @@ const projectItemsOf = (projectId, stage) => state.projectItems
   .sort((a, b) => b.stageAt.localeCompare(a.stageAt));
 // the ticked ones still there to copy (another device may have moved or removed some)
 const projectSelected = p => p ? projectItemsOf(p.id, 'new').filter(i => state.projectSel.includes(i.id)) : [];
+// what finishing one is called: a bug is fixed, an idea done, a question answered
+const projectDoneLabel = i => i.kind === 'question' ? 'جواب گرفتم' : i.kind === 'idea' ? 'انجام شد' : 'حل شد';
 const projectColor = p => /^#[0-9a-f]{6}$/i.test(p.color || '') ? p.color : PROJECT_COLORS[0];
 
 /* ---------- choosing ---------- */
-function clearProjectMarks(){ state.projectSel = []; state.projectNote = null; }
+function clearProjectMarks(){ state.projectSel = []; state.projectPicking = false; state.projectNote = null; }
+// «انتخاب» on/off: the circles of «تازه» become tick boxes and the bar comes up
+function setProjectPicking(on){ state.projectPicking = on; state.projectSel = []; render(); }
 function pickProject(id){
   const cur = currentProject();
   if(cur && cur.id === id) return openProjectFolder(id); // the open one's chip again: its name, colour, delete
@@ -162,7 +168,7 @@ function moveWithUndo(items, stage, message, note){
   const was = moveProjectItems(items, stage, note);
   showUndoToast(message, () => putProjectItemsBack(was));
 }
-function doneProjectItem(id){ const i = projectItem(id); if(i) moveWithUndo([i], 'done', 'رفت توی «حل شد»'); }
+function doneProjectItem(id){ const i = projectItem(id); if(i) moveWithUndo([i], 'done', i.kind === 'bug' ? 'رفت توی «حل شد»' : `${projectDoneLabel(i)}؛ رفت توی «حل شد»`); }
 function reopenProjectItem(id){ const i = projectItem(id); if(i) moveWithUndo([i], 'new', 'برگشت به «تازه»'); }
 // «هنوز خرابه»: asks what is still wrong; the same button closes the question again
 function askProjectNote(id){
@@ -202,8 +208,15 @@ async function copyProjectItems(){
   const items = projectSelected(p);
   if(!items.length) return;
   if(!(await copyText(projectCopyText(p, items)))) return; // not copied: nothing moves
-  state.projectSel = [];
+  state.projectSel = []; state.projectPicking = false;
   moveWithUndo(items, 'ai', `${fd(items.length)} مورد کپی شد و رفت «دادم به AI»`);
+}
+// told to the AI some other way: the ticked ones move without copying
+function giveProjectItems(){
+  const items = projectSelected(currentProject());
+  if(!items.length) return;
+  state.projectSel = []; state.projectPicking = false;
+  moveWithUndo(items, 'ai', `${fd(items.length)} مورد رفت «دادم به AI»`);
 }
 
 /* ---------- typed fields survive a repaint ---------- */
@@ -444,10 +457,13 @@ function projectComposer(){
 }
 function projectCard(i){
   const kind = PROJECT_KINDS[i.kind] || PROJECT_KINDS.bug;
-  const picked = i.stage === 'new' && state.projectSel.includes(i.id);
+  const picking = i.stage === 'new' && state.projectPicking;
+  const picked = picking && state.projectSel.includes(i.id);
   const asking = i.stage === 'ai' && state.projectNote && state.projectNote.id === i.id;
-  // the mark in front: a tick box (new), the robot (given), the green check that reopens (done)
-  const lead = i.stage === 'new'
+  // the mark in front: an empty circle that finishes it, or while «انتخاب» a tick box (new); the robot (given); the green check that reopens (done)
+  const lead = i.stage === 'new' && !picking
+    ? `<button type="button" onclick="doneProjectItem('${i.id}')" aria-label="${projectDoneLabel(i)}" class="shrink-0 p-2 -m-2"><span class="w-5 h-5 rounded-full border-2 border-slate-600 hover:border-emerald-500 block"></span></button>`
+    : i.stage === 'new'
     ? `<button type="button" onclick="toggleProjectSel('${i.id}')" aria-label="انتخاب" aria-pressed="${picked}" class="shrink-0 p-2 -m-2"><span class="w-5 h-5 rounded-md border flex items-center justify-center ${picked ? 'bg-indigo-600 border-indigo-500 text-white' : 'border-slate-600'}">${picked ? fa('check', 'text-[10px]') : ''}</span></button>`
     : i.stage === 'ai'
       ? `<span class="shrink-0 w-5 h-5 flex items-center justify-center text-amber-400">${fa('robot', 'text-xs')}</span>`
@@ -461,7 +477,7 @@ function projectCard(i){
         ${i.images.length ? `<div class="flex flex-wrap gap-2 mt-2">${i.images.map(im => `<button type="button" onclick="downloadProjectItemImage('${i.id}','${im.id}')" aria-label="دانلود عکس" class="block"><img class="w-12 h-12 rounded-lg object-cover border border-slate-800" src="${ea(im.dataUrl)}" alt=""></button>`).join('')}</div>` : ''}
         <p class="mt-2 text-[10px] font-bold text-slate-500">${fa(kind.icon, 'ml-1')}${kind.one}</p>
         ${i.stage === 'ai' ? `<div class="flex gap-2 mt-2">
-          <button type="button" onclick="doneProjectItem('${i.id}')" class="px-3 py-2 rounded-lg text-[10px] font-black bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">${fa('check', 'ml-1')}${i.kind === 'question' ? 'جواب گرفتم' : 'حل شد'}</button>
+          <button type="button" onclick="doneProjectItem('${i.id}')" class="px-3 py-2 rounded-lg text-[10px] font-black bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">${fa('check', 'ml-1')}${projectDoneLabel(i)}</button>
           <button type="button" onclick="askProjectNote('${i.id}')" aria-expanded="${!!asking}" class="px-3 py-2 rounded-lg text-[10px] font-black border ${asking ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30' : 'bg-slate-900 text-slate-400 border-slate-800'}">${i.kind === 'bug' ? 'هنوز خرابه' : 'برگردون'}</button>
         </div>` : ''}
         ${asking ? `<div class="mt-2 flex gap-2">
@@ -480,14 +496,24 @@ const projectsEmpty = () => `
     ${emptyNote('هنوز پروژه‌ای نداری', 'folder-open')}
     <button type="button" onclick="openProjectFolder(null)" class="px-6 py-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-black">${fa('plus', 'ml-1')}پروژهٔ تازه</button>
   </div>`;
+// «انتخاب»: shown while «تازه» has something and the tick boxes are not out
+function projectPickButton(p){
+  if(state.projectPicking || !projectItemsOf(p.id, 'new').length) return '';
+  return `<button type="button" onclick="setProjectPicking(true)" class="mr-auto px-2 py-1 text-[10px] font-black text-indigo-400">${fa('list-check', 'ml-1')}انتخاب</button>`;
+}
 function projectCopyBar(p){
+  if(!state.projectPicking || state.moreMenuOpen || !projectItemsOf(p.id, 'new').length) return '';
   const n = projectSelected(p).length;
-  if(!n || state.moreMenuOpen) return '';
   const all = n === projectItemsOf(p.id, 'new').length;
-  return `<div class="project-bar fixed z-50 ${isDesk() ? 'bottom-10 left-1/2 -translate-x-1/2 w-96' : 'bottom-24 inset-x-4'} border rounded-2xl p-3 flex items-center justify-between gap-3 shadow-2xl">
-    <span class="flex items-center gap-3 px-1 text-[11px] font-black text-slate-300">${fd(n)} انتخاب
-      <button type="button" onclick="toggleProjectSelAll()" class="text-indigo-400 py-1">${all ? 'هیچ‌کدوم' : 'همه'}</button></span>
-    <button type="button" onclick="copyProjectItems()" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-[11px] font-black">${fa('copy', 'ml-1')}کپی برای AI</button>
+  const act = on => `flex-1 px-3 py-2 rounded-xl text-[11px] font-black ${n ? on : 'bg-slate-800 text-slate-600'}`;
+  return `<div class="project-bar fixed z-50 ${isDesk() ? 'bottom-10 left-1/2 -translate-x-1/2 w-96' : 'bottom-24 inset-x-4'} border rounded-2xl p-3 space-y-3 shadow-2xl">
+    <div class="flex items-center gap-3 px-1 text-[11px] font-black text-slate-300">${fd(n)} انتخاب
+      <button type="button" onclick="toggleProjectSelAll()" class="text-indigo-400 py-1">${all ? 'هیچ‌کدوم' : 'همه'}</button>
+      <button type="button" onclick="setProjectPicking(false)" class="mr-auto text-slate-400 py-1">لغو</button></div>
+    <div class="flex gap-2">
+      <button type="button" onclick="giveProjectItems()" ${n ? '' : 'disabled'} class="${act('bg-slate-900 text-amber-400 border border-slate-700')}">${fa('robot', 'ml-1')}دادم به AI</button>
+      <button type="button" onclick="copyProjectItems()" ${n ? '' : 'disabled'} class="${act('bg-indigo-600 text-white')}">${fa('copy', 'ml-1')}کپی برای AI</button>
+    </div>
   </div>`;
 }
 function renderProjectsDesktop(){
@@ -500,17 +526,17 @@ function renderProjectsDesktop(){
         <div class="mb-6">${projectComposer()}</div>
         <div class="grid grid-cols-3 gap-6">${Object.entries(PROJECT_STAGES).map(([stage, s]) => `
           <section class="space-y-2 min-w-0">
-            <h2 class="flex items-center gap-2 px-1 text-xs font-black text-white">${fa(s.icon, 'text-indigo-400')}${s.label}<span class="text-slate-600">${fd(projectItemsOf(p.id, stage).length)}</span></h2>
+            <h2 class="flex items-center gap-2 px-1 text-xs font-black text-white">${fa(s.icon, 'text-indigo-400')}${s.label}<span class="text-slate-600">${fd(projectItemsOf(p.id, stage).length)}</span>${stage === 'new' ? projectPickButton(p) : ''}</h2>
             ${projectList(p, stage)}
           </section>`).join('')}</div>
-        <div class="h-24"></div>` : projectsEmpty()}
+        <div class="${state.projectPicking ? 'h-40' : 'h-24'}"></div>` : projectsEmpty()}
     </div>`;
   return deskMain({ header, body, fab: p ? projectCopyBar(p) : '' });
 }
 function renderProjectsMobile(){
   const p = currentProject();
   const stage = state.projectStage;
-  const picked = projectSelected(p).length;
+  const picking = !!p && state.projectPicking && stage === 'new';
   return `
     ${mobHeader(`<div class="min-h-[36px] flex items-center">${mobTitle('پروژه‌ها')}</div>`)}
     <main class="safe-area-bottom p-4">
@@ -520,8 +546,9 @@ function renderProjectsMobile(){
         <div class="space-y-3">
           ${segmented(Object.entries(PROJECT_STAGES).map(([v, s]) => [v, `${s.label}\u200F ${fd(projectItemsOf(p.id, v).length)}`]), stage, v => `setProjectStage('${v}')`)}
           ${stage === 'new' ? projectComposer() : ''}
+          ${stage === 'new' ? `<div class="flex">${projectPickButton(p)}</div>` : ''}
           ${projectList(p, stage)}
-          ${picked ? '<div class="h-20"></div>' : ''}
+          ${picking ? '<div class="h-40"></div>' : ''}
         </div>` : projectsEmpty()}
     </main>
     ${p ? projectCopyBar(p) : ''}`;

@@ -754,7 +754,8 @@ let state = {
   projectItems: [], // [{ id, projectId, kind:'bug'|'idea'|'question', stage:'new'|'ai'|'done', body, note, createdAt, stageAt, images }]
   projectPick: null, // the open project (also remembered on the device)
   projectStage: 'new', // phone: which stage's list is up
-  projectSel: [], // ticked for «کپی برای AI»
+  projectPicking: false, // «انتخاب» on: tick boxes instead of the done circles in «تازه»
+  projectSel: [], // ticked for «دادم به AI» / «کپی برای AI»
   projectNote: null, // { id, text } while «چی هنوز مونده؟» is open on a card
   projectQuick: { kind:'bug', body:'', images:[] }, // the writing box on «پروژه‌ها»; a half-written text stays
   projectEditor: null, // { id, projectId, kind, stage, body, note, hadNote, images }
