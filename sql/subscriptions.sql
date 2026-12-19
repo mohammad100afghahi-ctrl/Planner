@@ -41,3 +41,20 @@ alter table public.subscriptions add constraint subscriptions_cycle_check
 alter table public.subscriptions drop constraint if exists subscriptions_cycle_check;
 alter table public.subscriptions add constraint subscriptions_cycle_check
   check (cycle in ('monthly', 'bimonthly', 'quarterly', 'semiannual', 'yearly', 'once'));
+
+-- 2026-12-19: lifetime subscriptions (cycle 'lifetime'): paid once, never ends. No date,
+-- so no warning, brief row or push; a trigger clears next_renewal (migration subscriptions_lifetime).
+alter table public.subscriptions drop constraint if exists subscriptions_cycle_check;
+alter table public.subscriptions add constraint subscriptions_cycle_check
+  check (cycle in ('monthly', 'bimonthly', 'quarterly', 'semiannual', 'yearly', 'once', 'lifetime'));
+
+create or replace function public.subscriptions_lifetime_no_date() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if new.cycle = 'lifetime' then new.next_renewal := null; end if;
+  return new;
+end $$;
+
+drop trigger if exists subscriptions_lifetime_no_date on public.subscriptions;
+create trigger subscriptions_lifetime_no_date before insert or update on public.subscriptions
+  for each row execute function public.subscriptions_lifetime_no_date();

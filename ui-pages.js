@@ -1135,10 +1135,11 @@ function subBadge(sub, st){
   if(st === 'overdue') return ['منقضی شده', 'rose'];
   if(st === 'ended') return ['تموم شده', 'slate'];
   if(st === 'due') return [once ? 'نزدیک پایان' : 'نزدیک تمدید', 'rose'];
+  if(subIsLifetime(sub)) return ['مادام‌العمر', 'indigo'];
   return [once ? 'یک‌باره' : 'فعال', once ? 'amber' : 'indigo'];
 }
 function subCardDesk(sub){
-  const st = subState(sub), due = subDueLabel(sub), once = subIsOnce(sub);
+  const st = subState(sub), due = subDueLabel(sub), once = subIsOnce(sub), life = subIsLifetime(sub);
   const actions = `
     <div class="sub-actions opacity-0 transition-opacity flex items-center gap-1">
       ${sub.active ? `<button type="button" onclick="toggleSubActive('${sub.id}')" class="p-2 text-slate-500 hover:text-white transition-colors" title="غیرفعال کردن" aria-label="غیرفعال کردن">${fa('pause', 'text-[10px]')}</button>` : ''}
@@ -1157,7 +1158,8 @@ function subCardDesk(sub){
   const [badge, tone] = subBadge(sub, st);
   const badgeCls = { rose:'bg-rose-500 text-white', slate:'bg-slate-800 text-slate-400', amber:'bg-amber-500/10 text-amber-400 border border-amber-500/10', indigo:'bg-indigo-500/20 text-indigo-400 border border-indigo-500/10' }[tone];
   const n = daysUntil(sub.nextRenewal);
-  const button = once
+  const button = life ? ''
+    : once
     ? `<button type="button" onclick="toggleSubActive('${sub.id}')" title="دیگه لازم نیست — غیرفعالش کن" class="w-full py-3 mt-auto ${warn || st === 'ended' ? 'bg-rose-600 hover:bg-rose-500 text-white shadow-lg shadow-rose-950/20' : 'bg-slate-800 hover:bg-slate-700 text-slate-300'} rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 relative z-10">${fa('box-archive')} ${st === 'ended' ? 'تموم شد، کنارش بذار' : 'کنارش بذار'}</button>`
     : warn ? `<button type="button" onclick="markSubRenewed('${sub.id}')" ${sub.nextRenewal ? '' : 'disabled'} class="w-full py-3 mt-auto bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 shadow-lg shadow-rose-950/20 relative z-10">${fa('arrows-rotate')} تمدید شد</button>`
     : `<button type="button" onclick="markSubRenewed('${sub.id}')" ${sub.nextRenewal ? '' : 'disabled'} title="ثبت تمدید زودتر از موعد" class="w-full py-3 mt-auto bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 relative z-10">${fa('check')} وضعیت مطلوب</button>`;
@@ -1167,13 +1169,13 @@ function subCardDesk(sub){
       <h3 class="text-lg font-black text-white mb-1 relative z-10" dir="auto">${esc(sub.name)}</h3>
       <div class="flex items-center gap-2 mb-4 relative z-10">
         <span class="${badgeCls} px-2 py-0.5 rounded-lg text-[9px] font-black uppercase">${badge}</span>
-        <span class="text-[10px] text-slate-500 font-bold">${once ? 'تمدید نمی‌شه' : `سیکل: ${cycle}`}</span>
+        <span class="text-[10px] text-slate-500 font-bold">${once || life ? 'تمدید نمی‌شه' : `سیکل: ${cycle}`}</span>
       </div>
-      <div class="p-4 bg-slate-900/50 rounded-2xl border border-slate-800 mb-6 relative z-10 space-y-2">
+      ${life ? `<div class="p-4 bg-slate-900/50 rounded-2xl border border-slate-800 mb-6 relative z-10"><div class="flex justify-between items-center"><span class="text-[10px] text-slate-500">مدت:</span><span class="text-[11px] font-bold text-indigo-400">${due.text}</span></div></div>` : `<div class="p-4 bg-slate-900/50 rounded-2xl border border-slate-800 mb-6 relative z-10 space-y-2">
         <div class="flex justify-between items-center gap-2"><span class="text-[10px] text-slate-500 shrink-0">${once ? 'تاریخ پایان:' : 'تاریخ تمدید بعدی:'}</span><span class="text-[11px] font-black ${warn ? 'text-rose-400' : 'text-white'} text-left">${sub.nextRenewal ? subDate(sub.nextRenewal) : 'ثبت نشده'}</span></div>
         <div class="flex justify-between items-center"><span class="text-[10px] text-slate-500">${once ? 'زمان باقی‌مانده:' : warn ? 'وضعیت:' : 'زمان باقی‌مانده:'}</span><span class="text-[11px] font-bold ${warn ? 'text-rose-400' : 'text-indigo-400'}">${n !== null && n < 0 && !once ? `${fd(-n)} روز گذشته` : due.text}</span></div>
         <div class="flex justify-between items-center"><span class="text-[10px] text-slate-500">هشدار:</span><span class="text-[11px] font-bold text-slate-300">${sub.nextRenewal ? `${sub.notifyDaysBefore ? `${fd(sub.notifyDaysBefore)} روز قبل · ` : 'همون روز · '}${gDate(addDaysKey(sub.nextRenewal, -(sub.notifyDaysBefore || 0)), false)}` : '—'}</span></div>
-      </div>
+      </div>`}
       ${sub.note ? `<p class="text-[10px] text-slate-500 mb-4 line-clamp-2 relative z-10" dir="auto">"یادداشت: ${esc(sub.note)}"</p>` : ''}
       ${button}
       ${warn ? fa('triangle-exclamation', 'absolute -bottom-4 -left-4 text-6xl text-rose-500/10 -rotate-12') : ''}
@@ -1211,7 +1213,7 @@ function renderSubscriptionsMobile(){
   const alerts = subs.filter(s => s.active && ['due', 'overdue'].includes(subState(s)));
   const order = s => !s.active ? 3 : ({ overdue:0, due:1 }[subState(s)] ?? 2);
   const card = sub => {
-    const st = subState(sub), warn = st === 'due' || st === 'overdue', once = subIsOnce(sub);
+    const st = subState(sub), warn = st === 'due' || st === 'overdue', once = subIsOnce(sub), life = subIsLifetime(sub);
     const [badge, tone] = subBadge(sub, st);
     const badgeCls = { rose:'text-rose-400 bg-rose-500/10 border-rose-500/10', slate:'text-slate-400 bg-slate-800 border-slate-700', amber:'text-amber-400 bg-amber-500/10 border-amber-500/10', indigo:'text-emerald-400 bg-emerald-500/10 border-emerald-500/10' }[tone];
     if(!sub.active) return `
@@ -1232,15 +1234,16 @@ function renderSubscriptionsMobile(){
             <div class="min-w-0"><h3 class="text-sm font-black text-white mb-1" dir="auto">${esc(sub.name)}</h3>
               <span class="text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded border ${badgeCls}">${badge}</span></div>
           </div>
-          <div class="text-left shrink-0"><p class="text-xs ${warn ? 'text-rose-400' : 'text-indigo-400'}">${subDueLabel(sub).text}</p><p class="text-[8px] font-bold text-slate-500 uppercase tracking-widest">${once ? 'تمدید نمی‌شه' : subCycle(sub.cycle).label}</p></div>
+          <div class="text-left shrink-0"><p class="text-xs ${warn ? 'text-rose-400' : 'text-indigo-400'}">${subDueLabel(sub).text}</p><p class="text-[8px] font-bold text-slate-500 uppercase tracking-widest">${once || life ? 'تمدید نمی‌شه' : subCycle(sub.cycle).label}</p></div>
         </div>
-        <div class="grid grid-cols-2 gap-4 mb-6">
+        ${life ? '' : `<div class="grid grid-cols-2 gap-4 mb-6">
           <div class="bg-slate-950/50 p-3 rounded-2xl border border-slate-800/50"><p class="text-[8px] font-black text-slate-600 uppercase tracking-widest mb-1">${once ? 'پایان' : 'تجدید بعدی'}</p><p class="text-[10px] font-black text-white">${sub.nextRenewal ? gDate(sub.nextRenewal) : '—'}</p>${sub.nextRenewal ? `<p class="text-[9px] text-slate-500 font-bold mt-0.5">${jDate(sub.nextRenewal, true)}</p>` : ''}</div>
           <div class="bg-slate-950/50 p-3 rounded-2xl border border-slate-800/50"><p class="text-[8px] font-black text-slate-600 uppercase tracking-widest mb-1">هشدار</p><p class="text-[10px] font-black text-amber-500">${sub.notifyDaysBefore ? `${fd(sub.notifyDaysBefore)} روز قبل` : 'همون روز'}</p>${sub.nextRenewal ? `<p class="text-[9px] text-slate-500 font-bold mt-0.5">${gDate(addDaysKey(sub.nextRenewal, -(sub.notifyDaysBefore || 0)), false)}</p>` : ''}</div>
-        </div>
+        </div>`}
         ${sub.note ? `<p class="text-[10px] text-slate-500 mb-4" dir="auto">${esc(sub.note)}</p>` : ''}
         <div class="flex items-center gap-2">
-          ${once ? `<button type="button" onclick="toggleSubActive('${sub.id}')" class="flex-1 py-3 ${warn || st === 'ended' ? 'bg-rose-600 text-white' : 'bg-slate-800 text-slate-300 border border-slate-700'} rounded-xl text-[10px] font-black">${st === 'ended' ? 'تموم شد، کنارش بذار' : 'کنارش بذار'}</button>`
+          ${life ? `<button type="button" onclick="toggleSubActive('${sub.id}')" class="flex-1 py-3 bg-slate-800 text-slate-300 border border-slate-700 rounded-xl text-[10px] font-black">کنارش بذار</button>`
+          : once ? `<button type="button" onclick="toggleSubActive('${sub.id}')" class="flex-1 py-3 ${warn || st === 'ended' ? 'bg-rose-600 text-white' : 'bg-slate-800 text-slate-300 border border-slate-700'} rounded-xl text-[10px] font-black">${st === 'ended' ? 'تموم شد، کنارش بذار' : 'کنارش بذار'}</button>`
           : `<button type="button" onclick="markSubRenewed('${sub.id}')" ${sub.nextRenewal ? '' : 'disabled'} class="flex-1 py-3 bg-indigo-600 text-white rounded-xl text-[10px] font-black shadow-lg shadow-indigo-900/20 disabled:opacity-40">ثبت تمدید</button>
           <button type="button" onclick="toggleSubActive('${sub.id}')" aria-label="غیرفعال کردن" class="w-12 h-12 flex items-center justify-center bg-slate-800 text-slate-400 rounded-xl border border-slate-700">${fa('pause', 'text-xs')}</button>`}
           <button type="button" onclick="openSubscriptionEditor('${sub.id}')" aria-label="ویرایش" class="w-12 h-12 flex items-center justify-center bg-slate-800 text-slate-400 rounded-xl border border-slate-700 transition-colors hover:text-white">${fa('pen', 'text-xs')}</button>
@@ -1269,7 +1272,7 @@ function renderSubscriptionEditorModal(){
     body:`
       ${field('نام اشتراک', `<input type="text" dir="auto" value="${ea(ed.name)}" oninput="subEditorSet('name',this.value)" class="${titleInputCls()}">`)}
       ${field('دوره', chipBox(SUB_CYCLES.map(c => choiceChip(c.label, ed.cycle === c.id, `subEditorSet('cycle','${c.id}')`)).join('')) + (ed.cycle === 'once' ? `<p class="text-[10px] text-amber-400 font-bold leading-relaxed px-1">تمدید نمی‌شه — فقط روزی که خواستی هشدار می‌ده، و روز پایانش هم یه بار دیگه.</p>` : ''))}
-      ${field(ed.cycle === 'once' ? 'تاریخ پایان (میلادی)' : 'تاریخ تمدید بعدی (میلادی)', `
+      ${ed.cycle === 'lifetime' ? '' : field(ed.cycle === 'once' ? 'تاریخ پایان (میلادی)' : 'تاریخ تمدید بعدی (میلادی)', `
         <div class="flex items-center gap-2">
           <button type="button" onclick="subCalToggle()" aria-expanded="${!!ed.calOpen}" class="flex-1 flex items-center justify-between gap-2 bg-slate-900 border ${ed.calOpen ? 'border-indigo-500/50' : 'border-slate-800'} rounded-2xl p-3 text-right">
             <span class="text-xs font-black ${ed.nextRenewal ? 'text-white' : 'text-slate-500'}">${ed.nextRenewal ? gDate(ed.nextRenewal) : 'انتخاب تاریخ'}</span>
@@ -1278,7 +1281,7 @@ function renderSubscriptionEditorModal(){
           ${ed.nextRenewal ? `<button type="button" onclick="subCalClear()" aria-label="پاک کردن تاریخ" class="w-12 h-12 shrink-0 flex items-center justify-center bg-slate-900 border border-slate-800 rounded-2xl text-slate-500 hover:text-rose-400">${fa('xmark', 'text-xs')}</button>` : ''}
         </div>
         ${ed.calOpen ? `<div class="mt-2">${renderGregPickCalendar({ y:ed.calY, m:ed.calM, date:ed.nextRenewal, prev:'subCalPrev', next:'subCalNext', pick:'subCalPick' })}</div>` : ''}`)}
-      ${field('چند روز قبل هشدار بده', `<input type="text" inputmode="numeric" value="${fd(ed.notifyDaysBefore)}" oninput="normalizeNumericInput(this)" onchange="subEditorSet('notifyDaysBefore', Math.min(60, parseInt(toEnDigits(this.value),10) || 0))" class="w-full bg-slate-900 border border-slate-800 rounded-2xl p-3 text-sm font-black text-white focus:outline-none focus:border-indigo-500/50">
+      ${ed.cycle === 'lifetime' ? '' : field('چند روز قبل هشدار بده', `<input type="text" inputmode="numeric" value="${fd(ed.notifyDaysBefore)}" oninput="normalizeNumericInput(this)" onchange="subEditorSet('notifyDaysBefore', Math.min(60, parseInt(toEnDigits(this.value),10) || 0))" class="w-full bg-slate-900 border border-slate-800 rounded-2xl p-3 text-sm font-black text-white focus:outline-none focus:border-indigo-500/50">
         <p class="text-[10px] text-indigo-400 font-bold px-1">${ed.nextRenewal ? `اعلان روز ${gDate(addDaysKey(ed.nextRenewal, -(ed.notifyDaysBefore || 0)))} ساعت ۸ صبح میاد${ed.notifyDaysBefore ? '؛ تا روز آخر توی بریف می‌مونه' : ''}.` : '۰ یعنی همون روز.'}</p>`)}
       ${field('یادداشت', `<input type="text" dir="auto" value="${ea(ed.note || '')}" oninput="subEditorSet('note',this.value)" class="${inputCls}">`)}`,
   });

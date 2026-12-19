@@ -3515,8 +3515,10 @@ const SUB_CYCLES = [
   { id:'semiannual', label:'شش‌ماهه',  months:6 },
   { id:'yearly',     label:'سالانه',   months:12 },
   { id:'once',       label:'یک‌باره',  months:0 }, // ends on next_renewal; only a warning, no renewal
+  { id:'lifetime',   label:'مادام‌العمر', months:0 }, // paid once, never ends: no date, no warning
 ];
 const subIsOnce = sub => sub.cycle === 'once';
+const subIsLifetime = sub => sub.cycle === 'lifetime';
 function subCycle(id){ return SUB_CYCLES.find(c => c.id === id) || SUB_CYCLES[0]; }
 function advanceRenewal(dateStr, cycle){
   const d = new Date(dateStr + 'T00:00:00');
@@ -3529,6 +3531,7 @@ function advanceRenewal(dateStr, cycle){
   return dateKey(d);
 }
 function subDueLabel(sub){
+  if(subIsLifetime(sub)) return { text:'همیشگی', cls:'' };
   const n = daysUntil(sub.nextRenewal);
   if(subIsOnce(sub)){
     if(n === null) return { text:'تاریخ پایان ثبت نشده', cls:'' };
@@ -3545,6 +3548,7 @@ function subDueLabel(sub){
 }
 function subState(sub){
   if(!sub.active) return 'inactive';
+  if(subIsLifetime(sub)) return '';
   const n = daysUntil(sub.nextRenewal);
   if(n === null) return '';
   if(n < 0) return subIsOnce(sub) ? 'ended' : 'overdue';
@@ -3601,6 +3605,7 @@ function subCalClear(){
 async function confirmSubscriptionEditor(){
   const ed = state.subscriptionEditor;
   if(!ed || !ed.name.trim()) return;
+  if(ed.cycle === 'lifetime') ed.nextRenewal = ''; // nothing to renew or warn about
   const payload = {
     name: ed.name.trim(),
     cycle: ed.cycle,
@@ -3639,7 +3644,7 @@ async function toggleSubActive(subId){
 }
 async function markSubRenewed(subId){
   const sub = state.subscriptions.find(s => s.id === subId);
-  if(!sub || !sub.nextRenewal || subIsOnce(sub)) return;
+  if(!sub || !sub.nextRenewal || subIsOnce(sub) || subIsLifetime(sub)) return;
   const before = sub.nextRenewal;
   sub.nextRenewal = advanceRenewal(sub.nextRenewal, sub.cycle);
   render();

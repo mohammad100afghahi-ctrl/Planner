@@ -164,7 +164,7 @@ const SECTIONS: Record<string, Section> = {
   subscriptions: {
     table: "subscriptions", label: "اشتراک‌ها", key: "id", order: ["next_renewal", true], search: ["name", "note"],
     about: "Paid subscriptions and their renewal dates.",
-    fields: { name: "text, required", cycle: "'monthly' | 'yearly'", next_renewal: "YYYY-MM-DD", active: "boolean", notify_days_before: "integer", note: "text" },
+    fields: { name: "text, required", cycle: "'monthly' | 'bimonthly' | 'quarterly' | 'semiannual' | 'yearly' | 'once' (ends on next_renewal, no renewal) | 'lifetime' (paid once, never ends; next_renewal is always null)", next_renewal: "YYYY-MM-DD", active: "boolean", notify_days_before: "integer", note: "text" },
   },
   wins: {
     table: "wins", label: "بردها", key: "id", order: ["happened_on", false], search: ["title", "hardship", "why"],
