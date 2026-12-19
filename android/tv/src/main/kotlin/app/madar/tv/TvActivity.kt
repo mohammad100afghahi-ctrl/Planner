@@ -408,7 +408,7 @@ class TvActivity : Activity() {
     val prefs = getSharedPreferences("tv", MODE_PRIVATE)
     if (prefs.getBoolean("overlay_asked", false)) return
     val settings = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
-    // many TVs have no such page; there it's granted once over adb (see PROJECT_CONTEXT.md)
+    // many TVs have no such page; there it's granted once over adb (see docs/tv.md)
     if (settings.resolveActivity(packageManager) == null) return
     prefs.edit { putBoolean("overlay_asked", true) }
     lateinit var p: Panel

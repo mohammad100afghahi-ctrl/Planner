@@ -9,7 +9,7 @@
 #
 # Needs an emulator image with Google Play (medium_phone), booted. Uninstalls the app first (it's a test device).
 # Run it on every release APK before it becomes the one the app updates to: 1.16, 1.17 and 1.19 were blocked
-# on the phone (PROJECT_CONTEXT.md, 2026-12-08). A pass is only today's verdict: a phone that sends the file for
+# on the phone (git history of PROJECT_CONTEXT.md, 2026-12-08). A pass is only today's verdict: a phone that sends the file for
 # Google's security check can get it flagged minutes later (1.17, 1.19, 1.20). «Send for a security check?» (unknown
 # file) is answered «Don't send» and isn't a pass either.
 set -uo pipefail

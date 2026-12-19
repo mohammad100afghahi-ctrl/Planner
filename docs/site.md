@@ -1,0 +1,118 @@
+# سایت — راهنمای کار
+
+**پیش‌نمایش و تست.** `preview_start` با `planner-harness` (پورت ۸۷۷۱) اپ واقعی رو روی
+دادهٔ نمونه باز می‌کنه: `/app?view=<view>` (`&app=android` = مثل اپ نصب‌شده)؛ نوشتن‌ها فقط توی `window.__writes` جمع می‌شن.
+گوشی ۳۷۵×۸۱۲، دسکتاپ از ۱۲۰۰ پیکسل به بالا. هیچ‌وقت با حساب کاربر وارد
+نشو و توی سایت واقعی تابع ذخیره صدا نزن.
+اگه یه بار ریشهٔ harness (`/`) باز شده باشه، service worker روی localhost ثبت می‌شه و فایل‌های قدیمی رو می‌ده: بعد از هر تغییر
+`navigator.serviceWorker.getRegistrations()` ← `unregister()` و `caches.delete` همهٔ کش‌ها، بعد صفحه رو از نو باز کن.
+لمس واقعی (کشیدن، نگه داشتن، اسکرول): Chrome شبیه‌ساز روی `http://10.0.2.2:<پورت>/app` (اونجا SW نیست چون http ـه) با
+`adb shell "input motionevent DOWN x y; sleep 1.2; screencap -p /sdcard/a.png; input motionevent MOVE …; input motionevent UP …"`
+— همه توی یه `adb shell` تا زمان‌بندی درست بمونه؛ خوندن state با `tests/android/cdp.mjs` (فیلتر آدرسش رو عوض کن).
+
+**«پروژه‌ها» (`ui-projects.js`، `sql/projects.sql`، از ۲۰۲۶-۱۲-۱۸).** ایراد، ایده و سؤال پروژه‌های در حال ساخت، جدا از «ایده‌ها» (فکرهای شخصی).
+- نوشتن فقط از کادر خود صفحه‌ست (`projectComposer`: متن، دسته، عکس، میکروفون، «ثبت»)، توی پروژهٔ باز؛ روی گوشی فقط توی مرحلهٔ «تازه».
+  دکمهٔ «نوشتن سریع» و برگه‌اش برداشته شدن (کاربر: با کادر فرقی نداشت). متن نیمه‌کاره توی `state.projectQuick` می‌مونه.
+- جدول‌ها: `projects`، `project_items` (`kind` = bug/idea/question، `stage` = new/ai/done، `note` = چی هنوز مونده)، `project_item_images`.
+  `stage_at` زمان رسیدن به مرحله‌ست (فهرست‌ها با اون مرتب می‌شن؛ trigger هم پرش می‌کنه). پاک شدن پروژه موردها و عکس‌ها رو هم می‌بره (cascade).
+- «کپی برای AI»: موردهای تیک‌خوردهٔ «تازه» به یه متن تبدیل می‌شن (`projectCopyText`) و **فقط اگه کپی موفق بود** می‌رن «دادم به AI»، با واگرد.
+  «هنوز خرابه»/«برگردون» برمی‌گردونه «تازه» و توضیحش توی کپی بعدی هم میاد. عکس‌ها کپی نمی‌شن (توی متن «عکس داره»). جواب سؤال نگه داشته نمی‌شه.
+- گوشی: چیپ پروژه‌ها و یه مرحله در هر لحظه؛ دسکتاپ: سه ستون. زدن دوبارهٔ چیپ پروژهٔ باز = ویرایش/حذفش.
+- MCP: بخش‌های `projects` و `project_items` (اسم پروژه هم به‌جای `project_id` قبوله). از بریف و اعلان‌ها بیرونه (زمان‌دار نیست).
+
+**جدول تازه.**
+1. ستون `user_id uuid default auth.uid()` + `enable row level security` + policy
+   «owner only»: `user_id = (select auth.uid())` برای `authenticated`.
+2. `grant select, insert, update, delete` به `authenticated` (نه anon) و به `service_role`
+   (edge functionها). جای خالی grant = خطای 42501 بی‌صدا.
+3. `alter publication supabase_realtime add table …` + یه `registerRealtimeSync` در index.html.
+4. policy محدودکنندهٔ «ai only via mcp» (یا «no ai» اگه هوش مصنوعی‌ها نباید ببینن) طبق
+   `sql/mcp_security.sql`.
+5. پشتیبان: جدول توی `private.backup_tables()` (بعد از والدهاش) با `create or replace`،
+   + برچسب در `BACKUP_TABLE_LABELS` و شمارش در `currentBackupCounts`. اگه پشتیبان‌های
+   قدیمی می‌شکنن، `version` در `private.backup_payload` بالا بره.
+6. MCP: بخش در `SECTIONS` (و hooks) در `madar-mcp/index.ts`؛ کلید غیر `id` → `PK`.
+7. شِما در `sql/<بخش>.sql`؛ اعمال با `apply_migration`.
+
+**نوشتن داده.** نوشتن‌ها خوش‌بینانه‌ن (اول state و render). شکست: `persist(promise,
+{message, rollback})` برای یه نوشتن ساده، وگرنه `writeFailed(label, error)` که
+`scheduleReconcile()` رو صدا می‌زنه. هیچ مسیر شکستی مستقیم `loadAll()` صدا نزنه (حلقه).
+
+**حذف با واگرد.** از state بردار، جاش و وابسته‌هاش رو نگه دار، `showUndoToast(msg, undoFn)`،
+و حذف واقعی با `deferDelete(pendingXTimers, id, async () => { delete pendingXTimers[id]; … })`
+(پنج ثانیه، یا همون لحظه که اپ می‌ره پس‌زمینه). واگرد: `clearTimeout(pendingXTimers[id]); delete
+pendingXTimers[id];` — هر دو خط لازمن، وگرنه موقع رفتن به پس‌زمینه حذف واگردشده هم فرستاده می‌شه.
+نمونه: `deletePurchase`، `deleteSubscription`، `deleteTag`.
+
+**ظاهر.** کارت: `bg-slate-900 border-slate-800 rounded-2xl`؛ برچسب بخش: `text-[10px]
+font-black text-slate-600`؛ حالت فعال: `bg-indigo-500/10 text-indigo-400
+border-indigo-500/20`. `indigo` = رنگ تأکید پوسته (زرشکی در «مدار»)، `slate` = خنثی.
+رنگ‌ها: `tools/themes.py` → `themes.css`؛ نگاشت کلاس‌ها در `tools/tailwind-build.html`.
+پوسته (`skins.css`): از ۲۰۲۶-۱۲-۱۹ فقط «برجسته» (کلاسیک و شیشه‌ای و انتخابش در تنظیمات حذف شدن؛ خواستهٔ کاربر).
+قانون‌هاش با `:root` شروع می‌شن (همون وزن `[data-skin]` قبلی). فقط سطح، گوشه، سایه و دکمه — هیچ padding/width/margin/حاشیهٔ
+ضخیم‌تر (نوار زرشکی کنار ردیف‌ها سایهٔ داخلیه، نه حاشیه). ردیف تازه‌ای که باید نوار بگیره، کلاسش به فهرست اون قانون اضافه بشه
+(مثل `.tv-task`). نسخهٔ بومی همین ظاهر: ویجت‌ها (`drawable/widget_*`) و پنجره‌های اپ تلویزیون (`Ui.card`، `Ui.ringed(…, edge)`).
+آیکون Font Awesome 6.4، فونت وزیرمتن، متن فارسی خودمونی. letter-spacing روی فارسی نه.
+**جهت متن کاربر:** هر جا متنی که کاربر نوشته نشون داده یا تایپ می‌شه `dir="auto"` بذار؛ خود مرورگر با `auto` اولین حرف رو نگاه
+می‌کنه و «CrewAI یه …» رو چپ‌به‌راست و به‌هم‌ریخته می‌کرد. `settleTextDir` (ui-shell.js، با MutationObserver) همهٔ `dir="auto"`ها رو
+عوض می‌کنه: یه حرف فارسی هم باشه راست‌به‌چپ، فقط لاتین چپ‌به‌راست؛ متن چندخطی (`whitespace-pre-line`) خط به خط؛ کادر تایپ موقع تایپ.
+ویجت‌های اپ همین رو با `android:textDirection="anyRtl"` دارن (۲۰۲۶-۱۲-۱۷).
+
+**اعلان‌ها (send-push).** cron `daily-push-digest` ساعت ۸ بغداد → `digestFor()`؛ actionهای
+جدا برای انگلیسی و هوشاور. شاخهٔ cron باید action ناشناخته رو رد کنه، وگرنه هر تیک خلاصهٔ
+صبح می‌فرسته. کلیدهای VAPID توی دیتابیس‌ان؛ هیچ‌وقت محلی نخونشون.
+از ۲۰۲۶-۱۱-۲۸ قاعده اینه: **فقط چیزی که ساعت مشخص داره یا از دست دادنش هزینه داره زنگ می‌زنه؛ بقیه
+می‌ره توی صفحهٔ «بریف».** صبح فقط یه اعلان «مدار — بریف امروز» (فوری‌ترین ردیف + خط «مادر» + «و N
+مورد دیگه»، با زدن صفحهٔ بریف باز می‌شه). اشتراک فقط روز هشدار خودش اعلان جدا داره؛ استریک فقط ۲۱؛
+پشتیبان اعلان نداره. انگلیسی، یادآوری تسک و تایمر دست نخوردن. هر دادهٔ زمان‌دار تازه = یه ردیف در
+`briefSections` و همون ردیف در `digestFor`. اعلان تازه فقط با همین قاعده اضافه بشه.
+
+**یادآوری.** دو منبع داره و فقط همین دو تا: `tasks.reminder_at` (یه بار) و `recurring_templates.reminder_time` (هر هفته). کار تکراری
+**تا روز خودش (یا لحظهٔ زنگش) هیچ ردیفی توی `tasks` نداره**، پس هر جایی که «یادآوری‌ها» یا «کارهای بعدی» رو نشون می‌ده باید نوبت‌های
+نیومده رو از خود قالب هم بخونه: `upcomingTurns` / `remindersToday` در task-reminders.js، `reminders-today.ts` در send-push و
+`comingTurns` در `madar-mcp/reminders.ts`. ساعت بی‌منطقه = ساعت بغداد. عوض شدن روز تسک، یادآوریِ همون روز رو با خودش می‌بره
+(trigger `follow_task_date_reminder`). بعد از هر تغییر توی این مسیرها: `node tests/reminders/check.mjs` (و اگه trigger عوض شد
+`tests/reminders/trigger.sql`).
+
+**زنگ یادآوری (اپ اندروید، `android/…/alarm/`).** هر یادآوری از دو راه به گوشی می‌رسه و یه بار زنگ می‌زنه: (۱) `alarms` توی snapshot ویجت
+(`reminderAlarms` در task-reminders.js ← `widgetSnapshot`)، که اپ برای نزدیک‌ترینش یه `setAlarmClock` می‌ذاره، پس بی‌اینترنت و بعد از ریستارت هم
+زنگ می‌زنه؛ صفحهٔ پنهان ویجت‌ها (ساعتی، نیمه‌شب و ده دقیقه قبل از زنگ) تازه‌ش می‌کنه، حتی اگه هیچ ویجتی گذاشته نشده. (۲) push سر ساعت
+send-push (`at` + urgency high؛ sw.js اون رو `timestamp` اعلان می‌کنه): `NotifyService` اعلانی رو که tagش `medar-task-` داره نشون نمی‌ده و زنگش
+رو می‌زنه. یکی بودنِ دو گزارش با عنوان و زمان (`AlarmRules`، تست JVM داره). زنگ = `RingService` (صدای زنگ ساعت گوشی روی صدای آلارم) +
+`RingActivity` روی صفحهٔ قفل؛ فقط «تأیید» قطعش می‌کنه و اسنوز نداره. اعلان‌های دیگه دست نمی‌خورن.
+
+**هوشاور.** تمرین تازه = `hooshavar-<اسم>.js` با `hooshavarRegister({id, order, load,
+gate?, card, overlay?, summary?})` + `sql/hooshavar_<اسم>.sql` (خط‌های «حذف تمرین» بالاش)
++ یه `<script>` در index.html + فهرست کش sw.js + SOURCES در tools/tailwind-build.html.
+اعلانش در `send-push/hooshavar-<اسم>.ts` با یه import و یه خط action (نمونه: `hooshavar-night.ts` روی cron هر دقیقهٔ
+`tasks`، با `pushed_day` در جدول تنظیمات خودش تا روزی یه بار بشه). خوندن از MCP: بخش readOnly در SECTIONS + PK اگه کلیدش
+`(user_id, day)` ـه + policy «ai only via mcp» روی جدول (تنظیماتش «no ai»). تمرین‌ها با
+رویدادهای document به هم وصل می‌شن (مثلاً `hv-morning-done` که با لنگر صبح رفت).
+کنار گذاشتن تمرین با «داده‌ها بمونن»: فایل و خط‌هاش حذف، اعلان/cron برداشته، جدول‌ها می‌مونن ولی
+از MCP بیرون و policy «no ai» (نمونه: ۲۰۲۶-۱۱-۲۸ در تاریخچه).
+
+**جاهایی که منطق دو جا تکرار شده (هر دو رو با هم عوض کن).**
+- انتخاب مورد روز «مادر»: `motherItemForDay` در index.html و در send-push.
+- روزهای کلاس انگلیسی: اپ و send-push.
+- انگلیسی «جدول عادت»: روز استراحت (rest_day) در اپ و englishFor در send-push؛ «انجام‌شده» (جلسه‌ها + نسخهٔ حداقل با هر دو تیک) در computeStreak و streakState.
+- تایمر «جلسهٔ امروز»: اپ (enFinishSession) و send-push (englishTimerRun روی cron هر دقیقهٔ task-reminders) — هر کدوم اول ببندش زنگ می‌زنه.
+- ظرفیت روزانه: `dailyCapacity()` در index.html و `proposeWeek` در generate-ai-report.
+- ردیف‌های «بریف»: `briefSections` در ui-today.js و `digestFor` در send-push (اعلان صبح ردیف‌ها رو می‌شمره).
+- تمام شدن تسک → `syncHomeJobsFromTask` (تعمیر/نگهداری وصل‌شده).
+
+
+**مرور هفته (پنهان از ۲۰۲۶-۱۱-۰۵).** برگردوندن: `WEEKLY_REVIEW_VISIBLE = true` در
+ui-shell.js و `cron.alter_job(2, active := true)`. پرس‌وجوهای تازهٔ سرور روی تسک‌های باز
+باید `.is("shelved_at", null)` داشته باشن.
+
+**تصمیم‌های کاربر دربارهٔ بخش‌ها (بدون پرسیدن اضافه‌شون نکن).**
+- انگلیسی: تمرین داخل مدار رد شد — تمرین روزانهٔ ساخت هوش مصنوعی، فلش‌کارت مرور فاصله‌دار،
+  خلاصه برای معلم. ریز کارها دستی‌ان (تقسیم هوشمند حذف شد).
+- تعمیرات خونه: عکس و دفترچهٔ آدرس استادکارها «فعلاً نه» — شاید بعداً.
+- مرور هفته: اگه برگشت و واقعاً استفاده شد، ایده‌هایی که کاربر پسندید به ترتیب فاز:
+  فاز ۲ — اعلان یک‌خطی شبانه، چراغ راهنمای هر حوزه، نمودار روند ۸ هفته، دیوار شواهد
+  «تونستم»، زنجیرهٔ تعهد؛ فاز ۳ — آزمایش هفتگی، ثبت انرژی، نامهٔ ماهانه، گفتگو با داده‌ها.
+  هر فاز فقط بعد از اینکه فاز قبلی واقعاً استفاده شد.
+
+**نسخهٔ supabase-js** قفل‌شده با SRI در index.html، oauth-consent.html و sw.js؛ برای
+به‌روزرسانی هر سه + `CACHE_NAME`.
