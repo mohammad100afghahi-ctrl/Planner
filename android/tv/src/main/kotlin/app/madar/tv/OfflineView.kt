@@ -35,11 +35,7 @@ class OfflineView(context: Context, retryMs: Long) : FrameLayout(context) {
       addView(ui.text(context.getString(R.string.app_name), 18f, 0xEBFFFFFF.toInt(), weight = 900))
     }
     val tile = FrameLayout(context).apply {
-      background = GradientDrawable().apply {
-        setColor(Ui.CARD)
-        cornerRadius = ui.dp(22).toFloat()
-        setStroke(ui.dp(1), Ui.BORDER)
-      }
+      background = ui.card(12)
       addView(
         ImageView(context).apply { setImageResource(R.drawable.glyph_wifi_off) },
         FrameLayout.LayoutParams(ui.dp(34), ui.dp(34), Gravity.CENTER),

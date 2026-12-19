@@ -119,7 +119,7 @@ function tvTaskRow(t){
     : overdue ? 'bg-rose-500/5 border-rose-500/10' : 'bg-slate-800/40 border-slate-800';
   return `
     <button type="button" data-tvnav="tasks" onclick="toggleTaskDone('${t.id}', event)" aria-label="${t.done ? 'برگرداندن' : 'انجام شد'}"
-      class="tv-focus w-full flex items-center gap-4 px-4 py-3 rounded-2xl border ${card} text-right">
+      class="tv-task tv-focus w-full flex items-center gap-4 px-4 py-3 rounded-2xl border ${card} text-right">
       ${box}
       <span class="flex-1 min-w-0">
         <span class="block text-lg font-bold ${t.done ? 'text-slate-500 line-through' : 'text-slate-200'} truncate" dir="auto">${esc(t.title)}</span>

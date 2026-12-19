@@ -108,13 +108,28 @@ class Ui(private val context: Context) {
   }
 
   /**
+   * A card in the site's one skin, «برجسته» (skins.css): solid, its edge one step lighter than the page,
+   * standing on a dark ledge 2 below it (the site's `0 2px 0` shadow). The ledge is inside the view's
+   * bounds, so nothing around it moves.
+   */
+  fun card(radius: Int, fill: Int = CARD) = LayerDrawable(arrayOf(shape(LEDGE, 0, dp(radius).toFloat()), shape(fill, EDGE, dp(radius).toFloat()))).apply {
+    setLayerInset(0, 0, dp(2), 0, 0)
+    setLayerInset(1, 0, 0, 0, dp(2))
+  }
+
+  /**
    * The site's .tv-focus on a native control: its face is [RING] in from the edge, and the one the
    * remote is on gets the crimson ring round it (3 wide, 2 off the face), as on the dashboard.
+   * [edge]: the «برجسته» button's darker bottom edge (3 deep) under the face.
    */
-  fun ringed(fill: Int, line: Int, radius: Int) = StateListDrawable().apply {
+  fun ringed(fill: Int, line: Int, radius: Int, edge: Int = 0) = StateListDrawable().apply {
     val r = dp(radius).toFloat()
     val inset = dp(RING)
-    fun face() = InsetDrawable(shape(fill, line, r), inset)
+    fun face() = InsetDrawable(
+      if (edge == 0) shape(fill, line, r)
+      else LayerDrawable(arrayOf(shape(edge, 0, r), shape(fill, line, r))).apply { setLayerInset(1, 0, 0, 0, dp(3)) },
+      inset,
+    )
     val ring = GradientDrawable().apply {
       setColor(Color.TRANSPARENT)
       cornerRadius = r + inset
@@ -124,14 +139,14 @@ class Ui(private val context: Context) {
     addState(intArrayOf(), face())
   }
 
-  /** The TV page's buttons: rounded-2xl, font-black; crimson for the one that does it, slate-950 for the rest. */
+  /** The TV page's buttons: rounded-2xl («برجسته»: 12), font-black; crimson with its darker edge for the one that does it, slate-950 for the rest. */
   fun tvButton(label: String, primary: Boolean, size: Float = 16f, onClick: () -> Unit) =
     text(label, size, if (primary) WHITE else TEXT_400, center = true, weight = 900).apply {
       gravity = Gravity.CENTER
       maxLines = 1
       val ring = dp(RING)
       minHeight = dp(52) + 2 * ring
-      background = ringed(if (primary) CRIMSON else PAGE, if (primary) 0 else BORDER, 16)
+      background = ringed(if (primary) CRIMSON else PAGE, if (primary) 0 else BORDER, 12, if (primary) CRIMSON_EDGE else 0)
       setPadding(dp(18) + ring, dp(12) + ring, dp(18) + ring, dp(12) + ring) // after the background, which brings its own
       isFocusable = true
       isClickable = true
@@ -160,6 +175,11 @@ class Ui(private val context: Context) {
     const val TEXT_400 = 0xFFD4D4D8.toInt()
     const val TEXT_700 = 0xFF96969C.toInt()
     const val FOCUS = 0xFFE24E50.toInt() // the ring: indigo-500 (crimson)
+    // «برجسته» (skins.css): a card's edge (b-slate-900), the ledge under it, a field's edge (b-slate-700), the main button's bottom edge (indigo-800)
+    const val EDGE = 0xFF232328.toInt()
+    const val LEDGE = 0x73000000
+    const val FIELD_EDGE = 0xFF46464D.toInt()
+    const val CRIMSON_EDGE = 0xFF5C0B14.toInt()
 
     /** How far a [ringed] face sits in from its view's edge. */
     const val RING = 5

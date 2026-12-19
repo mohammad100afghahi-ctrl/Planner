@@ -233,7 +233,7 @@
       android:theme="@style/Theme.Madar.Ring"
       android:turnScreenOn="true" />
 
-    <!-- the home-screen widgets (widget/), in the «شیشه‌ای» skin. All but «قفل» show the site, from
+    <!-- the home-screen widgets (widget/), in the site's one skin, «برجسته». All but «قفل» show the site, from
          the open app or from a hidden page of the site run in the background (widget/WidgetPage). -->
     <receiver
       android:name=".widget.TodayWidget"

@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.Dialog
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.text.InputType
 import android.text.method.PasswordTransformationMethod
@@ -49,11 +48,7 @@ class Panel(private val a: Activity, @DrawableRes glyph: Int, label: String) {
   private val card = LinearLayout(a).apply {
     orientation = LinearLayout.VERTICAL
     layoutDirection = View.LAYOUT_DIRECTION_RTL
-    background = GradientDrawable().apply {
-      setColor(Ui.CARD)
-      cornerRadius = ui.dp(24).toFloat()
-      setStroke(ui.dp(1), Ui.BORDER)
-    }
+    background = ui.card(16) // .tv-modal-card: rounded-3xl in «برجسته»
     setPadding(ui.dp(32), ui.dp(28), ui.dp(32), ui.dp(32))
     clipToPadding = false // the rings round the fields and buttons reach into the padding
     clipChildren = false
@@ -85,7 +80,7 @@ class Panel(private val a: Activity, @DrawableRes glyph: Int, label: String) {
     val ring = ui.dp(Ui.RING)
     head.addView(ui.text(label, 13f, Ui.TEXT_400, center = true, weight = 800).apply {
       gravity = Gravity.CENTER
-      background = ui.ringed(Color.TRANSPARENT, Ui.BORDER, 12)
+      background = ui.ringed(Color.TRANSPARENT, Ui.BORDER, 10)
       setPadding(ui.dp(12) + ring, ui.dp(6) + ring, ui.dp(12) + ring, ui.dp(6) + ring)
       isFocusable = true
       isClickable = true
@@ -123,7 +118,7 @@ class Panel(private val a: Activity, @DrawableRes glyph: Int, label: String) {
       setHintTextColor(Ui.TEXT_700)
       textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
       textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-      background = ui.ringed(Ui.PAGE, Ui.BORDER, 16)
+      background = ui.ringed(Ui.PAGE, Ui.FIELD_EDGE, 12) // the skin's field: slate-950 with the b-slate-700 edge
       setPadding(ui.dp(18) + ring, ui.dp(10) + ring, ui.dp(18) + ring, ui.dp(10) + ring)
       setOnEditorActionListener { _, id, _ ->
         if (id == EditorInfo.IME_ACTION_DONE && !isBusy) go?.invoke()
@@ -173,7 +168,7 @@ class Panel(private val a: Activity, @DrawableRes glyph: Int, label: String) {
       val v = LinearLayout(a).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
-        background = ui.ringed(Ui.PAGE, Ui.BORDER, 16)
+        background = ui.ringed(Ui.PAGE, Ui.BORDER, 12)
         setPadding(ui.dp(12) + ring, ui.dp(16) + ring, ui.dp(12) + ring, ui.dp(16) + ring)
         isFocusable = true
         isClickable = true

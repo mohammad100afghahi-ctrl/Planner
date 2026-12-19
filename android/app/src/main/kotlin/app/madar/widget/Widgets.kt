@@ -34,7 +34,7 @@ import java.time.ZoneId
 import kotlin.math.ceil
 
 /**
- * Draws the six home-screen widgets, in the «شیشه‌ای» skin (res/drawable/widget_glass and friends).
+ * Draws the six home-screen widgets, in the site's one skin, «برجسته» (res/drawable/widget_card and friends).
  * Everything but «قفل» comes from the site's snapshot (WidgetStore), with the ticks not yet carried
  * laid over it; «قفل» is the phone's own (LockStore) and only shows, it never changes a thing.
  * «مادر» is never here.
@@ -223,6 +223,7 @@ object Widgets {
 
   private fun taskRow(c: Context, t: Task) = RemoteViews(c.packageName, R.layout.widget_task_row).apply {
     setImageViewResource(R.id.box, if (t.done) R.drawable.widget_tick_done else R.drawable.widget_tick_open)
+    setInt(R.id.row, "setBackgroundResource", if (t.done) R.drawable.widget_row_done else R.drawable.widget_row) // done: the skin's bar goes grey
     setContentDescription(R.id.tick, if (t.done) "انجام شده — دوباره بزن تا برگرده" else "انجام شد")
     // done: struck through and faint, like the site's list
     setTextViewText(R.id.title, if (t.done) SpannableString(t.title).apply { setSpan(StrikethroughSpan(), 0, length, 0) } else t.title)

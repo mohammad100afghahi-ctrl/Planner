@@ -219,6 +219,6 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
   .voice-bars i { transition: none; }
 }
 
-/* «پروژه‌ها»: the «کپی برای AI» bar floats over the cards, so it stays solid in every skin
-   (no bg-slate class: the glass skin would make it see-through) */
+/* «پروژه‌ها»: the «کپی برای AI» bar floats over the cards, so it stays solid
+   (no bg-slate class, so the skin's card rule leaves it alone) */
 .project-bar { background-color: rgb(var(--c-slate-900)); border-color: rgb(var(--c-indigo-500) / .35); }

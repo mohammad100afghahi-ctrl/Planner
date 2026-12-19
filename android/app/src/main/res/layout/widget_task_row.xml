@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- one task: its tick box (tap = done, tap again = not done) and its title (tap = open مدار) -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/row"
   android:layout_width="match_parent"
   android:layout_height="46dp"
   android:background="@drawable/widget_row"

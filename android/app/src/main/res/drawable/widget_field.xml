@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- the add sheet's text field: the skin's input (darker well, white edge, crimson when focused) -->
+<!-- the add sheet's text field: the skin's input, «برجسته» (slate-950, the b-slate-700 edge, crimson indigo-500 when focused) -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
   <item android:state_focused="true">
     <shape android:shape="rectangle">
-      <corners android:radius="14dp" />
-      <solid android:color="#33000000" />
-      <stroke android:width="1dp" android:color="#B38E101C" />
+      <corners android:radius="10dp" />
+      <solid android:color="#131316" />
+      <stroke android:width="1dp" android:color="#BC1C28" />
     </shape>
   </item>
   <item>
     <shape android:shape="rectangle">
-      <corners android:radius="14dp" />
-      <solid android:color="#33000000" />
-      <stroke android:width="1dp" android:color="#1FFFFFFF" />
+      <corners android:radius="10dp" />
+      <solid android:color="#131316" />
+      <stroke android:width="1dp" android:color="#46464D" />
     </shape>
   </item>
 </selector>

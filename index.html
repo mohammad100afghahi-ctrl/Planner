@@ -13,20 +13,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="مدار">
 <script>
-/* پوسته (skins.css): قبل از هر CSS روی <html data-skin> می‌شینه تا صفحه یه لحظه هم با پوستهٔ
-   اشتباه دیده نشه. پوسته فقط شکل و عمق اجزاست، رنگ‌ها همیشه همون سیاه و زرشکی‌ان.
-   انتخاب مال همین دستگاهه (مثل ترتیب تب‌ها)، توی localStorage. medar-theme کلید پوسته‌های
-   رنگی حذف‌شده‌ست (نیمه‌شب/کاغذی، ۲۰۲۶-۱۱-۲۷) و پاک می‌شه.
-   اپ تلویزیون (MadarTV) صفحهٔ تنظیمات نداره و پوستهٔ «شیشه‌ای» می‌پوشه (خواستهٔ کاربر، ۲۰۲۶-۱۲-۰۳). */
-const SKIN_KEY = 'medar-skin';
-const SKIN_IDS = ['classic', 'glass', 'bold'];
-function applySkin(id){
-  if(!SKIN_IDS.includes(id)) id = 'classic';
-  document.documentElement.dataset.skin = id;
-  return id;
-}
-const SKIN_DEFAULT = /MadarTV\//.test(navigator.userAgent) ? 'glass' : 'classic';
-try{ localStorage.removeItem('medar-theme'); applySkin(localStorage.getItem(SKIN_KEY) || SKIN_DEFAULT); }catch(_e){ applySkin(SKIN_DEFAULT); }
+/* ظاهر مدار فقط یکیه: «برجسته» (skins.css)، روی گوشی، دسکتاپ و تلویزیون (خواستهٔ کاربر، ۲۰۲۶-۱۲-۱۹).
+   کلید پوسته‌های قدیمی («کلاسیک»/«شیشه‌ای»: medar-skin) و پوسته‌های رنگی (medar-theme) پاک می‌شن. */
+try{ localStorage.removeItem('medar-theme'); localStorage.removeItem('medar-skin'); }catch(_e){}
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -382,7 +371,7 @@ global.jalaali = {
 };
 })(window);
 </script>
-<!-- themes.css: the colour variables ui.css and tailwind.css read; skins.css: the skins (shape and depth only).
+<!-- themes.css: the colour variables ui.css and tailwind.css read; skins.css: the one skin, «برجسته» (shape and depth only).
      ui.css first, like the reference pages: their own <style> comes before the Tailwind output -->
 <link rel="stylesheet" href="./themes.css">
 <link rel="stylesheet" href="./ui.css">

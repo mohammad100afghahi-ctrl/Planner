@@ -80,11 +80,7 @@ object TvCard {
       orientation = LinearLayout.HORIZONTAL
       layoutDirection = View.LAYOUT_DIRECTION_RTL
       gravity = Gravity.CENTER_VERTICAL
-      background = GradientDrawable().apply {
-        setColor(0xF21B1B1F.toInt())
-        cornerRadius = ui.dp(24).toFloat()
-        setStroke(ui.dp(1), 0xFF34343B.toInt())
-      }
+      background = ui.card(16, 0xF21B1B1F.toInt()) // .tv-notice in «برجسته»
       setPadding(ui.dp(18), ui.dp(16), ui.dp(18), ui.dp(16))
       addView(badge, LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)).apply { marginEnd = ui.dp(14) })
       addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
