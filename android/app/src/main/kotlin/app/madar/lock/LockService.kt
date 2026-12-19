@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Rect
 import android.os.Build
+import app.madar.BuildConfig
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -159,11 +160,18 @@ class LockService : AccessibilityService() {
     var browserUp = false
     var noRoot = false
     val shown = ArrayList<String>()
-    for (w in appWindows()) {
-      val root = runCatching { w.root }.getOrNull()
+    val wins = appWindows().map { it to runCatching { it.root }.getOrNull() }
+    browserWindows = wins.count { (_, r) -> r?.packageName?.toString() in browsers }
+    // The install question on top (Madar's own update, most of all) is a dialog: going home or covering the window
+    // behind it took the question away too. While it is up nothing behind it can be used, and it is watched itself.
+    // Only what lies under it: an app beside it (split screen) stays closed.
+    val asking = wins.firstOrNull { (w, r) -> w.isActive && r?.packageName?.toString() in Guard.installers }
+      ?.let { (w, _) -> Rect().also { w.getBoundsInScreen(it) } }
+    for ((w, root) in wins) {
       if (root == null) { noRoot = true; continue }
       val pkg = root.packageName?.toString() ?: continue
       if (pkg in browsers) browserUp = true
+      if (asking != null && pkg !in Guard.installers && Rect().also { w.getBoundsInScreen(it) }.contains(asking)) { seen += w.id; continue }
       seen += w.id
       if (pkg in webApps) learn(w, pkg)
       val host = if (pkg in browsers) browserHost(w, root, pkg) else null
@@ -178,7 +186,9 @@ class LockService : AccessibilityService() {
       stop(w, root, pkg, hit, covers)
     }
     lastShown = shown
-    if (!browserUp) MadarTab.noBrowserWindow() // Madar's page isn't up, whatever the browser last said
+    // Madar's page isn't up, whatever the browser last said; not when a window couldn't be read — often the
+    // browser's own, for a moment, and the page left up then was closed, as the browser says nothing more
+    if (!browserUp && !noRoot && asking == null) MadarTab.noBrowserWindow()
     lastHost.keys.retainAll(seen)
     tries.keys.retainAll(seen)
     lastLimited = limited.toList()
@@ -190,7 +200,7 @@ class LockService : AccessibilityService() {
   /** An app's time on screen that tells what the user reaches for (Usage): not Madar, its page or what is always open. */
   private fun counts(w: AccessibilityWindowInfo, pkg: String): Boolean {
     if (pkg == packageName || pkg !in labels || pkg in essentials) return false
-    return pkg !in browsers || !(MadarTab.onScreen(pkg) || inMadarTask(w, pkg))
+    return pkg !in browsers || !(MadarTab.onScreen(pkg) || inMadarTask(w, pkg) || madarTaskShown(pkg))
   }
 
   private fun appWindows(): List<AccessibilityWindowInfo> {
@@ -242,8 +252,10 @@ class LockService : AccessibilityService() {
   private fun openInPhoneLock(w: AccessibilityWindowInfo, root: AccessibilityNodeInfo, pkg: String, isBrowser: Boolean, host: String?): Boolean {
     if (isBrowser) {
       if (pkg in LockStore.alwaysOpen(this)) return true
-      if (host != null) return false
-      return MadarTab.onScreen(pkg) || inMadarTask(w, pkg) || pageTitle(w, root) == getString(R.string.app_name)
+      // Madar's own site in its own task: the page shows an address when the browser couldn't check the site's link
+      // to the app for a moment (a bad network) — still Madar
+      if (host != null) return host == madarHost && (inMadarTask(w, pkg) || madarTaskShown(pkg))
+      return MadarTab.onScreen(pkg) || inMadarTask(w, pkg) || madarTaskShown(pkg) || pageTitle(w, root) == getString(R.string.app_name)
     }
     // parts of the system with no icon of their own (permission questions, file pickers…) stay
     return pkg in essentials || pkg in LockStore.alwaysOpen(this) || pkg !in labels
@@ -265,6 +277,22 @@ class LockService : AccessibilityService() {
       runCatching { t.taskInfo.let { it.taskId == id && it.topActivity?.packageName == pkg } }.getOrDefault(false)
     }
   }
+
+  /**
+   * Where the window doesn't say its task (some phones) and the browser's word was lost (Madar restarted, an update):
+   * one of Madar's own tasks shows this browser and is on screen, and it is the only window of the browser there is —
+   * a second one (split screen, a pop-up) could be anything.
+   */
+  private fun madarTaskShown(pkg: String): Boolean {
+    if (Build.VERSION.SDK_INT < 31 || browserWindows != 1) return false
+    val am = getSystemService(ActivityManager::class.java) ?: return false
+    return am.appTasks.any { t ->
+      runCatching { t.taskInfo.let { it.isVisible && it.topActivity?.packageName == pkg } }.getOrDefault(false)
+    }
+  }
+
+  private var browserWindows = 0
+  private val madarHost by lazy { Sites.host(BuildConfig.SITE_URL) }
 
   /** The window's task, read from its description (see [inMadarTask]); null where it isn't given. */
   private fun taskOf(w: AccessibilityWindowInfo): Int? {

@@ -13,9 +13,12 @@ import app.madar.R
  * service off, force-stop or remove the app are closed like any other closed app.
  */
 object Guard {
+  /** The system's install and uninstall question: Madar's own updates come through it. */
+  val installers = setOf("com.google.android.packageinstaller", "com.android.packageinstaller", "com.samsung.android.packageinstaller")
+
   private val pages = listOf(
     "com.android.settings", "com.samsung.accessibility", "com.samsung.android.lool", "com.samsung.android.sm",
-    "com.google.android.packageinstaller", "com.android.packageinstaller", "com.samsung.android.packageinstaller",
+    *installers.toTypedArray(),
     "com.google.android.permissioncontroller", "com.android.permissioncontroller",
   )
 
