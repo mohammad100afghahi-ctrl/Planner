@@ -352,3 +352,192 @@ function sessSection(mobile){
       <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6">${sessBody()}</div>
     </section>`;
 }
+
+/* ---------- «صندوق رمزدار» (vault.js، sql/vault.sql، docs/security.md مرحلهٔ ۲) ----------
+   Making it: a رمز twice → the device makes the key and its two sealed copies →
+   the «کلید نجات» shown once, and nothing is kept until its last four letters are
+   typed back (proof it was written down) → vault_init. Then every locked section
+   still in the open on the server is sealed (vaultSealSoon).
+   A device that hasn't opened it shows «باز کن» (here and in place of a locked
+   page); «رمز یادم نیست» opens it with the کلید نجات and sets a new رمز. */
+const vaultUi = { step:'', pass:'', pass2:'', old:'', rec:'', confirm:'', busy:false, error:'', made:null };
+function vaultUiReset(step){
+  Object.assign(vaultUi, { step: step || '', pass:'', pass2:'', old:'', rec:'', confirm:'', busy:false, error:'', made:null });
+  render();
+}
+const vaultLockedNames = () => [...new Set(Object.values(VAULT_FIELDS).map(s => s.label).filter(Boolean))];
+function vaultPassProblem(p, p2){
+  if(vaultNormPass(p).length < VAULT_MIN_PASS) return `رمز صندوق دست‌کم ${toFaDigits(VAULT_MIN_PASS)} حرفه؛ یه جملهٔ کوتاه بهتر از یه کلمه‌ست.`;
+  if(vaultNormPass(p) !== vaultNormPass(p2)) return 'دو بار یکی نیست.';
+  return '';
+}
+function vaultFail(msg){ vaultUi.busy = false; vaultUi.error = msg; render(); }
+const vaultNoNet = () => !navigator.onLine && (vaultFail('اول اینترنت رو وصل کن.'), true);
+
+async function vaultMakeStart(){
+  if(vaultUi.busy) return;
+  const bad = vaultPassProblem(vaultUi.pass, vaultUi.pass2);
+  if(bad) return vaultFail(bad);
+  vaultUi.busy = true; vaultUi.error = ''; render();
+  try{
+    vaultUi.made = await vaultCreate(vaultUi.pass);
+    Object.assign(vaultUi, { step:'recovery', pass:'', pass2:'', confirm:'', busy:false });
+    render();
+    focusEl('vault-confirm');
+  }catch(e){
+    console.error('vault create', e && e.message);
+    vaultFail('ساخته نشد — صفحه رو دوباره باز کن و امتحان کن.');
+  }
+}
+function vaultCopyRecovery(){
+  if(vaultUi.made) copyText(vaultUi.made.recovery, 'کلید نجات کپی شد — یه جای امن بذارش و بعد از کلیپ‌بورد پاکش کن.');
+}
+async function vaultMakeFinish(){
+  const m = vaultUi.made;
+  if(!m || vaultUi.busy) return;
+  const typed = toEnDigits(vaultUi.confirm || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+  if(typed.slice(-4) !== m.recovery.slice(-4)) return vaultFail('چهار حرف آخر کلید نجات با این نمی‌خونه — از روی جایی که نوشتیش نگاه کن.');
+  if(vaultNoNet()) return;
+  vaultUi.busy = true; vaultUi.error = ''; render();
+  const { error } = await sb.rpc('vault_init', { p_pass_salt:m.row.pass_salt, p_pass_iter:m.row.pass_iter,
+    p_pass_wrap:m.row.pass_wrap, p_rec_wrap:m.row.rec_wrap, p_check_value:m.row.check_value });
+  if(error){
+    console.error('vault init', error.message);
+    if(/exists/.test(error.message || '')){ vaultUiReset(); await vaultLoad(); render(); return showSaveError('روی یه دستگاه دیگه صندوق ساخته شده — با رمز همون بازش کن.'); }
+    return vaultFail('ساخته نشد — اینترنتت رو چک کن و دوباره بزن.');
+  }
+  await vaultKeep({ ...m.row, user_id:vault.uid }, m.key);
+  Object.keys(VAULT_FIELDS).forEach(t => vault.plainSeen.add(t));
+  vaultUiReset();
+  const names = vaultLockedNames();
+  showInfoToast(names.length ? `صندوق ساخته شد. از این به بعد «${names.join('» و «')}» فقط قفل‌شده روی سرور می‌ره.` : 'صندوق ساخته شد.');
+  vaultSealSoon();
+}
+// this device opened it: read everything again, now openable
+function vaultOpened(toast){
+  vaultUiReset();
+  showInfoToast(toast);
+  loadAll();
+}
+async function vaultUnlock(){
+  if(vaultUi.busy || !vault.row || !vaultUi.pass) return;
+  vaultUi.busy = true; vaultUi.error = ''; render();
+  try{
+    const key = await vaultUnlockByPass(vault.row, vaultUi.pass);
+    await vaultKeep(vault.row, key);
+  }catch(_e){
+    return vaultFail('رمز صندوق درست نیست — حروف و فاصله‌ها رو یه بار دیگه نگاه کن.');
+  }
+  vaultOpened('صندوق روی این دستگاه باز شد.');
+}
+// a new رمز from the old one (open) or from the کلید نجات (forgot): only the رمز copy changes
+async function vaultNewPass(byRecovery){
+  if(vaultUi.busy || !vault.row) return;
+  const bad = vaultPassProblem(vaultUi.pass, vaultUi.pass2);
+  if(bad) return vaultFail(bad);
+  if(byRecovery && !vaultRecoveryBytes(vaultUi.rec)) return vaultFail('کلید نجات ۵۲ حرفه (۱۳ دستهٔ چهارتایی) — دوباره از روی جایی که نوشتی نگاهش کن.');
+  if(vaultNoNet()) return;
+  vaultUi.busy = true; vaultUi.error = ''; render();
+  let raw;
+  try{ raw = byRecovery ? await vaultRawByRecovery(vault.row, vaultUi.rec) : await vaultRawByPass(vault.row, vaultUi.old); }
+  catch(_e){ return vaultFail(byRecovery ? 'این کلید نجات با صندوقت نمی‌خونه.' : 'رمز فعلی درست نیست.'); }
+  try{
+    const { patch, key } = await vaultRepass(vault.row, raw, vaultUi.pass);
+    const { error } = await sb.rpc('vault_set_pass', { p_pass_salt:patch.pass_salt, p_pass_iter:patch.pass_iter, p_pass_wrap:patch.pass_wrap });
+    if(error) throw error;
+    await vaultKeep({ ...vault.row, ...patch }, key);
+  }catch(e){
+    console.error('vault new pass', e && e.message);
+    return vaultFail('رمز عوض نشد — اینترنتت رو چک کن و دوباره بزن.');
+  }finally{ raw.fill(0); }
+  if(byRecovery) vaultOpened('رمز تازه گذاشته شد و صندوق روی این دستگاه باز شد.');
+  else { vaultUiReset(); showInfoToast('رمز صندوق عوض شد. دستگاه‌هایی که بازش کردن باز می‌مونن.'); }
+}
+
+function vaultBody(){
+  const st = vault.status;
+  const pw = (id, field, label, auto) => `<input type="password" id="${id}" dir="auto" autocomplete="${auto}" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="${label}" placeholder="${label}" value="${ea(vaultUi[field])}" oninput="vaultUi.${field}=this.value" class="${inputCls}">`;
+  const err = vaultUi.error ? `<p class="text-xs font-bold text-rose-400" role="alert">${esc(vaultUi.error)}</p>` : '';
+  const dis = vaultUi.busy ? 'disabled' : '';
+  const go = (label, onclick) => dlgPrimary(vaultUi.busy ? 'صبر کن…' : label, onclick, dis);
+  const back = (step) => dlgSecondary('انصراف', `vaultUiReset('${step || ''}')`, dis);
+  const note = 'text-xs text-slate-300 leading-relaxed';
+  const names = vaultLockedNames();
+  const what = names.length ? `«${names.join('» و «')}»` : 'بخش‌های قفل‌شده';
+
+  if(vaultUi.step === 'recovery' && vaultUi.made) return `
+    <div class="space-y-4">
+      <p class="${note}">این <b>کلید نجات</b>ه. اگه رمز صندوق یادت رفت، فقط با این برمی‌گرده. همین یه بار نشون داده می‌شه — روی کاغذ بنویسش و یه جای امن نگه دار، جدا از همین گوشی:</p>
+      <button type="button" onclick="vaultCopyRecovery()" aria-label="کپی کلید نجات" class="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm font-black text-slate-200 flex items-center justify-between gap-3" dir="ltr"><span class="text-left">${esc(vaultUi.made.recovery)}</span>${fa('copy', 'text-slate-500 shrink-0')}</button>
+      <p class="${note}">اگه هم رمز و هم این کلید گم بشن، ${esc(what)} دیگه باز نمی‌شه؛ هیچ‌کس، حتی Claude، راهی بهش نداره.</p>
+      <input type="text" id="vault-confirm" dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" aria-label="چهار حرف آخر کلید نجات" placeholder="۴ حرف آخرش رو بنویس" value="${ea(vaultUi.confirm)}" oninput="vaultUi.confirm=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault(); vaultMakeFinish();}" class="${inputCls} text-center font-black tracking-widest">
+      ${err}
+      <div class="flex gap-3">${go('نوشتمش، بساز', 'vaultMakeFinish()')}${back()}</div>
+    </div>`;
+  if(vaultUi.step === 'create') return `
+    <div class="space-y-4">
+      <p class="${note}">یه جمله که فقط خودت می‌دونی (دست‌کم ${toFaDigits(VAULT_MIN_PASS)} حرف). روی هر دستگاه یه بار می‌خوادش.</p>
+      ${pw('vault-pass', 'pass', 'رمز صندوق', 'new-password')}
+      ${pw('vault-pass2', 'pass2', 'دوباره همون رمز', 'new-password')}
+      ${err}
+      <div class="flex gap-3">${go('ادامه', 'vaultMakeStart()')}${back()}</div>
+    </div>`;
+  if(st === 'locked' && vaultUi.step === 'forgot') return `
+    <div class="space-y-4">
+      <input type="text" id="vault-rec" dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="کلید نجات" placeholder="کلید نجات" value="${ea(vaultUi.rec)}" oninput="vaultUi.rec=this.value" class="${inputCls} font-black">
+      ${pw('vault-pass', 'pass', 'رمز تازهٔ صندوق', 'new-password')}
+      ${pw('vault-pass2', 'pass2', 'دوباره رمز تازه', 'new-password')}
+      ${err}
+      <div class="flex gap-3">${go('باز کن', 'vaultNewPass(true)')}${back()}</div>
+    </div>`;
+  if(st === 'locked') return `
+    <div class="space-y-4">
+      ${pw('vault-unlock', 'pass', 'رمز صندوق', 'current-password').replace('<input ', `<input onkeydown="if(event.key==='Enter'){event.preventDefault(); vaultUnlock();}" `)}
+      ${err}
+      <div class="flex gap-3">${go('باز کن', 'vaultUnlock()')}<button type="button" ${dis} onclick="vaultUiReset('forgot'); focusEl('vault-rec')" class="px-4 py-3 text-[11px] font-black text-slate-500 hover:text-slate-300 transition-colors">رمز یادم نیست</button></div>
+    </div>`;
+  if(st === 'open' && vaultUi.step === 'change') return `
+    <div class="space-y-4">
+      ${pw('vault-old', 'old', 'رمز فعلی صندوق', 'current-password')}
+      ${pw('vault-pass', 'pass', 'رمز تازه', 'new-password')}
+      ${pw('vault-pass2', 'pass2', 'دوباره رمز تازه', 'new-password')}
+      ${err}
+      <div class="flex gap-3">${go('عوض کن', 'vaultNewPass(false)')}${back()}</div>
+    </div>`;
+  if(st === 'open') return `
+    <div class="flex items-center justify-between gap-4">
+      <div><p class="text-sm font-black text-slate-200">روی این دستگاه بازه</p><p class="text-[10px] text-slate-600">${names.length ? `قفل‌شده روی سرور: ${esc(what)}` : 'هنوز هیچ بخشی قفل نشده'}</p></div>
+      <button type="button" onclick="vaultUiReset('change'); focusEl('vault-old')" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl text-[10px] font-black shrink-0">عوض کردن رمز</button>
+    </div>`;
+  if(st === 'none') return `
+    <div class="flex items-center justify-between gap-4">
+      <div><p class="text-sm font-black text-slate-200">هنوز ساخته نشده</p><p class="text-[10px] text-slate-600">${names.length ? `با صندوق، متن ${esc(what)} روی سرور قفل می‌شه و فقط دستگاه‌هایی که رمزش رو زدن می‌خوننش` : 'با صندوق، بخش‌های قفل‌شده فقط روی دستگاه‌های خودت خونده می‌شن'}</p></div>
+      <button type="button" onclick="vaultUiReset('create'); focusEl('vault-pass')" class="px-4 py-2 bg-indigo-600 text-white rounded-xl text-[10px] font-black shrink-0">ساختن صندوق</button>
+    </div>`;
+  return `<p class="text-[10px] text-slate-500">${navigator.onLine ? 'صبر کن…' : 'یه بار با اینترنت باز کن تا وضعیت صندوق معلوم بشه.'}</p>`;
+}
+function vaultSection(mobile){
+  if(IN_TV_APP || IN_WIDGET_APP) return '';
+  const body = (vault.status === 'locked' && !vaultUi.step ? `<p class="text-sm font-black text-slate-200 mb-4">روی این دستگاه بسته‌ست</p>` : '') + vaultBody();
+  if(mobile) return `
+    <section id="vault-settings">
+      <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">صندوق رمزدار</h3>
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">${body}</div>
+    </section>`;
+  return `
+    <section id="vault" class="space-y-6">
+      <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('lock', 'text-indigo-500')} صندوق رمزدار</h3>
+      <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6">${body}</div>
+    </section>`;
+}
+// in place of a locked page on a device that hasn't opened the vault (phone and desktop)
+function vaultLockCard(name){
+  return `
+    <div class="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-5 max-w-md mx-auto">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 shrink-0 bg-indigo-600/10 text-indigo-400 rounded-xl flex items-center justify-center">${fa('lock', 'text-sm')}</div>
+        <div><p class="text-sm font-black text-slate-200">«${esc(name)}» روی این دستگاه قفله</p><p class="text-[10px] text-slate-500">رمز صندوق رو یه بار بزن تا روی این دستگاه باز بمونه.</p></div>
+      </div>
+      ${vaultBody()}
+    </div>`;
+}

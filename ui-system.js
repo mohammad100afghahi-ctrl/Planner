@@ -159,6 +159,7 @@ function renderSettingsDesktop(){
       </section>
       ${tvSettingsSection(false)}
       ${mfaSection(false)}
+      ${vaultSection(false)}
       ${sessSection(false)}
       <section id="ai-connections" class="space-y-6">
         <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('robot', 'text-indigo-500')} هوش مصنوعی‌های وصل</h3>
@@ -267,6 +268,7 @@ function renderSettingsMobile(){
         </section>
         ${tvSettingsSection(true)}
         ${mfaSection(true)}
+        ${vaultSection(true)}
         ${sessSection(true)}
         <section id="ai-settings">
           <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">هوش مصنوعی‌های وصل</h3>

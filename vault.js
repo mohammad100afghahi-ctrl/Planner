@@ -1,0 +1,428 @@
+/* ---------- صندوق رمزدار (docs/security.md، مرحلهٔ ۲) ----------
+   What the server keeps of a locked column is only `v1:` + base64(iv ‖ AES-256-GCM
+   ciphertext). The key that opens it (the DEK: 32 random bytes) never leaves the
+   user's devices in the open: vault_keys holds it twice, sealed — once with a key
+   PBKDF2-SHA256 (600 000 rounds, random salt) makes from «رمز صندوق», once with
+   the «کلید نجات» (32 random bytes, shown once). A device opens it once and keeps
+   it in IndexedDB as a non-extractable CryptoKey; sw.js reads it from there to
+   open a notification's sealed line.
+
+   Every value is bound to its place (AAD = table:column:id, or table:column:self
+   for a one-row-per-account table), so the server can't move a value to another
+   row or column without the open failing. WebCrypto only — nothing here does
+   cryptography itself; base32 below is just how the recovery key is written.
+
+   This one file is loaded three ways: by the page (index.html, before its script),
+   by sw.js (importScripts — so nothing at the top level may touch window/document),
+   and by tests/vault/check.mjs in Node. Review it separately from the rest (مرحلهٔ ۴). */
+
+/* ---------- what is locked ----------
+   VAULT_FIELDS: table → the columns that only travel sealed. key: the column whose
+   value goes into the AAD (null = one row per account: "self"); state: the key of
+   `state` the rows end up in (for «گزارش خطا»); label: what settings calls it.
+   Everything else with text in it must be named below, or tests/vault/check.mjs fails:
+   a new section can't be left readable by accident. */
+const VAULT_FIELDS = {
+};
+// text columns that stay readable on purpose: kinds, stages, colours, times — the server works with them
+const VAULT_PLAIN = {
+};
+// sections still readable on the server, waiting their turn (one at a time, after «مادر» is confirmed)
+const VAULT_LATER = [
+  'tasks', 'subtasks', 'tags', 'tag_goals', 'recurring_templates', 'ideas', 'idea_images', 'projects', 'project_items',
+  'project_item_images', 'prompts', 'purchases', 'subscriptions', 'wins', 'reminders', 'ai_reports', 'home_repairs',
+  'home_repair_parts', 'home_maintenance', 'english_settings', 'english_homework', 'english_chunks', 'english_sessions',
+  'english_misses', 'hooshavar_night', 'hooshavar_night_prefs', 'hooshavar_english_logs', 'hooshavar_english_prefs',
+  'hooshavar_english_sessions', 'hooshavar_morning', 'tv_settings', 'mother_care', 'mother_care_items',
+  'mcp_history', // copies of rows an AI changed (مرحلهٔ ۳)
+];
+// not the user's words, or the server's own bookkeeping
+const VAULT_SYSTEM = ['vault_keys', 'backups', 'push_subscriptions', 'device_sessions', 'tv_pairings', 'ai_health'];
+
+const VAULT_PREFIX = 'v1:';
+const VAULT_ITER = 600000;
+const VAULT_MIN_PASS = 12; // characters, after vaultNormPass
+const VAULT_AAD = { pass:'vault_keys:pass_wrap:self', rec:'vault_keys:rec_wrap:self', check:'vault_keys:check_value:self' };
+const VAULT_CHECK_TEXT = 'madar-vault';
+
+/* ---------- the primitives ---------- */
+const vaultEnc = new TextEncoder(), vaultDec = new TextDecoder('utf-8', { fatal:true });
+const vaultSubtle = () => self.crypto.subtle;
+const vaultRandom = n => self.crypto.getRandomValues(new Uint8Array(n));
+function vaultB64(bytes){
+  let s = '';
+  for(let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function vaultUnB64(s){
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for(let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+const vaultIsSealed = v => typeof v === 'string' && v.startsWith(VAULT_PREFIX);
+
+async function vaultSealBytes(key, bytes, aad){
+  const iv = vaultRandom(12);
+  const ct = new Uint8Array(await vaultSubtle().encrypt({ name:'AES-GCM', iv, additionalData: vaultEnc.encode(aad) }, key, bytes));
+  const out = new Uint8Array(iv.length + ct.length);
+  out.set(iv); out.set(ct, iv.length);
+  return VAULT_PREFIX + vaultB64(out);
+}
+async function vaultOpenBytes(key, value, aad){
+  if(!vaultIsSealed(value)) throw new Error('not sealed');
+  const all = vaultUnB64(value.slice(VAULT_PREFIX.length));
+  if(all.length < 12 + 16) throw new Error('too short');
+  return new Uint8Array(await vaultSubtle().decrypt({ name:'AES-GCM', iv: all.subarray(0, 12), additionalData: vaultEnc.encode(aad) }, key, all.subarray(12)));
+}
+const vaultSeal = (key, text, aad) => vaultSealBytes(key, vaultEnc.encode(String(text)), aad);
+const vaultOpen = async (key, value, aad) => vaultDec.decode(await vaultOpenBytes(key, value, aad));
+const vaultAad = (table, col, id) => `${table}:${col}:${id == null ? 'self' : id}`;
+
+// the DEK as the devices keep it: usable, never exportable
+const vaultDekKey = raw => vaultSubtle().importKey('raw', raw, { name:'AES-GCM' }, false, ['encrypt', 'decrypt']);
+const vaultRecKek = bytes => vaultSubtle().importKey('raw', bytes, { name:'AES-GCM' }, false, ['encrypt', 'decrypt']);
+async function vaultPassKek(pass, salt, iter){
+  const base = await vaultSubtle().importKey('raw', vaultEnc.encode(vaultNormPass(pass)), 'PBKDF2', false, ['deriveKey']);
+  return vaultSubtle().deriveKey({ name:'PBKDF2', salt, iterations:iter, hash:'SHA-256' }, base, { name:'AES-GCM', length:256 }, false, ['encrypt', 'decrypt']);
+}
+
+/* «رمز صندوق» is typed on different keyboards (the phone's, a laptop's): the same words
+   must give the same key. So Arabic ي/ك become Persian ی/ک, Persian and Arabic digits
+   become 0-9, invisible marks (نیم‌فاصله، جهت) and short vowels go, spaces collapse and
+   Latin letters count as small — a phone keyboard capitalises the first one by itself. */
+function vaultNormPass(s){
+  return String(s || '').normalize('NFKC')
+    .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک')
+    .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\u064b-\u065f\u0670\u0640\ufeff]/g, '')
+    .replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+/* «کلید نجات»: the 32 bytes written in Crockford's base32 (no I, L, O, U), in groups
+   of four — 13 groups. Reading it back forgives case, dashes, spaces, Persian digits
+   and the letters people mistake for digits. */
+const VAULT_B32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+function vaultRecoveryText(bytes){
+  let bits = 0, val = 0, out = '';
+  for(const b of bytes){
+    val = ((val << 8) | b) & 0xffff; bits += 8;
+    while(bits >= 5){ out += VAULT_B32[(val >>> (bits - 5)) & 31]; bits -= 5; }
+  }
+  if(bits) out += VAULT_B32[(val << (5 - bits)) & 31];
+  return out.match(/.{1,4}/g).join('-');
+}
+function vaultRecoveryBytes(text){
+  const s = String(text || '')
+    .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).toUpperCase()
+    .replace(/O/g, '0').replace(/[IL]/g, '1').replace(/[^0-9A-Z]/g, '');
+  if(s.length !== 52) return null;
+  let bits = 0, val = 0;
+  const out = [];
+  for(const ch of s){
+    const v = VAULT_B32.indexOf(ch);
+    if(v < 0) return null;
+    val = ((val << 5) | v) & 0xffff; bits += 5;
+    if(bits >= 8){ out.push((val >>> (bits - 8)) & 255); bits -= 8; }
+  }
+  return new Uint8Array(out.slice(0, 32));
+}
+
+/* ---------- the vault's row (vault_keys) ----------
+   Making one: a fresh DEK and recovery key, both sealed copies, and a check value
+   (a known text sealed with the DEK) that tells a device its key is this vault's.
+   Every copy is opened once before anything is handed back. */
+async function vaultCreate(pass){
+  if(vaultNormPass(pass).length < VAULT_MIN_PASS) throw new Error('short pass');
+  const raw = vaultRandom(32), rec = vaultRandom(32), salt = vaultRandom(16);
+  const [pk, rk, key] = await Promise.all([vaultPassKek(pass, salt, VAULT_ITER), vaultRecKek(rec), vaultDekKey(raw)]);
+  const row = {
+    pass_salt: vaultB64(salt), pass_iter: VAULT_ITER,
+    pass_wrap: await vaultSealBytes(pk, raw, VAULT_AAD.pass),
+    rec_wrap: await vaultSealBytes(rk, raw, VAULT_AAD.rec),
+    check_value: await vaultSeal(key, VAULT_CHECK_TEXT, VAULT_AAD.check),
+  };
+  const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+  if(!same(await vaultOpenBytes(pk, row.pass_wrap, VAULT_AAD.pass), raw)
+    || !same(await vaultOpenBytes(rk, row.rec_wrap, VAULT_AAD.rec), raw)
+    || await vaultOpen(key, row.check_value, VAULT_AAD.check) !== VAULT_CHECK_TEXT) throw new Error('self-check failed');
+  raw.fill(0);
+  const recovery = vaultRecoveryText(rec);
+  rec.fill(0);
+  return { row, key, recovery };
+}
+// is this key the one that row was made with
+async function vaultKeyFits(row, key){
+  try{ return await vaultOpen(key, row.check_value, VAULT_AAD.check) === VAULT_CHECK_TEXT; }catch(_e){ return false; }
+}
+// the DEK's bytes from either copy; a wrong رمز or کلید fails GCM's check and throws
+async function vaultRawByPass(row, pass){
+  const kek = await vaultPassKek(pass, vaultUnB64(row.pass_salt), row.pass_iter);
+  return vaultOpenBytes(kek, row.pass_wrap, VAULT_AAD.pass);
+}
+async function vaultRawByRecovery(row, text){
+  const bytes = vaultRecoveryBytes(text);
+  if(!bytes) throw new Error('bad recovery text');
+  return vaultOpenBytes(await vaultRecKek(bytes), row.rec_wrap, VAULT_AAD.rec);
+}
+async function vaultKeyFromRaw(row, raw){
+  const key = await vaultDekKey(raw);
+  if(!await vaultKeyFits(row, key)) throw new Error('key does not fit');
+  return key;
+}
+const vaultUnlockByPass = async (row, pass) => { const raw = await vaultRawByPass(row, pass); try{ return await vaultKeyFromRaw(row, raw); }finally{ raw.fill(0); } };
+// a new رمز: only the passphrase copy changes; the recovery copy is never rewritten
+async function vaultRepass(row, raw, newPass){
+  if(vaultNormPass(newPass).length < VAULT_MIN_PASS) throw new Error('short pass');
+  const salt = vaultRandom(16);
+  const kek = await vaultPassKek(newPass, salt, VAULT_ITER);
+  const patch = { pass_salt: vaultB64(salt), pass_iter: VAULT_ITER, pass_wrap: await vaultSealBytes(kek, raw, VAULT_AAD.pass) };
+  const back = await vaultOpenBytes(kek, patch.pass_wrap, VAULT_AAD.pass);
+  if(back.length !== raw.length || back.some((x, i) => x !== raw[i])) throw new Error('self-check failed');
+  return { patch, key: await vaultKeyFromRaw(row, raw) };
+}
+
+/* ---------- the key on this device (IndexedDB «madar-vault») ----------
+   One record per account: { row, key } — row = the vault_keys row last seen (null =
+   the account has no vault), key = the CryptoKey once this device opened it. */
+const VAULT_DB = 'madar-vault';
+function vaultDb(){
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(VAULT_DB, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('keys');
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function vaultDbRun(mode, fn){
+  const db = await vaultDb();
+  try{
+    return await new Promise((resolve, reject) => {
+      const t = db.transaction('keys', mode);
+      const r = fn(t.objectStore('keys'));
+      t.oncomplete = () => resolve(r ? r.result : undefined);
+      t.onerror = () => reject(t.error);
+      t.onabort = () => reject(t.error);
+    });
+  }finally{ db.close(); }
+}
+const vaultLocalGet = uid => vaultDbRun('readonly', s => s.get(uid));
+const vaultLocalPut = (uid, rec) => vaultDbRun('readwrite', s => s.put(rec, uid));
+const vaultLocalDrop = uid => vaultDbRun('readwrite', s => uid ? s.delete(uid) : s.clear());
+// sw.js: every key on this device (one per account that opened its vault here)
+async function vaultDeviceKeys(){
+  const all = await vaultDbRun('readonly', s => s.getAll());
+  return (all || []).map(r => r && r.key).filter(Boolean);
+}
+
+self.MadarVault = {
+  FIELDS: VAULT_FIELDS, PLAIN: VAULT_PLAIN, LATER: VAULT_LATER, SYSTEM: VAULT_SYSTEM, AAD: VAULT_AAD, MIN_PASS: VAULT_MIN_PASS,
+  seal: vaultSeal, open: vaultOpen, aad: vaultAad, isSealed: vaultIsSealed, normPass: vaultNormPass,
+  recoveryText: vaultRecoveryText, recoveryBytes: vaultRecoveryBytes,
+  create: vaultCreate, keyFits: vaultKeyFits, unlockByPass: vaultUnlockByPass,
+  rawByPass: vaultRawByPass, rawByRecovery: vaultRawByRecovery, repass: vaultRepass,
+  deviceKeys: vaultDeviceKeys,
+};
+
+/* =====================================================================
+   The page's side. Nothing below runs at load; index.html calls vaultInstall(sb)
+   right after making the client, and loadAll() calls vaultLoad().
+   ===================================================================== */
+
+/* status: 'unknown' (not asked yet, or offline with nothing known), 'none' (the account
+   has no vault: writes go as they are), 'locked' (it has one and this device hasn't
+   opened it: locked columns come back empty and writes to them are refused), 'open'. */
+const vault = { status:'unknown', uid:null, row:null, key:null, ready:null, realFrom:null, plainSeen:new Set() };
+
+/* ---------- the one door ----------
+   sb.from(t) for a table in VAULT_FIELDS hands back a stand-in for the query that
+   records the calls and runs them when awaited: locked columns of an insert, upsert
+   or update are sealed first (each opened once to prove it), and the rows that come
+   back (select, or a write's representation) are opened. Every other table gets the
+   real query untouched. The outbox (offlineFetch) sits below this, so it only ever
+   holds sealed text. Realtime rows come through vaultOpenRow (registerRealtimeSync). */
+function vaultInstall(client){
+  const realFrom = client.from.bind(client);
+  vault.realFrom = realFrom;
+  client.from = table => VAULT_FIELDS[table] ? vaultQuery(table) : realFrom(table);
+}
+function vaultQuery(table){
+  const calls = [];
+  let run = null;
+  const go = () => run || (run = vaultRun(table, calls));
+  const q = new Proxy({}, { get(_t, prop){
+    if(prop === 'then') return (ok, fail) => go().then(ok, fail);
+    if(prop === 'catch') return fail => go().catch(fail);
+    if(prop === 'finally') return fn => go().finally(fn);
+    if(typeof prop === 'symbol') return undefined;
+    return (...args) => { calls.push([prop, args]); return q; };
+  } });
+  return q;
+}
+// the filters that pick rows (an update of a locked column must pick exactly one, by its key)
+const VAULT_ROW_FILTERS = new Set(['eq', 'neq', 'in', 'is', 'gt', 'gte', 'lt', 'lte', 'like', 'ilike', 'match', 'filter', 'not', 'or', 'contains', 'containedBy']);
+class VaultRefused extends Error {
+  constructor(why){ super('vault: ' + why); this.why = why; }
+}
+async function vaultRun(table, calls){
+  try{
+    await vaultLoaded();
+    const w = calls.findIndex(([m]) => m === 'insert' || m === 'upsert' || m === 'update');
+    let replay = calls;
+    if(w !== -1){
+      const sealed = await vaultSealPayload(table, calls[w][0], calls[w][1][0], calls);
+      replay = calls.map((c, i) => i === w ? [c[0], [sealed, ...c[1].slice(1)]] : c);
+    }
+    let b = vault.realFrom(table);
+    for(const [m, a] of replay) b = b[m](...a);
+    const res = await b;
+    if(res && res.data) res.data = await vaultOpenData(table, res.data);
+    return res;
+  }catch(e){
+    if(!(e instanceof VaultRefused)) throw e;
+    if(typeof noteError === 'function') noteError('vault', `${table}: ${e.why}`);
+    return { data:null, error:{ code:'VAULT', message:e.message, why:e.why }, count:null, status:0, statusText:'vault' };
+  }
+}
+async function vaultSealPayload(table, op, payload, calls){
+  const spec = VAULT_FIELDS[table];
+  const rows = Array.isArray(payload) ? payload : [payload];
+  if(!rows.some(r => r && spec.cols.some(c => c in r))) return payload;
+  if(vault.status === 'none') return payload;
+  if(vault.status !== 'open' || !vault.key) throw new VaultRefused(vault.status === 'locked' ? 'locked' : 'unknown');
+  const idOf = row => {
+    if(!spec.key) return null;
+    if(op === 'update'){
+      // one row by its key — a value sealed for one row must never land on another
+      const f = calls.filter(([m, a]) => m === 'eq' && a[0] === spec.key);
+      if(f.length !== 1 || calls.some(([m, a]) => m !== 'eq' && VAULT_ROW_FILTERS.has(m) && (m === 'or' || m === 'match' || (a && a[0] === spec.key)))) throw new VaultRefused('update needs .eq(' + spec.key + ')');
+      return String(f[0][1][1]);
+    }
+    if(row[spec.key] == null) throw new VaultRefused('row without ' + spec.key);
+    return String(row[spec.key]);
+  };
+  const out = [];
+  for(const r of rows){
+    const row = { ...r };
+    const id = idOf(row);
+    for(const c of spec.cols){
+      if(!(c in row) || row[c] == null) continue;
+      const text = String(row[c]);
+      const aad = vaultAad(table, c, id);
+      const sealed = await vaultSeal(vault.key, text, aad);
+      // opened once before it leaves: a value that can't come back never goes
+      if(await vaultOpen(vault.key, sealed, aad) !== text) throw new VaultRefused('check');
+      row[c] = sealed;
+    }
+    out.push(row);
+  }
+  return Array.isArray(payload) ? out : out[0];
+}
+async function vaultOpenData(table, data){
+  if(Array.isArray(data)) return Promise.all(data.map(r => vaultOpenRow(table, r)));
+  return data && typeof data === 'object' ? vaultOpenRow(table, data) : data;
+}
+/* A sealed value this device can't open (locked, or not its vault's) comes back as ''
+   — the page shows its lock card instead (vaultHides). A value still in the open on
+   the server is passed on as it is and noted, so vaultSealSoon() locks it. */
+async function vaultOpenRow(table, row){
+  const spec = VAULT_FIELDS[table];
+  if(!spec || !row || typeof row !== 'object') return row;
+  await vaultLoaded();
+  const out = { ...row };
+  for(const c of spec.cols){
+    const v = out[c];
+    if(!vaultIsSealed(v)){
+      if(typeof v === 'string' && v !== '' && vault.status === 'open') vault.plainSeen.add(table);
+      continue;
+    }
+    out[c] = '';
+    if(!vault.key) continue;
+    const id = spec.key ? out[spec.key] : null;
+    if(spec.key && id == null){ if(typeof noteError === 'function') noteError('vault', `${table}.${c}: read without ${spec.key}`); continue; }
+    try{ out[c] = await vaultOpen(vault.key, v, vaultAad(table, c, id)); }
+    catch(_e){ if(typeof noteError === 'function') noteError('vault', `${table}.${c}: did not open (${id == null ? 'self' : String(id).slice(0, 8)})`); }
+  }
+  return out;
+}
+
+/* ---------- what this device knows ----------
+   Asked again at every loadAll(): the server's vault_keys row (none / one), and the
+   key this device kept. Offline, the last row seen stands in. A key that doesn't fit
+   the row (an old vault's) is dropped. */
+function vaultLoaded(){ return vault.ready || vaultLoad(); }
+function vaultLoad(){
+  vault.ready = (async () => {
+    let uid = null;
+    try{ const { data } = await sb.auth.getSession(); uid = data && data.session && data.session.user && data.session.user.id; }catch(_e){}
+    if(!uid){ Object.assign(vault, { status:'unknown', uid:null, row:null, key:null }); return; }
+    if(vault.uid !== uid) Object.assign(vault, { uid, row:null, key:null, status:'unknown' });
+    let local = null;
+    try{ local = await vaultLocalGet(uid); }catch(e){ console.error('vault: device store', e); }
+    let row, known = false;
+    try{
+      const { data, error } = await vault.realFrom('vault_keys').select('*').maybeSingle();
+      if(error) throw error;
+      row = data || null; known = true;
+    }catch(_e){ row = local ? local.row : undefined; }
+    let key = (local && local.key) || vault.key || null;
+    if(row && key && !await vaultKeyFits(row, key)) key = null; // an old vault's key
+    /* «no vault» from a session the tables don't answer (ورود دومرحله‌ای not done yet) means
+       nothing: loadAll() shows the code screen, and the next load asks again */
+    if(known && !row){
+      let strong = true;
+      try{ const { data, error } = await sb.rpc('session_ok'); strong = error ? true : data !== false; }catch(_e){}
+      if(!strong){ known = false; row = local ? local.row : undefined; }
+    }
+    if(row === undefined) vault.status = key ? 'open' : 'unknown';
+    else vault.status = !row ? 'none' : key ? 'open' : 'locked';
+    vault.row = row || null;
+    vault.key = key;
+    if(known) try{ await vaultLocalPut(uid, { row, key }); }catch(_e){}
+  })();
+  return vault.ready;
+}
+// a vault exists and this device can't read it: the locked sections show their lock card
+function vaultHides(table){
+  return !!VAULT_FIELDS[table] && vault.status === 'locked';
+}
+// this device now holds the key (made here, or opened with the رمز or کلید نجات)
+async function vaultKeep(row, key){
+  Object.assign(vault, { row, key, status:'open' });
+  try{ await vaultLocalPut(vault.uid, { row, key }); }catch(e){ console.error('vault: keep key', e); }
+}
+// signing out: the key goes with the rest of the account's copy on this device
+async function vaultForget(){
+  Object.assign(vault, { key:null, row:null, status:'unknown', ready:null });
+  try{ await vaultLocalDrop(vault.uid); }catch(_e){}
+}
+
+/* ---------- locking what is still in the open ----------
+   After a vault is made, and whenever a load brings plain text in a locked column
+   (rows from before, a restored backup), those rows are written again through the
+   door — sealed. Only if the value is still the one that was read, so an edit made
+   meanwhile on another device is never overwritten. */
+let vaultSealing = null;
+function vaultSealSoon(){
+  if(vaultSealing || vault.status !== 'open' || !vault.plainSeen.size) return vaultSealing;
+  return (vaultSealing = vaultSealAll().catch(e => console.error('vault: seal', e)).finally(() => { vaultSealing = null; }));
+}
+async function vaultSealAll(){
+  for(const table of [...vault.plainSeen]){
+    vault.plainSeen.delete(table);
+    const spec = VAULT_FIELDS[table];
+    if(!spec) continue;
+    const { data, error } = await vault.realFrom(table).select('*');
+    if(error){ vault.plainSeen.add(table); throw error; }
+    for(const row of data || []){
+      const patch = {};
+      for(const c of spec.cols) if(typeof row[c] === 'string' && row[c] !== '' && !vaultIsSealed(row[c])) patch[c] = row[c];
+      if(!Object.keys(patch).length) continue;
+      let q = sb.from(table).update(patch).eq(spec.key || 'user_id', spec.key ? row[spec.key] : row.user_id);
+      for(const c of Object.keys(patch)) q = q.eq(c, patch[c]);
+      const { error: e } = await q;
+      if(e){ vault.plainSeen.add(table); if(typeof noteError === 'function') noteError('vault', `${table}: seal ${e.message || e.code}`); }
+    }
+  }
+}

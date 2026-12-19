@@ -383,6 +383,25 @@ global.jalaali = {
   <div class="min-h-screen flex items-center justify-center text-xs font-bold text-slate-500">در حال بارگذاری…</div>
 </div>
 
+<script>
+/* the last 50 errors on this device, for «گزارش خطا» (settings): uncaught ones, promises nobody
+   caught, failed writes (writeFailed) and anything logged with console.error. Never sent anywhere. */
+const madarErrors = [];
+function noteError(kind, message){
+  madarErrors.push({ at:new Date().toISOString(), kind, message:String(message == null ? '' : message).slice(0, 400) });
+  if(madarErrors.length > 50) madarErrors.shift();
+}
+window.addEventListener('error', e => noteError('error', `${e.message || e.error || ''} @ ${String(e.filename || '').split('/').pop()}:${e.lineno || ''}`));
+window.addEventListener('unhandledrejection', e => noteError('promise', e.reason && (e.reason.message || e.reason)));
+(function(){
+  const real = console.error.bind(console);
+  console.error = (...a) => {
+    try{ noteError('console', a.map(x => x instanceof Error ? x.message : typeof x === 'object' ? JSON.stringify(x) : String(x)).join(' ')); }catch(_e){}
+    real(...a);
+  };
+})();
+</script>
+<script src="./vault.js"></script>
 <script src="task-reminders.js"></script>
 <!-- the interface: loaded before the app script, whose sign-in callback can render at any moment -->
 <script src="./logo.js"></script>
@@ -405,6 +424,7 @@ global.jalaali = {
 const SUPABASE_URL = 'https://byqowlvyupcusjjyxwaf.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ5cW93bHZ5dXBjdXNqanl4d2FmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc4MzAwMDUsImV4cCI6MjEwMzQwNjAwNX0.T2miyC7NU5u0bkyxA4JKtXML9RSiqeTzk-OAqvx59QM';
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { global: { fetch: offlineFetch } });
+vaultInstall(sb); // صندوق رمزدار: the locked tables' one door (vault.js)
 
 /* ---------- offline mode ----------
    Every write in this file goes through supabase-js, and supabase-js goes
@@ -884,6 +904,7 @@ async function selectAllRows(build){
 }
 async function loadAll(attempt){
   loadError = false;
+  vaultLoad(); // what the vault is now: the locked tables' answers wait for it (vault.js)
   // under a weak session (ورود دومرحله‌ای, ui-security.js) a queued update would land on no rows and be dropped as done
   if(outbox.length && navigator.onLine && await sessionStrong() === false) return sessionNotStrong();
   await flushOutbox();
@@ -1087,6 +1108,7 @@ async function loadAll(attempt){
     // only against server truth — generating from a stale local copy could
     // mint a second instance another device already created
     generateRecurringInstances();
+    vaultSealSoon(); // text still in the open in a locked column: seal it now that the key is here
   }
   ensureRealtimeSync();
   render();
@@ -1101,6 +1123,15 @@ async function loadAll(attempt){
    { onInsert, onUpdate, onDelete }) inside startRealtimeSync — the rest of the
    plumbing (channel, subscribe, reconnect-reconcile) is already shared. */
 function registerRealtimeSync(channel, table, handlers){
+  // a locked table's rows are opened first (vault.js), one event after another so they keep their order
+  if(VAULT_FIELDS[table]){
+    let line = Promise.resolve();
+    const later = fn => payload => { line = line.then(() => fn(payload)).catch(e => console.error('realtime ' + table, e)); };
+    if(handlers.onInsert) channel.on('postgres_changes', { event:'INSERT', schema:'public', table }, later(async p => handlers.onInsert(await vaultOpenRow(table, p.new))));
+    if(handlers.onUpdate) channel.on('postgres_changes', { event:'UPDATE', schema:'public', table }, later(async p => handlers.onUpdate(await vaultOpenRow(table, p.new), p.old)));
+    if(handlers.onDelete) channel.on('postgres_changes', { event:'DELETE', schema:'public', table }, later(async p => handlers.onDelete(p.old)));
+    return channel;
+  }
   if(handlers.onInsert) channel.on('postgres_changes', { event:'INSERT', schema:'public', table }, payload => handlers.onInsert(payload.new));
   if(handlers.onUpdate) channel.on('postgres_changes', { event:'UPDATE', schema:'public', table }, payload => handlers.onUpdate(payload.new, payload.old));
   if(handlers.onDelete) channel.on('postgres_changes', { event:'DELETE', schema:'public', table }, payload => handlers.onDelete(payload.old));
@@ -1161,6 +1192,9 @@ setInterval(checkDayChange, 60000);
 function startRealtimeSync(){
   // a fresh topic each time — sb.channel() hands back the old object for a topic it still knows
   const channel = sb.channel('planner-sync-' + (++syncChannelSeq));
+  // the vault was made or its رمز changed on another device: what can this one read now
+  const vaultChanged = () => vaultLoad().then(() => { if(vault.status === 'open') loadAll(); else render(); });
+  registerRealtimeSync(channel, 'vault_keys', { onInsert: vaultChanged, onUpdate: vaultChanged });
 
   registerRealtimeSync(channel, 'tags', {
     onInsert(row){
@@ -2280,11 +2314,18 @@ function scheduleReconcile(){
    console.error, which only ever reached the devtools console. */
 function writeFailed(label, error, message){
   console.error(label + ' failed', error);
-  showSaveError(message || SAVE_FAILED_MSG);
+  showSaveError(vaultRefusedMessage(error) || message || SAVE_FAILED_MSG);
   scheduleReconcile();
   return false;
 }
 
+// the vault's door said no (vault.js): it's not the connection, so say what it is
+function vaultRefusedMessage(error){
+  if(!error || error.code !== 'VAULT') return '';
+  return error.why === 'locked' ? 'این بخش روی این دستگاه قفله — اول رمز صندوق رو بزن (تنظیمات › صندوق رمزدار).'
+    : error.why === 'unknown' ? 'هنوز معلوم نیست صندوق این حساب چیه — یه بار با اینترنت بازش کن و دوباره بزن.'
+    : 'قفل کردن این تغییر نشد، برای همین فرستاده نشد — صفحه رو دوباره باز کن و امتحان کن.';
+}
 async function persist(promise, { message, rollback } = {}){
   let error = null;
   try{
@@ -2297,7 +2338,7 @@ async function persist(promise, { message, rollback } = {}){
   console.error('write failed', error);
   if(rollback){
     rollback();
-    showSaveError(message || SAVE_FAILED_MSG);
+    showSaveError(vaultRefusedMessage(error) || message || SAVE_FAILED_MSG);
     render();
     return false;
   }
@@ -5927,6 +5968,7 @@ async function sendTestPush(){
    days without a download. A restore runs as a single transaction on the server
    and snapshots the current data first, which is what its واگرد restores. */
 const BACKUP_TABLE_LABELS = {
+  vault_keys:'صندوق رمزدار',
   tasks:'کارها', subtasks:'زیرکارها', tags:'تگ‌ها', recurring_templates:'کارهای تکراری',
   ideas:'ایده‌ها', idea_images:'عکس‌های ایده', projects:'پروژه‌ها', project_items:'ایراد و ایدهٔ پروژه‌ها', project_item_images:'عکس‌های پروژه', wins:'دستاوردها', prompts:'پرامپت‌ها',
   reminders:'یادآورها', subscriptions:'اشتراک‌ها', purchases:'خریدها', ai_reports:'مرورهای هفته',
@@ -6064,6 +6106,7 @@ function currentBackupCounts(){
     home_repairs: n(state.homeRepairs), home_repair_parts: n(state.homeParts), home_maintenance: n(state.homeMaint),
     english_settings: state.englishSettings ? 1 : 0, english_homework: n(state.englishHomework), english_chunks: n(state.englishChunks), english_practice: n(state.englishPractice), english_sessions: n(state.englishSessions), english_misses: n(state.englishMisses),
     tv_settings: state.tvSettings ? 1 : 0,
+    vault_keys: vault.row ? 1 : 0,
   };
 }
 async function confirmRestore(){
@@ -6188,6 +6231,7 @@ async function signOut(){
   clearTimeout(snapshotTimer); snapshotTimer = null;
   outbox = [];
   try{ await offlineDB.clear('outbox'); await offlineDB.del('kv', 'snapshot'); }catch(_e){}
+  await vaultForget(); // and the vault's key on this device
   await sb.auth.signOut();
 }
 sb.auth.onAuthStateChange((event, session) => {

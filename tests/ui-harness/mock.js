@@ -217,6 +217,26 @@
     window.postMessage('', '*', [ch.port2]);
     ch.port1.postMessage(JSON.stringify({ type:'hello', version: Number(opts.lockver) || 29 })); // lockver=27: an app from before picking many apps at once; 28: before picking how many «اپ‌های پرکار»
   }
+  /* صندوق رمزدار (vault.js): vault=none (default) | locked | open. locked/open: the account has a vault
+     whose رمز is «رمز آزمایشی صندوق مدار» (window.__vaultRecovery = its کلید نجات) and the fixture's
+     locked columns arrive sealed; open: this device has its key too. The device's key store starts empty. */
+  const VAULT_TEST_PASS = 'رمز آزمایشی صندوق مدار';
+  const vaultStoreGone = new Promise(ok => { try{ const r = indexedDB.deleteDatabase('madar-vault'); r.onsuccess = r.onerror = r.onblocked = () => ok(); }catch(_e){ ok(); } });
+  const vaultPrep = (async () => {
+    await vaultStoreGone;
+    if(opts.vault !== 'locked' && opts.vault !== 'open') return;
+    if(document.readyState === 'loading') await new Promise(ok => document.addEventListener('DOMContentLoaded', ok));
+    const V = window.MadarVault;
+    const made = await V.create(VAULT_TEST_PASS);
+    window.__vaultRecovery = made.recovery;
+    window.FIXTURE.tables.vault_keys = [{ user_id:'mock-user', ...made.row }];
+    for(const [t, spec] of Object.entries(V.FIELDS)){
+      for(const row of window.FIXTURE.tables[t] || []){
+        for(const c of spec.cols) if(typeof row[c] === 'string') row[c] = await V.seal(made.key, row[c], V.aad(t, c, spec.key ? row[spec.key] : null));
+      }
+    }
+    if(opts.vault === 'open') await vaultLocalPut('mock-user', { row:window.FIXTURE.tables.vault_keys[0], key:made.key });
+  })().catch(e => console.error('mock vault', e));
   function table(name){ return (window.FIXTURE.tables[name] || []); }
   function chain(name){
     let op = 'select', payload = null, single = null; const filters = [];
@@ -228,7 +248,8 @@
       upsert(p){ op = 'upsert'; payload = p; return q; },
       delete(){ op = 'delete'; return q; },
       maybeSingle(){ single = 'maybe'; return q; }, single(){ single = 'one'; return q; },
-      then(ok, fail){
+      async then(ok, fail){
+        await vaultPrep;
         let res;
         if(op === 'select'){
           let rows = table(name);
@@ -261,11 +282,21 @@
           ];
           return { data: window.__sessions, error:null };
         }
+        if(fn === 'vault_init'){
+          writes.push({ rpc:fn, args });
+          window.FIXTURE.tables.vault_keys = [{ user_id:'mock-user', pass_salt:args.p_pass_salt, pass_iter:args.p_pass_iter, pass_wrap:args.p_pass_wrap, rec_wrap:args.p_rec_wrap, check_value:args.p_check_value }];
+          return { data:null, error:null };
+        }
+        if(fn === 'vault_set_pass'){
+          writes.push({ rpc:fn, args });
+          Object.assign(window.FIXTURE.tables.vault_keys[0], { pass_salt:args.p_pass_salt, pass_iter:args.p_pass_iter, pass_wrap:args.p_pass_wrap });
+          return { data:null, error:null };
+        }
         if(fn === 'end_sessions'){ writes.push({ rpc:fn, args }); window.__sessions = (window.__sessions || []).filter(s => !args.p_ids.includes(s.id)); return { data:args.p_ids.length, error:null }; } writes.push({ rpc:fn, args }); return fn === 'backup_now' ? { data:{ app:'madar', created_at:new Date().toISOString(), tables:{} }, error:null } : { data:'pre-id', error:null }; },
       auth: {
         storageKey: 'sb-mock-auth',
         onAuthStateChange(cb){ window.__authCb = cb; setTimeout(() => cb(signedIn ? 'SIGNED_IN' : 'INITIAL_SESSION', signedIn ? session : null), 0); return { data:{ subscription:{ unsubscribe(){} } } }; },
-        getSession: async () => ({ data:{ session: signedIn ? session : null } }),
+        getSession: async () => { await vaultPrep; return { data:{ session: signedIn ? session : null } }; },
         getUser: async () => ({ data:{ user: signedIn ? session.user : null } }),
         refreshSession: async () => ({ data:{ session } }),
         signOut: async () => ({ error:null }),

@@ -1,0 +1,218 @@
+/* صندوق رمزدار — checks that need no browser and no database:
+
+     node tests/vault/check.mjs
+
+   1. Every text column of every table is accounted for in vault.js: locked
+      (VAULT_FIELDS), readable on purpose (VAULT_PLAIN), waiting its turn (VAULT_LATER)
+      or not the user's words (VAULT_SYSTEM). A new table or column that is none of
+      these fails — so a new section can't stay readable on the server by accident.
+      The columns come from tests/vault/schema.json (the real database, refreshed with
+      the query below) plus whatever sql/*.sql creates or adds.
+
+        select c.table_name, json_agg(c.column_name order by c.ordinal_position)
+          from information_schema.columns c join pg_tables t on t.schemaname = 'public' and t.tablename = c.table_name
+         where c.table_schema = 'public' and c.udt_name in ('text','varchar','bpchar','jsonb','json','_text','_varchar')
+         group by 1 order by 1;
+
+   2. The cryptography in vault.js, run with Node's own WebCrypto: sealing and opening,
+      the AAD binding, the رمز (with the keyboard differences it forgives), the کلید نجات,
+      changing the رمز, and the door's handling of writes and reads. */
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const ctx = { console, TextEncoder, TextDecoder, btoa, atob, crypto: globalThis.crypto, Uint8Array, Promise, Proxy, Error, Set };
+ctx.self = ctx;
+vm.createContext(ctx);
+vm.runInContext(readFileSync(root + 'vault.js', 'utf8') + '\n;Object.assign(self, { vault, vaultInstall, vaultSealPayload, vaultOpenRow, VaultRefused });', ctx, { filename:'vault.js' });
+const V = ctx.MadarVault;
+let failed = 0;
+const ok = (name, fn) => Promise.resolve().then(fn).then(() => console.log('ok   ', name), e => { failed++; console.log('FAIL ', name, '—', e.message); });
+
+/* ---------- 1. every text column is accounted for ---------- */
+const TEXT = /^(text|varchar|character varying|char|character|jsonb|json)\b|\[\]/i;
+const schema = JSON.parse(readFileSync(root + 'tests/vault/schema.json', 'utf8'));
+delete schema._about;
+const cols = new Map(Object.entries(schema).map(([t, c]) => [t, new Set(c)]));
+const add = (t, c) => { if(!cols.has(t)) cols.set(t, new Set()); if(c) cols.get(t).add(c); };
+for(const f of readdirSync(root + 'sql').filter(f => f.endsWith('.sql'))){
+  const sql = readFileSync(root + 'sql/' + f, 'utf8').replace(/--[^\n]*/g, '');
+  for(const m of sql.matchAll(/create table (?:if not exists )?public\.(\w+)\s*\(([\s\S]*?)\n\);/gi)){
+    add(m[1]);
+    for(const line of m[2].split(/,\s*\n/)){
+      const d = /^\s*(\w+)\s+([\w ]+(?:\[\])?)/.exec(line);
+      if(d && !/^(primary|unique|constraint|check|foreign)$/i.test(d[1]) && TEXT.test(d[2])) add(m[1], d[1]);
+    }
+  }
+  for(const m of sql.matchAll(/alter table (?:if exists )?public\.(\w+)\s+((?:\s*,?\s*add column[^;]*?)+);/gi)){
+    for(const a of m[2].matchAll(/add column (?:if not exists )?(\w+)\s+([\w ]+(?:\[\])?)/gi)) if(TEXT.test(a[2])) add(m[1], a[1]);
+  }
+}
+await ok('every text column is locked, plain on purpose, waiting its turn or the system\'s', () => {
+  const problems = [];
+  for(const [t, set] of cols){
+    if(!set.size || V.SYSTEM.includes(t)) continue;
+    if(V.LATER.includes(t)){ if(V.FIELDS[t]) problems.push(`${t}: both locked and «later»`); continue; }
+    for(const c of set){
+      const locked = V.FIELDS[t] && V.FIELDS[t].cols.includes(c);
+      const plain = (V.PLAIN[t] || []).includes(c);
+      if(locked && plain) problems.push(`${t}.${c}: both locked and plain`);
+      if(!locked && !plain) problems.push(`${t}.${c}: not in VAULT_FIELDS, VAULT_PLAIN, VAULT_LATER or VAULT_SYSTEM (vault.js)`);
+    }
+  }
+  for(const [t, spec] of Object.entries(V.FIELDS)){
+    if(!cols.has(t)) problems.push(`${t}: in VAULT_FIELDS but no such table`);
+    else for(const c of spec.cols) if(!cols.get(t).has(c)) problems.push(`${t}.${c}: in VAULT_FIELDS but not a text column`);
+  }
+  if(problems.length) throw new Error('\n  ' + problems.join('\n  '));
+});
+
+/* ---------- 2. the cryptography ---------- */
+const key = await crypto.subtle.importKey('raw', crypto.getRandomValues(new Uint8Array(32)), { name:'AES-GCM' }, false, ['encrypt', 'decrypt']);
+const other = await crypto.subtle.importKey('raw', crypto.getRandomValues(new Uint8Array(32)), { name:'AES-GCM' }, false, ['encrypt', 'decrypt']);
+const rejects = async (p, what) => { try{ await p; }catch(_e){ return; } throw new Error(what + ' should have failed'); };
+
+await ok('seal → open, the format, a fresh iv each time', async () => {
+  const text = 'وقتی خسته‌ست، کارهای خونه رو خودم انجام بدم — Claude ۱۲';
+  const a = await V.seal(key, text, 'mother_care_items:body:abc');
+  const b = await V.seal(key, text, 'mother_care_items:body:abc');
+  assert.match(a, /^v1:[A-Za-z0-9+/]+=*$/);
+  assert.notEqual(a, b);
+  assert.equal(await V.open(key, a, 'mother_care_items:body:abc'), text);
+  assert.equal(await V.open(key, await V.seal(key, '', 't:c:1'), 't:c:1'), '');
+});
+await ok('a value only opens in its own place, with its own key, untouched', async () => {
+  const v = await V.seal(key, 'متن', 'mother_care_items:body:1');
+  await rejects(V.open(key, v, 'mother_care_items:body:2'), 'another row');
+  await rejects(V.open(key, v, 'mother_care_items:category:1'), 'another column');
+  await rejects(V.open(other, v, 'mother_care_items:body:1'), 'another key');
+  const raw = Buffer.from(v.slice(3), 'base64'); raw[raw.length - 1] ^= 1;
+  await rejects(V.open(key, 'v1:' + raw.toString('base64'), 'mother_care_items:body:1'), 'a changed byte');
+  await rejects(V.open(key, 'plain text', 'x:y:z'), 'plain text');
+});
+const made = await V.create('یه جمله‌ی بلند که فقط خودم می‌دونم 1404');
+await ok('a new vault opens with its رمز — typed on another keyboard too', async () => {
+  assert.equal(made.row.pass_iter, 600000);
+  assert.equal(Buffer.from(made.row.pass_salt, 'base64').length, 16);
+  for(const typed of ['یه جمله‌ی بلند که فقط خودم می‌دونم 1404', 'يه جمله‌ي بلند كه فقط خودم مي‌دونم ۱۴۰۴', '  یه جملهی بلند  که فقط خودم میدونم ١٤٠٤ ']){
+    const k = await V.unlockByPass(made.row, typed);
+    assert.ok(await V.keyFits(made.row, k));
+  }
+  await rejects(V.unlockByPass(made.row, 'یه جمله‌ی بلند که فقط خودم می‌دونم 1405'), 'a wrong رمز');
+  const v = await V.seal(made.key, 'x', 't:c:1');
+  assert.equal(await V.open(await V.unlockByPass(made.row, 'یه جمله‌ی بلند که فقط خودم می‌دونم 1404'), v, 't:c:1'), 'x');
+});
+await ok('Latin letters count as small (a phone capitalises the first one)', async () => {
+  const m = await V.create('my long secret sentence');
+  await V.unlockByPass(m.row, 'My long secret sentence');
+  await V.unlockByPass(m.row, 'MY LONG SECRET SENTENCE');
+});
+await ok('a رمز shorter than the minimum is refused', async () => {
+  await rejects(V.create('کوتاه'), 'a short رمز');
+});
+await ok('the کلید نجات opens it — however it is written back — and a wrong one does not', async () => {
+  assert.match(made.recovery, /^([0-9A-HJKMNP-TV-Z]{4}-){12}[0-9A-HJKMNP-TV-Z]{4}$/);
+  const raw = await V.rawByRecovery(made.row, made.recovery);
+  assert.equal(raw.length, 32);
+  await V.rawByRecovery(made.row, made.recovery.toLowerCase().replace(/-/g, ' '));
+  await V.rawByRecovery(made.row, made.recovery.replace(/0/g, 'O').replace(/1/g, 'l').replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]));
+  const flip = made.recovery.replace(/^./, c => c === 'A' ? 'B' : 'A');
+  await rejects(V.rawByRecovery(made.row, flip), 'one wrong letter');
+  await rejects(V.rawByRecovery(made.row, made.recovery.slice(0, -1)), 'a letter short');
+});
+await ok('base32 writes and reads back any 32 bytes', async () => {
+  for(let i = 0; i < 200; i++){
+    const b = crypto.getRandomValues(new Uint8Array(32));
+    assert.deepEqual([...V.recoveryBytes(V.recoveryText(b))], [...b]);
+  }
+});
+await ok('a new رمز: the new one opens, the old one does not, the کلید نجات still does, the data stays readable', async () => {
+  const v = await V.seal(made.key, 'نکته', 'mother_care_items:body:9');
+  const raw = await V.rawByPass(made.row, 'یه جمله‌ی بلند که فقط خودم می‌دونم 1404');
+  const { patch, key:k2 } = await V.repass(made.row, raw, 'یه جملهٔ تازه برای صندوق من');
+  const row2 = { ...made.row, ...patch };
+  assert.equal(row2.rec_wrap, made.row.rec_wrap);
+  assert.equal(row2.check_value, made.row.check_value);
+  const k3 = await V.unlockByPass(row2, 'یه جملهٔ تازه برای صندوق من');
+  await rejects(V.unlockByPass(row2, 'یه جمله‌ی بلند که فقط خودم می‌دونم 1404'), 'the old رمز');
+  await V.rawByRecovery(row2, made.recovery);
+  assert.equal(await V.open(k3, v, 'mother_care_items:body:9'), 'نکته');
+  assert.equal(await V.open(k2, v, 'mother_care_items:body:9'), 'نکته');
+});
+await ok('a key from another vault does not fit', async () => {
+  assert.equal(await V.keyFits(made.row, other), false);
+});
+
+/* ---------- the door, on a made-up table ---------- */
+V.FIELDS.__test = { key:'id', cols:['body', 'category'], state:'test', label:'آزمایش' };
+V.FIELDS.__one = { key:null, cols:['why'], state:'test1', label:'آزمایش' };
+const sent = [];
+const fake = { from(t){
+  const calls = []; let payload = null;
+  const q = new Proxy({}, { get(_x, p){
+    if(p === 'then') return (a, b) => Promise.resolve({ data: payload ? [].concat(payload) : [], error:null }).then(a, b);
+    return (...args) => { calls.push([p, args]); if(['insert', 'update', 'upsert'].includes(p)){ payload = args[0]; sent.push({ t, op:p, payload:args[0], calls }); } return q; };
+  } });
+  return q;
+} };
+ctx.sb = { auth:{ getSession: async () => ({ data:{ session:{ user:{ id:'u1' } } } }) }, rpc: async () => ({ data:true, error:null }) };
+ctx.vaultInstall(fake);
+const door = ctx.vault;
+door.ready = Promise.resolve();
+await ok('door: with no vault, writes go as they are', async () => {
+  door.status = 'none'; door.key = null;
+  const r = await fake.from('__test').insert({ id:'a', body:'سلام', kind:'do' });
+  assert.equal(r.error, null);
+  assert.equal(sent.at(-1).payload.body, 'سلام');
+});
+await ok('door: open — the locked columns go sealed for their own row, the rest as they are, and come back open', async () => {
+  door.status = 'open'; door.key = key;
+  const r = await fake.from('__test').insert([{ id:'a', body:'سلام', category:'', kind:'do' }, { id:'b', body:'دو', kind:'dont' }]).select();
+  const p = sent.at(-1).payload;
+  assert.ok(V.isSealed(p[0].body) && V.isSealed(p[0].category) && V.isSealed(p[1].body));
+  assert.equal(p[0].kind, 'do');
+  assert.equal(await V.open(key, p[1].body, '__test:body:b'), 'دو');
+  assert.equal(r.data[0].body, 'سلام');
+  assert.equal(r.data[0].category, '');
+  assert.equal(r.data[1].body, 'دو');
+});
+await ok('door: an update must name exactly one row by its key', async () => {
+  await fake.from('__test').update({ body:'تازه' }).eq('id', 'a');
+  assert.equal(await V.open(key, sent.at(-1).payload.body, '__test:body:a'), 'تازه');
+  const n = sent.length;
+  const r1 = await fake.from('__test').update({ body:'x' }).in('id', ['a', 'b']);
+  assert.equal(r1.error.code, 'VAULT');
+  const r2 = await fake.from('__test').update({ body:'x' }).eq('kind', 'do');
+  assert.equal(r2.error.code, 'VAULT');
+  const r3 = await fake.from('__test').update({ kind:'dont' }).eq('kind', 'do'); // no locked column: goes
+  assert.equal(r3.error, null);
+  assert.equal(sent.length, n + 1);
+});
+await ok('door: a one-row-per-account table seals as «self»', async () => {
+  await fake.from('__one').upsert({ why:'چون', push:true }, { onConflict:'user_id' });
+  assert.equal(await V.open(key, sent.at(-1).payload.why, '__one:why:self'), 'چون');
+});
+await ok('door: locked or not known yet — writes to locked columns are refused, nothing is sent', async () => {
+  const n = sent.length;
+  for(const st of ['locked', 'unknown']){
+    door.status = st; door.key = null;
+    const r = await fake.from('__test').insert({ id:'c', body:'نه' });
+    assert.equal(r.error.code, 'VAULT');
+  }
+  assert.equal(sent.length, n);
+});
+await ok('door: reads — sealed opens, a stranger\'s or locked comes back empty, plain text is noted for sealing', async () => {
+  door.status = 'open'; door.key = key; door.plainSeen.clear();
+  const good = await V.seal(key, 'باز', '__test:body:r1');
+  const moved = await V.seal(key, 'جابه‌جا', '__test:body:r2');
+  const r = await ctx.vaultOpenRow('__test', { id:'r1', body:good, category:'قدیمی', kind:'do' });
+  assert.equal(r.body, 'باز'); assert.equal(r.category, 'قدیمی'); assert.ok(door.plainSeen.has('__test'));
+  assert.equal((await ctx.vaultOpenRow('__test', { id:'r3', body:moved })).body, '');
+  door.status = 'locked'; door.key = null;
+  assert.equal((await ctx.vaultOpenRow('__test', { id:'r1', body:good })).body, '');
+});
+
+if(failed){ console.log(`\n${failed} failed`); process.exit(1); }
+console.log('\nall good');
