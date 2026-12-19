@@ -8,8 +8,8 @@
    rows of بریف); the arrows move to the nearest thing that way. A button by
    the clock turns on guest mode (the clock alone). From settings (tv_settings)
    it also shows the age and one town's temperature, and it looks after the
-   screen: the stage drifts a few pixels, an idle TV goes dark («حالت آرام»)
-   and the night hours turn the screen off. Everything else stays on the phone.
+   screen: the stage drifts a few pixels and the night hours turn the screen
+   off. Everything else stays on the phone.
    The screen is drawn on a 960×540 stage — what Android TV gives a WebView on
    every TV (960×540 dp) — and zoomed to fit if a TV reports another size.
    «مادر» and the backup reminder are left out: a TV is seen by the whole room.
@@ -26,8 +26,6 @@ const TV_PAGE_MS = 20000; // the due list turns a page this often while the remo
 const TV_GUEST_MS = 3 * 3600_000; // guest mode goes back to the dashboard by itself after this (OK ends it sooner)
 const TV_GUEST_KEY = 'madar-tv-guest'; // when guest mode ends (ms); kept on the TV so a reload keeps it
 const TV_TIMER_DONE_MS = 30_000; // «جلسه تموم شد» stays this long before the dashboard comes back
-const TV_REST_MS = 10 * 60_000; // no key on the remote this long: «حالت آرام» (tvShouldRest)
-const TV_REST_NIGHT_MS = 2 * 60_000; // the same inside the night hours, before the app lets the screen go off
 const TV_SHIFT_MS = 3 * 60_000; // the stage moves to its next few-pixel offset this often (tvShift)
 const TV_WEATHER_MS = 30 * 60_000; // the temperature is asked for again this often (tvWeatherFetch)
 const TV_WEATHER_KEY = 'madar-tv-weather'; // the last temperature, kept on the TV across a reload
@@ -55,11 +53,6 @@ function tvTick(){
   if(el) el.textContent = tvClock();
   tvShift();
   tvWeatherFetch();
-  const night = tvNightNow();
-  if(tvWasNight && !night){ tvLastKeyAt = Date.now(); if(tvResting) tvWake(); } // morning: the screen is back on (Night.kt), the dashboard too
-  tvWasNight = night;
-  if(tvShouldRest() !== tvResting){ tvResting = !tvResting; if(tvResting) tvRestFocus = tvFocusSave(); return render(); }
-  if(tvResting){ if(tvRestSpot() !== tvRestShown) render(); tvSyncNative(); return tvEnglishSync(); }
   const age = document.getElementById('tv-age'), ageText = tvAgeText();
   if(age && age.textContent !== ageText) age.textContent = ageText;
   if(document.querySelector('[data-tv-guest]') && !tvGuestUntil()) return render(); // guest mode ran out
@@ -292,7 +285,6 @@ function tvDueCard(){
 const tvHeadButton = (nav, icon, label, onclick) => `
   <button type="button" data-tvnav="${nav}" onclick="${onclick}" aria-label="${label}" class="tv-focus w-12 h-12 rounded-2xl bg-slate-900 border border-slate-800 text-slate-400 flex items-center justify-center">${fa(icon, 'text-lg')}</button>`;
 function renderTv(){
-  if(tvResting) return renderTvRest();
   if(tvGuestUntil()) return renderTvGuest();
   if(state.tvView === 'timer'){
     const timer = renderTvTimer();
@@ -526,15 +518,12 @@ async function tvWeatherFetch(){
 /* ---------- the screen's care ----------
    A TV that's always on: nothing should sit on the same pixels for hours.
    - tvShift: the whole stage drifts a few pixels around a small circle.
-   - «حالت آرام»: TV_REST_MS without a key on the remote (in the night hours
-     TV_REST_NIGHT_MS) and the screen goes black but for a dim clock, date and
-     temperature that move to another spot every minute. Any key (Back too)
-     brings the dashboard back and does nothing else. Not while the English
-     timer or a window is up. Like guest mode it shows nothing personal.
+   No dark idle screen: the dashboard is there to be seen (the user took
+   «حالت آرام» out, 2026-12-19); on an LCD a black picture barely saves the
+   backlight anyway.
    - the night hours (tv_settings, chosen by the user only): the app is told
      (tvSyncNative) and stops holding the screen on, so the TV goes to sleep;
      at their end the app wakes the screen (Night.kt). */
-let tvResting = false, tvLastKeyAt = Date.now(), tvRestShown = -1, tvRestFocus = null, tvWasNight = false; // tvRestFocus: where the remote was
 const TV_SHIFTS = [[0, 0], [3, 1], [2, 3], [-1, 3], [-3, 1], [-3, -2], [-1, -3], [2, -3]];
 function tvShift(){
   const [x, y] = TV_SHIFTS[Math.floor(Date.now() / TV_SHIFT_MS) % TV_SHIFTS.length];
@@ -545,44 +534,6 @@ const tvMinutes = t => { const m = /^(\d\d):(\d\d)$/.exec(t || ''); return m ? +
 function tvNight(){
   const s = tvSettings(), from = tvMinutes(s.sleepFrom), to = tvMinutes(s.sleepTo);
   return from < 0 || to < 0 || from === to ? null : { from, to };
-}
-function tvNightNow(){
-  const n = tvNight();
-  if(!n) return false;
-  const d = new Date(), m = d.getHours() * 60 + d.getMinutes();
-  return n.from < n.to ? m >= n.from && m < n.to : m >= n.from || m < n.to;
-}
-function tvShouldRest(){
-  if(tvResting) return true; // only a key wakes it (tvWake)
-  if(!state.tasks || state.tvListen || state.tvVoice || state.tvLockPick || state.tvView === 'timer') return false;
-  return Date.now() - tvLastKeyAt > (tvNightNow() ? TV_REST_NIGHT_MS : TV_REST_MS);
-}
-function tvWake(){
-  tvResting = false;
-  const saved = tvRestFocus;
-  tvRestFocus = null;
-  render();
-  if(saved) tvFocusRestore(saved); // the remote is back where it was
-}
-// nine spots inside the overscan, a new one every minute, in an order that jumps across the screen
-const TV_REST_SPOTS = [[60, 40], [580, 340], [320, 190], [580, 40], [60, 340], [320, 40], [580, 190], [60, 190], [320, 340]]; // the clock is ~320×115
-const tvRestSpot = () => Math.floor(Date.now() / 60_000) % TV_REST_SPOTS.length;
-function renderTvRest(){
-  const { wd, jalali } = fmtHeaderDate(state.today);
-  tvRestShown = tvRestSpot();
-  const [x, y] = TV_REST_SPOTS[tvRestShown];
-  return `
-    <div class="tv-screen tv-rest" data-tv-rest>
-      <div class="tv-stage relative">
-        <div class="tv-rest-cluster flex flex-col items-center gap-3" style="left:${x}px; top:${y}px">
-          <div class="flex items-center gap-4">
-            <p id="tv-clock" dir="ltr" class="text-7xl font-black text-slate-300 tabular-nums leading-none">${tvClock()}</p>
-            ${tvWeatherSlot('text-3xl')}
-          </div>
-          <p class="text-lg font-bold text-slate-500">${wd} · ${jalali}</p>
-        </div>
-      </div>
-    </div>`;
 }
 
 /* ---------- «تلویزیون» در تنظیمات (گوشی و دسکتاپ) ----------
@@ -743,8 +694,6 @@ const tvRows = list => [...list.querySelectorAll('[data-tvnav]')];
 function tvRemembered(list){ const rows = tvRows(list); return rows[Math.min(tvLastAt[list.dataset.scroll] || 0, rows.length - 1)]; }
 function tvKey(e){
   const k = e.key;
-  tvLastKeyAt = Date.now();
-  if(tvResting){ e.preventDefault(); return tvWake(); } // the key that wakes the screen does nothing else
   if(k === 'Escape' || k === 'GoBack' || k === 'BrowserBack'){ if(tvBack()) e.preventDefault(); return; }
   if(tvGuestUntil()){
     if(k === 'Enter' || k.startsWith('Arrow')) e.preventDefault();
@@ -839,8 +788,6 @@ function tvFocusRestore(saved){
 }
 // the app's Back button (android/tv TvActivity asks this first): true = handled here, false = مدار goes behind the home screen
 function tvBack(){
-  tvLastKeyAt = Date.now();
-  if(tvResting){ tvWake(); return true; }
   if(state.tvListen){ tvVoiceStop(); return true; }
   if(state.tvVoice){ tvVoiceClose(); return true; }
   if(state.tvLockPick){ tvLockPickClose(); return true; }
