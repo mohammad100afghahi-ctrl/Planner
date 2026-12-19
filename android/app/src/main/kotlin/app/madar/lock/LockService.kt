@@ -169,7 +169,7 @@ class LockService : AccessibilityService() {
     // installing an update of its own (an install session of Madar's), as Play is closed like any app otherwise.
     val askingWin = wins.firstOrNull { (w, r) ->
       val p = r?.packageName?.toString()
-      w.isActive && r != null && (p in Guard.installers || (p == Stores.PLAY && updating())) && namesMadar(r)
+      w.isActive && r != null && (p in Guard.installers || (p == Stores.PLAY && updating() && dialog(w))) && namesMadar(r, question = p == Stores.PLAY)
     }
     val asking = askingWin?.let { (w, _) -> Rect().also { w.getBoundsInScreen(it) } }
     for ((w, root) in wins) {
@@ -182,7 +182,7 @@ class LockService : AccessibilityService() {
         if (Guard.watches(this, pkg) && LockStore.guarded(this) && Guard.tampering(this, root)) { again = true; stop(w, root, pkg, Hit.Tampering, covers) }
         continue
       }
-      if (asking != null && w !== askingWin?.first && Rect().also { w.getBoundsInScreen(it) }.contains(asking)) { seen += w.id; continue }
+      if (asking != null && w !== askingWin?.first && pkg !in Guard.installers && Rect().also { w.getBoundsInScreen(it) }.contains(asking)) { seen += w.id; continue }
       seen += w.id
       if (pkg in webApps) learn(w, pkg)
       val host = if (pkg in browsers) browserHost(w, root, pkg) else null
@@ -305,15 +305,29 @@ class LockService : AccessibilityService() {
 
   private var browserWindows = 0
 
+  /** A window smaller than the screen it is on: a question over something, not a page of the app. */
+  private fun dialog(w: AccessibilityWindowInfo): Boolean {
+    val r = Rect().also { w.getBoundsInScreen(it) }
+    val screen = resources.displayMetrics
+    return r.width() < screen.widthPixels * 0.97 || r.height() < screen.heightPixels * 0.8
+  }
+
   /** Madar is installing an update of its own (Updater's session, made in the last quarter of an hour). */
   private fun updating(): Boolean {
     if (Build.VERSION.SDK_INT < 30) return false
     val since = System.currentTimeMillis() - 15 * 60_000
-    return runCatching { packageManager.packageInstaller.mySessions.any { it.createdMillis > since } }.getOrDefault(false)
+    // still open (a finished or abandoned session isn't listed), for Madar itself
+    return runCatching {
+      packageManager.packageInstaller.mySessions.any { it.appPackageName == packageName && it.createdMillis > since }
+    }.getOrDefault(false)
   }
 
-  /** A window that says Madar's name (alone, or in a short line): the install question for Madar's own update. */
-  private fun namesMadar(root: AccessibilityNodeInfo): Boolean {
+  /**
+   * A window with Madar's name on a line of its own: the install question for Madar's own update. [question]: Play's
+   * window, which must also be a question, not a page — nothing to type in (a search for «مدار» would show the name too).
+   */
+  private fun namesMadar(root: AccessibilityNodeInfo, question: Boolean = false): Boolean {
+    var named = false
     val name = getString(R.string.app_name)
     val queue = ArrayDeque(listOf(root))
     var left = 200
@@ -321,10 +335,11 @@ class LockService : AccessibilityService() {
       val node = queue.removeFirst()
       // the label as the installer shows it, maybe wrapped in direction marks
       val t = node.text?.toString().orEmpty().filterNot { it in '\u200E'..'\u200F' || it in '\u202A'..'\u202E' || it in '\u2066'..'\u2069' }.trim()
-      if (t == name || (t.length < 120 && t.contains(name))) return true
+      if (question && node.isEditable) return false
+      if (t == name) { named = true; if (!question) return true }
       for (i in 0 until node.childCount) node.getChild(i)?.let { queue.addLast(it) }
     }
-    return false
+    return named && queue.isEmpty()
   }
   private val madarHost by lazy { Sites.host(BuildConfig.SITE_URL) }
 
