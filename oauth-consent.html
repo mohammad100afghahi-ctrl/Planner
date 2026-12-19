@@ -249,15 +249,22 @@ async function submitCode(e){
 async function loadRequest(){
   const { data:{ session } } = await sb.auth.getSession();
   if(!session) return renderLogin();
-  const { data, error } = await sb.auth.oauth.getAuthorizationDetails(authId);
-  if(error || !data) return message('این درخواست پیدا نشد یا منقضی شده. از خود هوش مصنوعی دوباره «وصل شو» رو بزن.');
-  // already approved before → straight back to the AI, with a window for the session it's about to make
-  if(!data.authorization_id && data.redirect_url){
-    if(data.client?.id) await openWindow(data.client.id);
-    location.href = data.redirect_url;
-    return;
+  const gone = () => message('این درخواست پیدا نشد یا منقضی شده. از خود هوش مصنوعی دوباره «وصل شو» رو بزن.');
+  /* An AI approved before: the OAuth server hands out a code on the very look (getAuthorizationDetails), with no
+     question. So which client this is and whether it was approved before come from the database first
+     (ai_authorization_client, sql/mfa.sql part 4), the same card is shown, and the look waits for «اجازه بده» —
+     a link with someone else's request must not open a window (decide) just by being opened. */
+  const { data:rows, error:rErr } = await sb.rpc('ai_authorization_client', { p_authorization_id: authId });
+  const req = !rErr && rows && rows[0];
+  if(!req) return gone();
+  requestClientId = req.client_id;
+  requestConsented = !!req.consented;
+  let data = { client:{ id:req.client_id, name:req.client_name }, redirect_uri:req.redirect_uri };
+  if(!requestConsented){
+    const r = await sb.auth.oauth.getAuthorizationDetails(authId);
+    if(r.error || !r.data || !r.data.authorization_id) return gone();
+    data = r.data;
   }
-  requestClientId = data.client?.id || '';
   const name = data.client?.name || data.client?.client_name || 'یه برنامه';
   // the name is chosen by whoever registered the client; the return address is what really says who gets access
   // shown as the parsed hostname only (no userinfo/port/path, bidi and zero-width marks stripped) so it can't be dressed up
@@ -297,7 +304,7 @@ async function loadRequest(){
    counts if its session was made inside a 15-minute window of its client — and only a session that gave the
    code can open one (ai_clients). Opened before approving, so the AI's first call already works; nothing is
    approved if it can't be opened, and a window whose approval failed or was refused is closed again. */
-let requestClientId = '';
+let requestClientId = '', requestConsented = false;
 async function openWindow(clientId){
   const { data, error } = await sb.from('ai_clients').insert({ client_id: clientId }).select('opened_at').single();
   return error ? null : data.opened_at;
@@ -318,9 +325,11 @@ async function decide(ok){
       return;
     }
   }
-  const { data, error } = ok
-    ? await sb.auth.oauth.approveAuthorization(authId)
+  // approved before: looking at the request now is what hands the AI its code
+  let { data, error } = ok && requestConsented ? await sb.auth.oauth.getAuthorizationDetails(authId)
+    : ok ? await sb.auth.oauth.approveAuthorization(authId)
     : await sb.auth.oauth.denyAuthorization(authId);
+  if(!error && !(data && data.redirect_url)) error = new Error('no redirect');
   if(error){
     await closeWindow(requestClientId, openedAt);
     document.getElementById('decideError').textContent = 'نشد — دوباره امتحان کن.';

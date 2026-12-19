@@ -219,3 +219,27 @@ language sql stable security definer set search_path = '' as $$
                   where d.user_id = auth.uid()
                     and d.session_id = nullif(auth.jwt() ->> 'session_id', '')::uuid)
 $$;
+
+-- ============================================================
+--  Part 4 (same day, migration mfa_ai_authorization_client): the consent page
+--  must ask before opening a window even when the AI was approved before —
+--  else a link with someone else's authorization_id, opened by the signed-in
+--  user, would open one silently. For that it needs to know, before the OAuth
+--  server's «already approved» shortcut fires, which client the request is
+--  for and whether it was approved before. Only for a request that is still
+--  nobody's or is the caller's own, and only under a strong, non-AI session.
+-- ============================================================
+create or replace function public.ai_authorization_client(p_authorization_id text)
+returns table (client_id uuid, client_name text, redirect_uri text, consented boolean)
+language sql stable security definer set search_path = '' as $$
+  select a.client_id, c.client_name, a.redirect_uri,
+         exists (select 1 from auth.oauth_consents k where k.user_id = auth.uid() and k.client_id = a.client_id and k.revoked_at is null)
+    from auth.oauth_authorizations a
+    join auth.oauth_clients c on c.id = a.client_id
+   where a.authorization_id = p_authorization_id
+     and (a.user_id is null or a.user_id = auth.uid())
+     and a.expires_at > now()
+     and auth.uid() is not null and private.not_ai() and private.session_ok()
+$$;
+revoke all on function public.ai_authorization_client(text) from public, anon;
+grant execute on function public.ai_authorization_client(text) to authenticated;
