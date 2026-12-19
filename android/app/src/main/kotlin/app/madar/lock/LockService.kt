@@ -37,6 +37,7 @@ class LockService : AccessibilityService() {
   private var browsers = emptySet<String>()
   private var essentials = emptySet<String>()
   private var labels = emptyMap<String, String>()
+  private var webApps = emptyMap<String, WebApps.App>()
   private var installedAt = 0L
 
   /** The site a browser window was last seen on: its address bar hides while scrolling. */
@@ -79,6 +80,8 @@ class LockService : AccessibilityService() {
   override fun onInterrupt() = Unit
 
   override fun onAccessibilityEvent(event: AccessibilityEvent) {
+    // a web app's own window is up for a moment only, before the browser's page covers it
+    event.packageName?.toString()?.takeIf { it in webApps }?.let { learn(event.windowId, it) }
     when (event.eventType) {
       AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
         val pkg = event.packageName?.toString() ?: return
@@ -116,6 +119,7 @@ class LockService : AccessibilityService() {
     browsers = Phone.browsers(this)
     essentials = Phone.essentials(this)
     labels = Phone.launchable(this).associate { it.pkg to it.label }
+    webApps = WebApps.find(this, labels.keys)
     installedAt = SystemClock.elapsedRealtime()
     StoreWatch.closeNew(this).firstOrNull()?.let { (pkg, label) ->
       screen.show(
@@ -161,10 +165,14 @@ class LockService : AccessibilityService() {
       val pkg = root.packageName?.toString() ?: continue
       if (pkg in browsers) browserUp = true
       seen += w.id
-      val hit = check(w, root, pkg, limited)
+      if (pkg in webApps) learn(w, pkg)
+      val webTask = pkg in browsers && taskOf(w)?.let { WebApps.inTask(this, it) } != null
+      val host = if (pkg in browsers) browserHost(w, root, pkg, cached = !webTask) else null
+      val web = if (pkg in browsers) webApp(w, pkg, host) else null
+      val hit = check(w, root, pkg, host, web, limited)
       if (hit == null) {
         tries.remove(w.id)
-        if (counts(w, pkg)) shown += pkg
+        if (web != null) shown += web else if (counts(w, pkg)) shown += pkg
         continue
       }
       again = true
@@ -195,14 +203,21 @@ class LockService : AccessibilityService() {
     return all.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
   }
 
-  private fun check(w: AccessibilityWindowInfo, root: AccessibilityNodeInfo, pkg: String, limited: MutableSet<String>): Hit? {
-    if (pkg == packageName) return null
-    if (Guard.watches(this, pkg) && LockStore.guarded(this) && Guard.tampering(this, root)) return Hit.Tampering
+  /**
+   * [web]: the browser's window is the page of this installed web app (WebApps), which then counts as
+   * that app everywhere — always open, the app's own rules, the rules of its site — not as the browser.
+   */
+  private fun check(
+    w: AccessibilityWindowInfo, root: AccessibilityNodeInfo, browserPkg: String, host: String?, web: String?, limited: MutableSet<String>,
+  ): Hit? {
+    if (browserPkg == packageName) return null
+    if (Guard.watches(this, browserPkg) && LockStore.guarded(this) && Guard.tampering(this, root)) return Hit.Tampering
     val now = LockClock.now(this)
     if (now < LockStore.openUntil(this)) return null
 
-    val isBrowser = pkg in browsers
-    val host = if (isBrowser) browserHost(w, root, pkg) else null
+    val pkg = web ?: browserPkg
+    val isBrowser = web == null && pkg in browsers
+    val siteHost = host ?: web?.let { webApps[it]?.host }
     if (now < LockStore.lockUntil(this) && !openInPhoneLock(w, root, pkg, isBrowser, host)) return Hit.PhoneLocked
     if (English.closed(this, now) && English.closes(this, pkg) && !openInPhoneLock(w, root, pkg, isBrowser, host)) return Hit.NoEnglish
 
@@ -216,7 +231,7 @@ class LockService : AccessibilityService() {
 
     val sites = rules.filter { it.kind == Kind.SITE }
     if (sites.isEmpty()) return null
-    if (host != null) return sites.firstOrNull { Sites.matches(host, it.target) && closed(it) }?.let { Hit.Site(it, true) }
+    if (siteHost != null) return sites.firstOrNull { Sites.matches(siteHost, it.target) && closed(it) }?.let { Hit.Site(it, isBrowser) }
     if (isBrowser && pkg !in Phone.addressBars) {
       return if (sites.any { it.closed(minute, LockStore.used(this, it.key)) }) Hit.UnreadableBrowser(labels[pkg] ?: pkg) else null
     }
@@ -245,17 +260,50 @@ class LockService : AccessibilityService() {
    * of that is missing, only the title is left.
    */
   private fun inMadarTask(w: AccessibilityWindowInfo, pkg: String): Boolean {
-    val found = TASK.findAll(w.toString()).toList()
-    if (found.size != 1) return false
-    val id = found[0].groupValues[1].toIntOrNull() ?: return false
-    if (id < 0) return false
+    val id = taskOf(w) ?: return false
     val am = getSystemService(ActivityManager::class.java) ?: return false
     return am.appTasks.any { t ->
       runCatching { t.taskInfo.let { it.taskId == id && it.topActivity?.packageName == pkg } }.getOrDefault(false)
     }
   }
 
-  private fun browserHost(w: AccessibilityWindowInfo, root: AccessibilityNodeInfo, pkg: String): String? {
+  /** The window's task, read from its description (see [inMadarTask]); null where it isn't given. */
+  private fun taskOf(w: AccessibilityWindowInfo): Int? {
+    val found = TASK.findAll(w.toString()).toList()
+    if (found.size != 1) return null
+    return found[0].groupValues[1].toIntOrNull()?.takeIf { it >= 0 }
+  }
+
+  /** A web app's own window: its task is where the browser will show its pages. */
+  private fun learn(w: AccessibilityWindowInfo, pkg: String) {
+    taskOf(w)?.takeIf { WebApps.inTask(this, it) != pkg }?.let {
+      Log.i(TAG, "web app task $it")
+      WebApps.remember(this, it, pkg)
+    }
+  }
+
+  private fun learn(windowId: Int, pkg: String) {
+    appWindows().firstOrNull { it.id == windowId }?.let { learn(it, pkg) }
+  }
+
+  /**
+   * The installed web app this browser window is the page of: its task is one a web app's window opened,
+   * or the window has the web app's name (WebApps), for this browser; and no address of another site
+   * shows (a link out opens the browser's bar there).
+   */
+  private fun webApp(w: AccessibilityWindowInfo, pkg: String, host: String?): String? {
+    val task = taskOf(w)
+    val found = task?.let { WebApps.inTask(this, it) }
+      ?: WebApps.named(webApps, pkg, w.title?.toString())?.also { app -> task?.let { WebApps.remember(this, it, app) } }
+      ?: return null
+    val info = webApps[found] ?: return null
+    if (info.browser != null && info.browser != pkg) return null
+    if (host != null && (info.host == null || !Sites.matches(host, info.host))) return null
+    return found
+  }
+
+  /** [cached]: the address bar hides while a page scrolls; a web app's page has none, so its last address doesn't hold. */
+  private fun browserHost(w: AccessibilityWindowInfo, root: AccessibilityNodeInfo, pkg: String, cached: Boolean = true): String? {
     var bar = false
     for (id in Phone.addressBars[pkg].orEmpty()) {
       val node = root.findAccessibilityNodeInfosByViewId("$pkg:id/$id").firstOrNull() ?: continue
@@ -266,7 +314,7 @@ class LockService : AccessibilityService() {
         return it
       }
     }
-    if (bar) lastHost.remove(w.id) // a new tab, or a search
+    if (bar || !cached) lastHost.remove(w.id) // a new tab, or a search
     return lastHost[w.id]
   }
 
