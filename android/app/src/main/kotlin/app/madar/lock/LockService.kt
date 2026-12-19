@@ -164,8 +164,8 @@ class LockService : AccessibilityService() {
     browserWindows = wins.count { (_, r) -> r?.packageName?.toString() in browsers }
     // The install question on top (Madar's own update, most of all) is a dialog: going home or covering the window
     // behind it took the question away too. While it is up nothing behind it can be used, and it is watched itself.
-    // Only what lies under it: an app beside it (split screen) stays closed.
-    val asking = wins.firstOrNull { (w, r) -> w.isActive && r?.packageName?.toString() in Guard.installers }
+    // Only Madar's own question (it names Madar), and only what lies under it: an app beside it (split screen) stays closed.
+    val asking = wins.firstOrNull { (w, r) -> w.isActive && r != null && r.packageName?.toString() in Guard.installers && namesMadar(r) }
       ?.let { (w, _) -> Rect().also { w.getBoundsInScreen(it) } }
     for ((w, root) in wins) {
       if (root == null) { noRoot = true; continue }
@@ -187,8 +187,9 @@ class LockService : AccessibilityService() {
     }
     lastShown = shown
     // Madar's page isn't up, whatever the browser last said; not when a window couldn't be read — often the
-    // browser's own, for a moment, and the page left up then was closed, as the browser says nothing more
-    if (!browserUp && !noRoot && asking == null) MadarTab.noBrowserWindow()
+    // browser's own, for a moment, and the page left up then was closed, as the
+    // browser says nothing more. A window that stays unreadable (some never can be read) doesn't keep it on for long.
+    if (!browserUp && (!noRoot || noRootTries >= 8) && asking == null) MadarTab.noBrowserWindow()
     lastHost.keys.retainAll(seen)
     tries.keys.retainAll(seen)
     lastLimited = limited.toList()
@@ -292,6 +293,21 @@ class LockService : AccessibilityService() {
   }
 
   private var browserWindows = 0
+
+  /** A window that says Madar's name: the install question for Madar's own update. */
+  private fun namesMadar(root: AccessibilityNodeInfo): Boolean {
+    val name = getString(R.string.app_name)
+    val queue = ArrayDeque(listOf(root))
+    var left = 200
+    while (queue.isNotEmpty() && left-- > 0) {
+      val node = queue.removeFirst()
+      // the label as the installer shows it, maybe wrapped in direction marks
+      val t = node.text?.toString().orEmpty().filterNot { it in '\u200E'..'\u200F' || it in '\u202A'..'\u202E' || it in '\u2066'..'\u2069' }.trim()
+      if (t == name) return true
+      for (i in 0 until node.childCount) node.getChild(i)?.let { queue.addLast(it) }
+    }
+    return false
+  }
   private val madarHost by lazy { Sites.host(BuildConfig.SITE_URL) }
 
   /** The window's task, read from its description (see [inMadarTask]); null where it isn't given. */
