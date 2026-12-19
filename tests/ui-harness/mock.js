@@ -248,7 +248,20 @@
     return {
       from: chain,
       // ورود دومرحله‌ای (ui-security.js): weak=1 = the server says this session isn't strong enough
-      rpc: async (fn, args) => { if(fn === 'session_ok') return { data: opts.weak !== '1', error:null }; writes.push({ rpc:fn, args }); return fn === 'backup_now' ? { data:{ app:'madar', created_at:new Date().toISOString(), tables:{} }, error:null } : { data:'pre-id', error:null }; },
+      rpc: async (fn, args) => { if(fn === 'session_ok') return { data: opts.weak !== '1', error:null };
+        // «دستگاه‌های وارد شده» (ui-security.js): a few sessions of each kind; ending takes them off the list
+        if(fn === 'my_sessions'){
+          const ago = m => new Date(Date.now() - m * 60000).toISOString();
+          window.__sessions = window.__sessions || [
+            { id:'s-me', kind:'browser', user_agent:'Mozilla/5.0 (Linux; Android 16; SM-S938B) AppleWebKit/537.36 Chrome/133.0 Mobile Safari/537.36', created_at:ago(9000), last_used:ago(0), is_current:true },
+            { id:'s-mac', kind:'browser', user_agent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/133.0 Safari/537.36', created_at:ago(3000), last_used:ago(95), is_current:false },
+            { id:'s-tv', kind:'tv', user_agent:'Mozilla/5.0 (Linux; Android 11) MadarTV/13', created_at:ago(500), last_used:ago(3), is_current:false },
+            { id:'s-widget', kind:'widget', user_agent:'MadarWidget/16', created_at:ago(200), last_used:ago(40), is_current:false },
+            { id:'s-ai', kind:'ai', client_name:'Claude', user_agent:'python-httpx', created_at:ago(20000), last_used:ago(2900), is_current:false },
+          ];
+          return { data: window.__sessions, error:null };
+        }
+        if(fn === 'end_sessions'){ writes.push({ rpc:fn, args }); window.__sessions = (window.__sessions || []).filter(s => !args.p_ids.includes(s.id)); return { data:args.p_ids.length, error:null }; } writes.push({ rpc:fn, args }); return fn === 'backup_now' ? { data:{ app:'madar', created_at:new Date().toISOString(), tables:{} }, error:null } : { data:'pre-id', error:null }; },
       auth: {
         storageKey: 'sb-mock-auth',
         onAuthStateChange(cb){ window.__authCb = cb; setTimeout(() => cb(signedIn ? 'SIGNED_IN' : 'INITIAL_SESSION', signedIn ? session : null), 0); return { data:{ subscription:{ unsubscribe(){} } } }; },

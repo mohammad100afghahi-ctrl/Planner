@@ -253,3 +253,102 @@ function mfaSection(mobile){
       <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6">${mfaBody(false)}</div>
     </section>`;
 }
+
+/* ---------- «دستگاه‌های وارد شده» (sql/sessions.sql) ----------
+   Every session of the account — browsers, the TV, the widgets' hidden page,
+   connected AIs — with «بیرونش کن». Ending one deletes it on the server and the
+   tables stop answering it at once; the TV then shows its QR again, the widgets
+   ask the app for a new session by themselves, an AI connects again through
+   «اجازه بده». The list comes again when settings is opened after a minute. */
+const sessState = { loaded:false, loading:false, at:0, list:[], busy:'' };
+async function sessLoad(){
+  if(sessState.loading) return;
+  sessState.loading = true;
+  try{
+    const { data, error } = await sb.rpc('my_sessions');
+    if(error) throw error;
+    sessState.list = data || [];
+    sessState.loaded = true;
+    sessState.at = Date.now();
+  }catch(e){ console.error('sessions', e && e.message); }
+  sessState.loading = false;
+  if(state.view === 'settings') render();
+}
+// what a session is, from its kind and the browser it signed in from
+function sessWhat(s){
+  if(s.kind === 'ai') return { icon:'robot', name: s.client_name || 'هوش مصنوعی' };
+  if(s.kind === 'tv') return { icon:'tv', name:'تلویزیون' };
+  if(s.kind === 'widget') return { icon:'table-cells-large', name:'ویجت‌های گوشی' };
+  const ua = s.user_agent || '';
+  if(/MadarTV/.test(ua)) return { icon:'tv', name:'تلویزیون' };
+  if(/MadarWidget/.test(ua)) return { icon:'table-cells-large', name:'ویجت‌های گوشی' };
+  const device = /iPhone/.test(ua) ? 'آیفون' : /iPad/.test(ua) ? 'آیپد' : /Android/.test(ua) ? 'گوشی اندروید'
+    : /CrOS/.test(ua) ? 'کروم‌بوک' : /Macintosh|Mac OS X/.test(ua) ? 'مک' : /Windows/.test(ua) ? 'ویندوز' : /Linux/.test(ua) ? 'لینوکس' : 'یه دستگاه';
+  const browser = /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox'
+    : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '';
+  return { icon: /iPhone|Android/.test(ua) ? 'mobile-screen' : 'laptop', name: browser ? `${device} · ${browser}` : device };
+}
+function sessAgo(iso){
+  const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
+  return m < 2 ? 'همین الان' : m < 60 ? `${toFaDigits(m)} دقیقه پیش` : m < 1440 ? `${toFaDigits(Math.round(m / 60))} ساعت پیش` : `${toFaDigits(Math.round(m / 1440))} روز پیش`;
+}
+async function sessEnd(ids, ask){
+  if(!ids.length || sessState.busy || !confirm(ask)) return;
+  sessState.busy = ids.length > 1 ? 'all' : ids[0];
+  render();
+  try{
+    const { error } = await sb.rpc('end_sessions', { p_ids: ids });
+    if(error) throw error;
+    showInfoToast(ids.length > 1 ? 'بقیه بیرون رفتن.' : 'بیرون رفت.');
+  }catch(e){
+    console.error('end sessions', e && e.message);
+    showSaveError('نشد — اینترنتت رو چک کن و دوباره امتحان کن.');
+  }
+  sessState.busy = '';
+  await sessLoad();
+}
+function sessEndOne(id){
+  const s = sessState.list.find(x => x.id === id);
+  if(!s) return;
+  const what = sessWhat(s);
+  const after = s.kind === 'tv' ? ' تلویزیون باید دوباره QR رو اسکن کنه.' : s.kind === 'ai' ? ' اون هوش برای برگشتن باید دوباره «اجازه بده» بگیره.' : '';
+  sessEnd([id], `«${what.name}» از حسابت بیرون بره؟${after}`);
+}
+function sessEndOthers(){
+  sessEnd(sessState.list.filter(s => !s.is_current).map(s => s.id),
+    'همهٔ دستگاه‌ها و هوش‌های دیگه بیرون برن؟ فقط همین دستگاه وارد می‌مونه؛ تلویزیون باید دوباره QR رو اسکن کنه.');
+}
+function sessBody(){
+  if(!sessState.loading && (!sessState.loaded || Date.now() - sessState.at > 60000)) setTimeout(sessLoad, 0);
+  if(!sessState.loaded) return `<p class="text-[10px] text-slate-500">صبر کن…</p>`;
+  const others = sessState.list.filter(s => !s.is_current).length;
+  const rows = sessState.list.map(s => {
+    const what = sessWhat(s);
+    const busy = sessState.busy === s.id || sessState.busy === 'all';
+    return `
+      <div class="flex items-center gap-3 py-3 border-b border-slate-800/50">
+        <div class="w-10 h-10 shrink-0 bg-indigo-600/10 text-indigo-400 rounded-xl flex items-center justify-center">${fa(what.icon, 'text-sm')}</div>
+        <div class="flex-1 min-w-0">
+          <p class="text-xs font-black text-slate-200 truncate text-right" dir="auto">${esc(what.name)}</p>
+          <p class="text-[10px] text-slate-500 mt-0.5">${esc(sessAgo(s.last_used))} · از ${esc(fmtWinDate(dateKey(new Date(s.created_at))))}</p>
+        </div>
+        ${s.is_current
+          ? `<span class="text-[10px] font-black text-emerald-400 shrink-0">همین دستگاه</span>`
+          : `<button type="button" ${sessState.busy ? 'disabled' : ''} data-id="${ea(s.id)}" onclick="sessEndOne(this.dataset.id)" class="px-3 py-2 bg-slate-950 border border-slate-800 hover:bg-slate-800 text-rose-400 rounded-xl text-[10px] font-black shrink-0 transition-all disabled:opacity-50">${busy ? 'صبر کن…' : 'بیرونش کن'}</button>`}
+      </div>`;
+  }).join('');
+  return `<div class="-mt-3">${rows}</div>
+    ${others > 1 ? `<button type="button" ${sessState.busy ? 'disabled' : ''} onclick="sessEndOthers()" class="w-full mt-4 py-3 bg-slate-950 border border-slate-800 hover:bg-slate-800 text-rose-400 rounded-xl text-[11px] font-black transition-all disabled:opacity-50">${sessState.busy === 'all' ? 'صبر کن…' : 'همه به‌جز همین دستگاه'}</button>` : ''}`;
+}
+function sessSection(mobile){
+  if(mobile) return `
+    <section id="sessions-settings">
+      <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">دستگاه‌های وارد شده</h3>
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">${sessBody()}</div>
+    </section>`;
+  return `
+    <section id="sessions" class="space-y-6">
+      <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('display', 'text-indigo-500')} دستگاه‌های وارد شده</h3>
+      <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6">${sessBody()}</div>
+    </section>`;
+}
