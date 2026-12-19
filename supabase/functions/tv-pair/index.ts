@@ -69,10 +69,13 @@ function jwtClaims(token: string): Record<string, unknown> {
     return {};
   }
 }
-// aal2, or the account has no verified factor yet (nothing to step up to)
-function strongCaller(user: any, token: string): boolean {
-  const verified = (user?.factors || []).some((f: any) => f?.status === "verified");
-  return !verified || jwtClaims(token).aal === "aal2";
+// aal2, or the account has no verified factor yet (nothing to step up to). The database says which, not the
+// user object; an error throws (→ 500), never «no factor»
+async function strongCaller(sb: any, userId: string, token: string): Promise<boolean> {
+  if (jwtClaims(token).aal === "aal2") return true;
+  const { data, error } = await sb.rpc("user_has_mfa", { p_user: userId });
+  if (error || typeof data !== "boolean") throw error || new Error("user_has_mfa: no answer");
+  return !data;
 }
 const needCode = () => json({ error: "اول کد ورود دومرحله‌ای رو توی مدار بزن، بعد دوباره امتحان کن." }, 403);
 
@@ -130,7 +133,7 @@ Deno.serve(async (req: Request) => {
       const { data: { user } } = await sb.auth.getUser(token);
       if (!user || !user.email) return json({ error: "برای این کار باید وارد حسابت شده باشی." }, 401);
       if (jwtClaims(token).client_id) return json({ error: "forbidden" }, 403);
-      if (!strongCaller(user, token)) return needCode();
+      if (!(await strongCaller(sb, user.id, token))) return needCode();
       const id = String(body?.id || "");
       if (!ID_SHAPE.test(id)) return json({ error: "این کد درست نیست." }, 400);
       const code = latinDigits(String(body?.code || "")).trim();
@@ -170,7 +173,7 @@ Deno.serve(async (req: Request) => {
       const { data: { user } } = await sb.auth.getUser(token);
       if (!user || !user.email) return json({ error: "برای این کار باید وارد حسابت شده باشی." }, 401);
       if (jwtClaims(token).client_id) return json({ error: "forbidden" }, 403);
-      if (!strongCaller(user, token)) return needCode();
+      if (!(await strongCaller(sb, user.id, token))) return needCode();
       const { data: link, error: linkErr } = await sb.auth.admin.generateLink({ type: "magiclink", email: user.email });
       if (linkErr) throw linkErr;
       const hashed = link?.properties?.hashed_token;

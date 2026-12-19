@@ -6120,7 +6120,7 @@ async function bootApp(){
   // ورود دومرحله‌ای (ui-security.js): the code first; a right one boots again
   if(await mfaStepNeeded()) return renderMfaChallenge();
   mfaWaiting = false;
-  if(IN_TV_APP || IN_WIDGET_APP) deviceClaim();
+  if(IN_TV_APP || IN_WIDGET_APP) await deviceClaim(); // before the first load, so it isn't answered as a weak session
   const params = new URLSearchParams(location.search);
   // the QR on the TV app's sign-in screen (ui-tv.js): ask before the TV gets in
   const tvId = params.get('tv');

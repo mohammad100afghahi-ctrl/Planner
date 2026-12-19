@@ -901,6 +901,7 @@ async function tvPairPoll(){
   let { error } = await sb.auth.verifyOtp({ token_hash:data.token_hash, type:'magiclink' });
   if(error) ({ error } = await sb.auth.verifyOtp({ token_hash:data.token_hash, type:'email' }));
   if(error){
+    deviceClaimDrop();
     console.error('tv verify', error);
     await tvPairStart();
     tvLogin.error = 'ورود کامل نشد — کد تازه رو دوباره اسکن کن.';

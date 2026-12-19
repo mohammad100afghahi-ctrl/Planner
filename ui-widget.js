@@ -135,6 +135,7 @@ async function widgetSignIn(){
       deviceClaimLater(r.token_hash); // ورود دومرحله‌ای: bootApp() hands it back for this session (ui-security.js)
       const { error } = await sb.auth.verifyOtp({ token_hash:r.token_hash, type:'magiclink' });
       if(!error) return; // onAuthStateChange boots the app
+      deviceClaimDrop();
       console.error('widget sign-in', error);
     }
     await widgetCall('signed-out');

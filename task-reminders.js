@@ -159,7 +159,7 @@ function reminderAlarms(){
 // Keep an already-open Today page current when an alarm time passes.
 let taskReminderVisibleSignature='';
 setInterval(()=>{
-  if(!appStarted || state.view!=='today' || document.hidden || document.querySelector('.modal-overlay')) return;
+  if(!appStarted || !state.tasks || state.view!=='today' || document.hidden || document.querySelector('.modal-overlay')) return;
   const signature=state.tasks.filter(t=>!t.done && (t.reminderKind==='always' || (t.reminderAt && Date.parse(t.reminderAt)<=Date.now()))).map(t=>t.id).sort().join(',');
   if(signature!==taskReminderVisibleSignature){taskReminderVisibleSignature=signature;render();}
 },30000);

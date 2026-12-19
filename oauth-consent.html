@@ -252,6 +252,7 @@ async function loadRequest(){
   if(error || !data) return message('این درخواست پیدا نشد یا منقضی شده. از خود هوش مصنوعی دوباره «وصل شو» رو بزن.');
   // already approved before → straight back to the AI
   if(!data.authorization_id && data.redirect_url){ location.href = data.redirect_url; return; }
+  requestClientId = data.client?.id || '';
   const name = data.client?.name || data.client?.client_name || 'یه برنامه';
   // the name is chosen by whoever registered the client; the return address is what really says who gets access
   // shown as the parsed hostname only (no userinfo/port/path, bidi and zero-width marks stripped) so it can't be dressed up
@@ -287,9 +288,24 @@ async function loadRequest(){
     </div>
     <div class="text-[11px] font-bold text-rose-400 min-h-[1em]" id="decideError" role="alert"></div>`);
 }
+/* ورود دومرحله‌ای (sql/mfa.sql): the OAuth server approves for any signed-in session, so an AI's token only
+   counts once its client is in ai_clients — which only a session that gave the code can write. Added first,
+   so the AI's first call already works; nothing is approved if it can't be added. */
+let requestClientId = '';
 async function decide(ok){
   document.getElementById('approveBtn').disabled = true;
   document.getElementById('denyBtn').disabled = true;
+  if(ok){
+    const { error: listErr } = requestClientId
+      ? await sb.from('ai_clients').upsert({ client_id: requestClientId }, { onConflict:'user_id,client_id', ignoreDuplicates:true })
+      : { error: new Error('no client id') };
+    if(listErr){
+      document.getElementById('decideError').textContent = 'نشد — صفحه رو دوباره باز کن و امتحان کن.';
+      document.getElementById('approveBtn').disabled = false;
+      document.getElementById('denyBtn').disabled = false;
+      return;
+    }
+  }
   const { data, error } = ok
     ? await sb.auth.oauth.approveAuthorization(authId)
     : await sb.auth.oauth.denyAuthorization(authId);

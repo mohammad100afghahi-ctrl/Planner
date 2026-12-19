@@ -128,3 +128,56 @@ begin
   if payload is null then raise exception 'backup not found' using errcode = '22023'; end if;
   return private.restore_payload(auth.uid(), payload, p_mode);
 end $function$;
+
+-- ============================================================
+--  Part 2 (same day, migration mfa_ai_clients): an AI's token no longer passes
+--  just for being an AI's. Whoever has only the password could approve a
+--  client of their own straight at the OAuth server (it doesn't look at aal)
+--  and get through with its token. Now the client must also be in ai_clients,
+--  which only a strong session can write — oauth-consent.html adds it right
+--  before approving. AIs can't add themselves («no ai»).
+-- ============================================================
+create table if not exists public.ai_clients (
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  client_id uuid not null,
+  created_at timestamptz not null default now(),
+  primary key (user_id, client_id)
+);
+alter table public.ai_clients enable row level security;
+revoke all on public.ai_clients from public, anon, authenticated;
+grant select, insert, delete on public.ai_clients to authenticated;
+grant select, insert, update, delete on public.ai_clients to service_role;
+drop policy if exists "owner only" on public.ai_clients;
+create policy "owner only" on public.ai_clients for all to authenticated
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+drop policy if exists "no ai" on public.ai_clients;
+create policy "no ai" on public.ai_clients as restrictive for all to authenticated
+  using ((select private.not_ai())) with check ((select private.not_ai()));
+drop policy if exists "strong session" on public.ai_clients;
+create policy "strong session" on public.ai_clients as restrictive for all to authenticated
+  using ((select private.session_ok())) with check ((select private.session_ok()));
+
+-- the AIs connected before this (approved before any code existed)
+insert into public.ai_clients (user_id, client_id)
+select user_id, client_id from auth.oauth_consents where revoked_at is null
+on conflict do nothing;
+
+create or replace function private.session_ok() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce(auth.jwt() ->> 'aal', '') = 'aal2'
+      or not exists (select 1 from auth.mfa_factors f where f.user_id = auth.uid() and f.status = 'verified')
+      or exists (select 1 from public.ai_clients a
+                  where a.user_id = auth.uid()
+                    and a.client_id::text = lower(nullif(auth.jwt() ->> 'client_id', '')))
+      or exists (select 1 from public.device_sessions d
+                  where d.user_id = auth.uid()
+                    and d.session_id = nullif(auth.jwt() ->> 'session_id', '')::uuid)
+$$;
+
+-- tv-pair asks the database whether the account has a code, instead of the user object it got
+create or replace function public.user_has_mfa(p_user uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from auth.mfa_factors f where f.user_id = p_user and f.status = 'verified')
+$$;
+revoke all on function public.user_has_mfa(uuid) from public, anon, authenticated;
+grant execute on function public.user_has_mfa(uuid) to service_role;

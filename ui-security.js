@@ -53,8 +53,10 @@ async function sessionNotStrong(){
    tries again on the next start (bootApp). One attempt at a time. */
 const DEVICE_CLAIM_KEY = 'madar-device-claim';
 function deviceClaimLater(hash){ try{ localStorage.setItem(DEVICE_CLAIM_KEY, hash); }catch(_e){} }
-let deviceClaimRun = null;
+function deviceClaimDrop(){ try{ localStorage.removeItem(DEVICE_CLAIM_KEY); }catch(_e){} } // the sign-in with it failed
+let deviceClaimRun = null, deviceClaimed = false;
 function deviceClaim(){
+  if(deviceClaimed) return Promise.resolve(true); // done already: loadAll's «no» was sent before it landed
   if(!deviceClaimRun) deviceClaimRun = (async () => {
     let hash = null;
     try{ hash = localStorage.getItem(DEVICE_CLAIM_KEY); }catch(_e){}
@@ -64,11 +66,11 @@ function deviceClaim(){
       if(!session) return false;
       await tvPairCall({ action:'claim', token_hash:hash }, session.access_token);
       try{ localStorage.removeItem(DEVICE_CLAIM_KEY); }catch(_e){}
-      return true;
+      return (deviceClaimed = true);
     }catch(e){
       // the server doesn't know this token (too old, or claimed already): asking again won't change that
       if(e && e.data && e.data.error === 'unknown token') try{ localStorage.removeItem(DEVICE_CLAIM_KEY); }catch(_e){}
-      console.error('device claim', e);
+      console.error('device claim', e && e.message);
       return false;
     }
   })().finally(() => { deviceClaimRun = null; });
