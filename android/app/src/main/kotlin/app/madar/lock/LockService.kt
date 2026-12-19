@@ -119,7 +119,7 @@ class LockService : AccessibilityService() {
     browsers = Phone.browsers(this)
     essentials = Phone.essentials(this)
     labels = Phone.launchable(this).associate { it.pkg to it.label }
-    webApps = WebApps.find(this, labels.keys)
+    webApps = WebApps.find(this, labels.keys, browsers)
     installedAt = SystemClock.elapsedRealtime()
     StoreWatch.closeNew(this).firstOrNull()?.let { (pkg, label) ->
       screen.show(
@@ -166,8 +166,7 @@ class LockService : AccessibilityService() {
       if (pkg in browsers) browserUp = true
       seen += w.id
       if (pkg in webApps) learn(w, pkg)
-      val webTask = pkg in browsers && taskOf(w)?.let { WebApps.inTask(this, it) } != null
-      val host = if (pkg in browsers) browserHost(w, root, pkg, cached = !webTask) else null
+      val host = if (pkg in browsers) browserHost(w, root, pkg) else null
       val web = if (pkg in browsers) webApp(w, pkg, host) else null
       val hit = check(w, root, pkg, host, web, limited)
       if (hit == null) {
@@ -297,13 +296,16 @@ class LockService : AccessibilityService() {
       ?: WebApps.named(webApps, pkg, w.title?.toString())?.also { app -> task?.let { WebApps.remember(this, it, app) } }
       ?: return null
     val info = webApps[found] ?: return null
-    if (info.browser != null && info.browser != pkg) return null
+    if (info.browser != pkg) return null
     if (host != null && (info.host == null || !Sites.matches(host, info.host))) return null
     return found
   }
 
-  /** [cached]: the address bar hides while a page scrolls; a web app's page has none, so its last address doesn't hold. */
-  private fun browserHost(w: AccessibilityWindowInfo, root: AccessibilityNodeInfo, pkg: String, cached: Boolean = true): String? {
+  /**
+   * The address bar hides while a page scrolls, so the last address holds until the bar shows another. In a web
+   * app's window too: a link out to another site stays that site, even once its bar hides (it only fails closed).
+   */
+  private fun browserHost(w: AccessibilityWindowInfo, root: AccessibilityNodeInfo, pkg: String): String? {
     var bar = false
     for (id in Phone.addressBars[pkg].orEmpty()) {
       val node = root.findAccessibilityNodeInfosByViewId("$pkg:id/$id").firstOrNull() ?: continue
@@ -314,7 +316,7 @@ class LockService : AccessibilityService() {
         return it
       }
     }
-    if (bar || !cached) lastHost.remove(w.id) // a new tab, or a search
+    if (bar) lastHost.remove(w.id) // a new tab, or a search
     return lastHost[w.id]
   }
 

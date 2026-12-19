@@ -69,5 +69,5 @@ mkdir cls; javac -nowarn -source 11 -target 11 -classpath "$jar" -d cls src/f/*.
 zip -q u.apk classes.dex; "$bt/zipalign" -f 4 u.apk a.apk
 keytool -genkeypair -keystore k.jks -storepass android -keypass android -alias a -keyalg RSA -dname CN=t -validity 100 >/dev/null 2>&1
 "$bt/apksigner" sign --ks k.jks --ks-pass pass:android a.apk
-adb install -r --no-incremental a.apk   # --no-incremental: Chrome refuses a web app installed in pieces
+adb install -r --no-incremental -i com.android.vending a.apk   # pieces: Chrome refuses; installer: Madar trusts only Play or the browser
 rm -rf "$w"

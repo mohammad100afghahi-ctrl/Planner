@@ -7,7 +7,7 @@ import org.junit.Test
 class WebAppsTest {
   private val apps = mapOf(
     "org.chromium.webapk.a" to WebApps.App("squoosh.app", "com.android.chrome", setOf("Squoosh", "Squoosh Test")),
-    "org.chromium.webapk.b" to WebApps.App("example.com", null, setOf("Example")),
+    "org.chromium.webapk.b" to WebApps.App("example.com", "com.brave.browser", setOf("Example")),
     "org.chromium.webapk.c" to WebApps.App("other.com", "com.android.chrome", setOf("Twin")),
     "org.chromium.webapk.d" to WebApps.App("another.com", "com.android.chrome", setOf("Twin")),
   )
