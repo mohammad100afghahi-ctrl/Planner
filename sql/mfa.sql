@@ -181,3 +181,41 @@ language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function public.user_has_mfa(uuid) from public, anon, authenticated;
 grant execute on function public.user_has_mfa(uuid) to service_role;
+
+-- ============================================================
+--  Part 3 (same day, migration mfa_ai_windows): a client being allowed was not
+--  enough. Once a client has a grant, the OAuth server hands a new code to any
+--  signed-in session of the user without asking (that's the «already
+--  approved» shortcut), and for a public client (no secret, PKCE) whoever
+--  started that flow can swap the code for a token. So the password alone
+--  could still mint a working token for an allowed client.
+--  Now ai_clients holds windows: a strong session opens one (oauth-consent.html,
+--  each time an AI comes through the page to connect), and an AI's token counts
+--  only if its session (auth.sessions, kept across refreshes) was created inside
+--  a window of its client: from opened_at to 15 minutes later. A session made
+--  outside any window — the password-only route — never counts.
+--  One-shot (applied once, don't re-run): the windows of the two AI sessions
+--  alive today, made before any code existed.
+-- ============================================================
+alter table public.ai_clients add column if not exists opened_at timestamptz not null default now();
+alter table public.ai_clients drop constraint if exists ai_clients_pkey;
+alter table public.ai_clients add primary key (user_id, client_id, opened_at);
+delete from public.ai_clients;
+insert into public.ai_clients (user_id, client_id, opened_at)
+select s.user_id, s.oauth_client_id, s.created_at - interval '1 minute'
+  from auth.sessions s where s.oauth_client_id is not null
+on conflict do nothing;
+
+create or replace function private.session_ok() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce(auth.jwt() ->> 'aal', '') = 'aal2'
+      or not exists (select 1 from auth.mfa_factors f where f.user_id = auth.uid() and f.status = 'verified')
+      or exists (select 1 from auth.sessions s
+                   join public.ai_clients a on a.user_id = s.user_id and a.client_id = s.oauth_client_id
+                  where s.id = nullif(auth.jwt() ->> 'session_id', '')::uuid
+                    and s.user_id = auth.uid()
+                    and s.created_at >= a.opened_at and s.created_at < a.opened_at + interval '15 minutes')
+      or exists (select 1 from public.device_sessions d
+                  where d.user_id = auth.uid()
+                    and d.session_id = nullif(auth.jwt() ->> 'session_id', '')::uuid)
+$$;
