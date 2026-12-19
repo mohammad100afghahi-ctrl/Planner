@@ -56,6 +56,79 @@ function overdueLabel(t){
   const n = -daysUntil(t.date);
   return n === 1 ? 'دیروز (انجام نشده)' : `${fd(n)} روز پیش (انجام نشده)`;
 }
+/* «تاس»: three random overdue tasks offered for today. A roll is only a preview
+   (state.overduePick); «قبول» moves them to today, with undo. Rolls avoid what
+   was already shown (state.overdueSeen) until every overdue task has had a turn.
+   Recurring turns stay out: they roll on their own. */
+const OVERDUE_PICK_N = 3;
+function overduePool(){
+  const todayStr = dateKey(state.today);
+  return state.tasks.filter(t => !t.done && t.date && t.date < todayStr && !t.recurringTemplateId);
+}
+function shuffled(a){
+  for(let i = a.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+function rollOverduePick(){
+  const pool = overduePool().map(t => t.id);
+  if(!pool.length){ state.overduePick = null; render(); return; }
+  const shown = new Set(state.overduePick || []);
+  let seen = new Set((state.overdueSeen || []).filter(id => pool.includes(id)));
+  let ids = shuffled(pool.filter(id => !seen.has(id))).slice(0, OVERDUE_PICK_N);
+  if(ids.length < OVERDUE_PICK_N){
+    // every task has had a turn: start over, keeping the combo just shown for last
+    const rest = shuffled(pool.filter(id => !ids.includes(id))).sort((a, b) => shown.has(a) - shown.has(b));
+    ids = ids.concat(rest.slice(0, OVERDUE_PICK_N - ids.length));
+    seen = new Set(ids);
+  } else ids.forEach(id => seen.add(id));
+  state.overduePick = ids;
+  state.overdueSeen = [...seen];
+  render();
+}
+function closeOverduePick(){ state.overduePick = null; render(); }
+async function saveTaskDate(taskId, from, to){
+  const { error } = await sb.from('tasks').update({ date: to }).eq('id', taskId);
+  if(error){ writeFailed('overduePick', error); return; }
+  logTaskDateChange(taskId, from, to);
+}
+function acceptOverduePick(){
+  const todayStr = dateKey(state.today);
+  const moved = overduePickTasks().map(t => ({ id: t.id, from: t.date }));
+  state.overduePick = null;
+  if(!moved.length){ render(); return; }
+  moved.forEach(m => { state.tasks.find(t => t.id === m.id).date = todayStr; saveTaskDate(m.id, m.from, todayStr); });
+  showUndoToast(`${fd(moved.length)} کار اومد توی برنامهٔ امروز`, () => {
+    moved.forEach(m => {
+      const t = state.tasks.find(t => t.id === m.id);
+      if(t && t.date === todayStr){ t.date = m.from; saveTaskDate(m.id, todayStr, m.from); }
+    });
+  });
+}
+const overduePickTasks = () => (state.overduePick || []).map(id => overduePool().find(t => t.id === id)).filter(Boolean);
+const overdueDiceBtn = mob => `
+  <button type="button" onclick="rollOverduePick()" title="سه کار تصادفی برای امروز" aria-label="سه کار تصادفی برای امروز" class="${mob ? 'w-8 h-8' : 'w-9 h-9'} shrink-0 rounded-lg flex items-center justify-center transition-colors ${state.overduePick ? 'text-indigo-400 bg-indigo-500/10' : 'text-slate-500 hover:text-white'}">${fa('dice', 'text-xs')}</button>`;
+function overduePickCard(mob){
+  const list = overduePickTasks();
+  if(!list.length) return '';
+  const ago = t => { const n = -daysUntil(t.date); return n === 1 ? 'دیروز' : `${fd(n)} روز پیش`; };
+  return `
+    <div class="bg-slate-900 border border-indigo-500/20 rounded-2xl ${mob ? 'p-3 mb-3' : 'p-4 mb-4'} space-y-3">
+      <div class="flex items-center justify-between">
+        <span class="text-[10px] font-black text-slate-500">ترکیب پیشنهادی برای امروز</span>
+        <button type="button" onclick="closeOverduePick()" aria-label="بستن" class="w-7 h-7 -my-1 flex items-center justify-center text-slate-500 hover:text-white transition-colors">${fa('xmark', 'text-xs')}</button>
+      </div>
+      <div class="space-y-2">
+        ${list.map(t => `
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-2 h-2 rounded-full bg-indigo-400 shrink-0"></span>
+            <span class="${mob ? 'text-xs' : 'text-sm'} font-bold text-slate-200 truncate" dir="auto">${esc(t.title)}</span>
+            <span class="text-[10px] font-bold text-rose-400 shrink-0 mr-auto">${ago(t)}</span>
+            ${t.durationMin ? `<span class="text-[10px] font-bold text-slate-500 shrink-0">${fmtMin(t.durationMin)}</span>` : ''}
+          </div>`).join('')}
+      </div>
+      <button type="button" onclick="acceptOverduePick()" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl py-2.5 transition-colors">قبول</button>
+    </div>`;
+}
 /* an open task's ریز کارها, ticked right on its card (امروز and تسک‌ها) — no editor needed */
 function subtaskChecklist(t){
   if(t.done || !t.subtasks.length) return '';
@@ -374,12 +447,16 @@ function renderTodayDesktop(){
           </section>
           ${d.overdue.length ? `
             <section id="overdue-tasks">
-              <button type="button" onclick="state.todayOverdueOpen = !state.todayOverdueOpen; render()" aria-expanded="${!!state.todayOverdueOpen}" class="w-full flex items-center gap-3 group ${state.todayOverdueOpen ? 'mb-4' : ''}">
-                <span class="w-2 h-2 bg-rose-500 rounded-full animate-pulse"></span>
-                <h3 class="text-sm font-black text-rose-500 uppercase tracking-widest">${overdueHeading(d.overdue)}</h3>
-                <span class="text-[10px] font-bold text-slate-600 bg-slate-900 px-2 py-0.5 rounded-full border border-slate-800">${fd(d.overdue.length)} مورد</span>
-                ${fa(state.todayOverdueOpen ? 'chevron-down' : 'chevron-left', 'text-[10px] text-rose-400 mr-auto transition-transform group-hover:translate-y-0.5')}
-              </button>
+              <div class="flex items-center gap-2 ${state.todayOverdueOpen || state.overduePick ? 'mb-4' : ''}">
+                <button type="button" onclick="state.todayOverdueOpen = !state.todayOverdueOpen; render()" aria-expanded="${!!state.todayOverdueOpen}" class="flex-1 flex items-center gap-3 group">
+                  <span class="w-2 h-2 bg-rose-500 rounded-full animate-pulse"></span>
+                  <h3 class="text-sm font-black text-rose-500 uppercase tracking-widest">${overdueHeading(d.overdue)}</h3>
+                  <span class="text-[10px] font-bold text-slate-600 bg-slate-900 px-2 py-0.5 rounded-full border border-slate-800">${fd(d.overdue.length)} مورد</span>
+                  ${fa(state.todayOverdueOpen ? 'chevron-down' : 'chevron-left', 'text-[10px] text-rose-400 mr-auto transition-transform group-hover:translate-y-0.5')}
+                </button>
+                ${overdueDiceBtn(false)}
+              </div>
+              ${overduePickCard(false)}
               ${state.todayOverdueOpen ? `<div class="space-y-3">${d.overdue.map(todayTaskDesk).join('')}</div>` : ''}
             </section>` : ''}
           ${d.done.length ? `
@@ -491,13 +568,17 @@ function renderTodayMobile(){
         </section>
         ${d.overdue.length ? `
           <section id="overdue-tasks">
-            <button type="button" onclick="state.todayOverdueOpen = !state.todayOverdueOpen; render()" aria-expanded="${!!state.todayOverdueOpen}" class="w-full flex items-center justify-between px-1 ${state.todayOverdueOpen ? 'mb-3' : ''}">
-              <div class="flex items-center gap-2"><span class="w-2 h-2 bg-rose-500 rounded-full animate-pulse"></span><h3 class="text-xs font-black text-rose-500 uppercase tracking-widest">${overdueHeading(d.overdue)}</h3></div>
-              <div class="flex items-center gap-2">
-                <span class="text-[9px] font-bold text-slate-500 bg-slate-900 px-2 py-0.5 rounded-full">${fd(d.overdue.length)} مورد</span>
-                ${fa(state.todayOverdueOpen ? 'chevron-down' : 'chevron-left', 'text-[10px] text-rose-400')}
-              </div>
-            </button>
+            <div class="flex items-center gap-1 ${state.todayOverdueOpen || state.overduePick ? 'mb-3' : ''}">
+              <button type="button" onclick="state.todayOverdueOpen = !state.todayOverdueOpen; render()" aria-expanded="${!!state.todayOverdueOpen}" class="flex-1 flex items-center justify-between px-1 h-8">
+                <div class="flex items-center gap-2"><span class="w-2 h-2 bg-rose-500 rounded-full animate-pulse"></span><h3 class="text-xs font-black text-rose-500 uppercase tracking-widest">${overdueHeading(d.overdue)}</h3></div>
+                <div class="flex items-center gap-2">
+                  <span class="text-[9px] font-bold text-slate-500 bg-slate-900 px-2 py-0.5 rounded-full">${fd(d.overdue.length)} مورد</span>
+                  ${fa(state.todayOverdueOpen ? 'chevron-down' : 'chevron-left', 'text-[10px] text-rose-400')}
+                </div>
+              </button>
+              ${overdueDiceBtn(true)}
+            </div>
+            ${overduePickCard(true)}
             ${state.todayOverdueOpen ? `<div class="space-y-2">${d.overdue.map(todayTaskMob).join('')}</div>` : ''}
           </section>` : ''}
         <div class="space-y-4">
