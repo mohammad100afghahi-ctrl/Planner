@@ -1770,7 +1770,7 @@ ui-shell.js و `cron.alter_job(2, active := true)`. پرس‌وجوهای تاز
   (غیرفعال کردن از دکمه‌های بالای کارت). ویرایشگر برای این دوره فیلد تاریخ و «چند روز قبل هشدار بده» رو نشون نمی‌ده.
 - دیتابیس (migration `subscriptions_lifetime`، در sql/subscriptions.sql): check دوره `lifetime` رو قبول می‌کنه و trigger
   `subscriptions_lifetime_no_date` برای این دوره `next_renewal` رو خالی می‌کنه (هر جا که بنویسه، MCP هم)، پس send-push دست نخورد.
-- MCP: توضیح فیلد `cycle` توی مخزن به‌روز شد (همهٔ دوره‌ها با `lifetime`)؛ **هنوز deploy نشده** — نسخهٔ روی سرور فقط
-  «'monthly' | 'yearly'» رو توضیح می‌ده ولی نوشتن و خوندن `lifetime` از MCP همین الان کار می‌کنه. با deploy بعدی madar-mcp درست می‌شه.
+- MCP: توضیح فیلد `cycle` همهٔ دوره‌ها رو با `lifetime` می‌گه؛ madar-mcp **v16** از روی مخزن deploy شد (verify_jwt خاموش، مثل قبل).
+  چک: بدون توکن ۴۰۱، و `describe_sections` از کانکتور واقعی متن تازه رو برگردوند.
 - تست: harness، گوشی ۳۷۵×۸۱۲ و دسکتاپ ۱۲۸۰×۸۰۰: کارت‌ها، ویرایشگر (فیلدها پنهان، ذخیره با `next_renewal: null`)، بریف بدون اون ردیف،
   بدون خطای کنسول. trigger روی دیتابیس واقعی با insert آزمایشی توی تراکنش rollback‌شده. گوشی واقعی تست نشده.
