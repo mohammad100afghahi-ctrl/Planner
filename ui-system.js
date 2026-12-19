@@ -157,6 +157,7 @@ function renderSettingsDesktop(){
           </div>
         </div>
       </section>
+      ${tvSettingsSection(false)}
       <section id="ai-connections" class="space-y-6">
         <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('robot', 'text-indigo-500')} هوش مصنوعی‌های وصل</h3>
         <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6">
@@ -262,6 +263,7 @@ function renderSettingsMobile(){
             </div>
           </div>
         </section>
+        ${tvSettingsSection(true)}
         <section id="ai-settings">
           <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">هوش مصنوعی‌های وصل</h3>
           <a href="./oauth-consent.html" class="w-full bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center justify-between gap-3">

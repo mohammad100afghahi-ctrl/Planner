@@ -133,6 +133,12 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
    An outline, not a shadow, so no skin's card shadow can cover it. */
 .tv-screen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .tv-stage { width: 960px; height: 540px; zoom: var(--tv-zoom, 1); padding: 27px 48px; } /* the TV's overscan margin: 5% on every side */
+/* the screen's care (ui-tv.js tvShift): the whole stage drifts a few pixels every few minutes, so nothing stays on the same pixels for hours */
+.tv-stage { translate: var(--tv-shift, 0px 0px); transition: translate 3s ease-in-out; }
+/* «حالت آرام» (ui-tv.js renderTvRest): black, a dim clock that moves to another spot every minute */
+.tv-rest { background-color: #000; }
+.tv-rest-cluster { position: absolute; width: max-content; white-space: nowrap; opacity: .55; animation: tv-rest-in 1.6s ease both; }
+@keyframes tv-rest-in { from { opacity: 0; } }
 .tv-qr { width: 192px; height: 192px; }
 .tv-focus:focus { outline: 3px solid rgb(var(--t-indigo-500)); outline-offset: 2px; }
 .tv-focus { scroll-margin: 6px; } /* a row scrolled to the edge of its list keeps its whole ring in view */

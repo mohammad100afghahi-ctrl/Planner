@@ -6,8 +6,10 @@
    tasks (OK on one ticks it, OK again unticks), the streak with today's
    English (OK opens its big timer), and what's coming due (the «سررسیدها»
    rows of بریف); the arrows move to the nearest thing that way. A button by
-   the clock turns on guest mode (the clock alone). Everything else stays on
-   the phone.
+   the clock turns on guest mode (the clock alone). From settings (tv_settings)
+   it also shows the age and one town's temperature, and it looks after the
+   screen: the stage drifts a few pixels, an idle TV goes dark («حالت آرام»)
+   and the night hours turn the screen off. Everything else stays on the phone.
    The screen is drawn on a 960×540 stage — what Android TV gives a WebView on
    every TV (960×540 dp) — and zoomed to fit if a TV reports another size.
    «مادر» and the backup reminder are left out: a TV is seen by the whole room.
@@ -24,6 +26,11 @@ const TV_PAGE_MS = 20000; // the due list turns a page this often while the remo
 const TV_GUEST_MS = 3 * 3600_000; // guest mode goes back to the dashboard by itself after this (OK ends it sooner)
 const TV_GUEST_KEY = 'madar-tv-guest'; // when guest mode ends (ms); kept on the TV so a reload keeps it
 const TV_TIMER_DONE_MS = 30_000; // «جلسه تموم شد» stays this long before the dashboard comes back
+const TV_REST_MS = 10 * 60_000; // no key on the remote this long: «حالت آرام» (tvShouldRest)
+const TV_REST_NIGHT_MS = 2 * 60_000; // the same inside the night hours, before the app lets the screen go off
+const TV_SHIFT_MS = 3 * 60_000; // the stage moves to its next few-pixel offset this often (tvShift)
+const TV_WEATHER_MS = 30 * 60_000; // the temperature is asked for again this often (tvWeatherFetch)
+const TV_WEATHER_KEY = 'madar-tv-weather'; // the last temperature, kept on the TV across a reload
 
 if(IN_TV_APP){
   const fit = () => document.documentElement.style.setProperty('--tv-zoom', String(Math.min(innerWidth / TV_W, innerHeight / TV_H)));
@@ -46,6 +53,15 @@ let tvNextHtml = null;
 function tvTick(){
   const el = document.getElementById('tv-clock');
   if(el) el.textContent = tvClock();
+  tvShift();
+  tvWeatherFetch();
+  const night = tvNightNow();
+  if(tvWasNight && !night){ tvLastKeyAt = Date.now(); if(tvResting) tvWake(); } // morning: the screen is back on (Night.kt), the dashboard too
+  tvWasNight = night;
+  if(tvShouldRest() !== tvResting){ tvResting = !tvResting; if(tvResting) tvRestFocus = tvFocusSave(); return render(); }
+  if(tvResting){ if(tvRestSpot() !== tvRestShown) render(); tvSyncNative(); return tvEnglishSync(); }
+  const age = document.getElementById('tv-age'), ageText = tvAgeText();
+  if(age && age.textContent !== ageText) age.textContent = ageText;
   if(document.querySelector('[data-tv-guest]') && !tvGuestUntil()) return render(); // guest mode ran out
   if(state.tvView === 'timer' && state.tvTimerDoneAt && Date.now() - state.tvTimerDoneAt > TV_TIMER_DONE_MS) return tvCloseTimer();
   const next = document.getElementById('tv-next');
@@ -276,6 +292,7 @@ function tvDueCard(){
 const tvHeadButton = (nav, icon, label, onclick) => `
   <button type="button" data-tvnav="${nav}" onclick="${onclick}" aria-label="${label}" class="tv-focus w-12 h-12 rounded-2xl bg-slate-900 border border-slate-800 text-slate-400 flex items-center justify-center">${fa(icon, 'text-lg')}</button>`;
 function renderTv(){
+  if(tvResting) return renderTvRest();
   if(tvGuestUntil()) return renderTvGuest();
   if(state.tvView === 'timer'){
     const timer = renderTvTimer();
@@ -294,13 +311,17 @@ function renderTv(){
             <div>
               <p class="text-2xl font-black text-white leading-none mb-2">${wd}</p>
               <p class="text-sm font-bold text-slate-500 leading-none">${jalali}</p>
+              ${tvSettings().birthDate ? `<p id="tv-age" class="text-xs font-bold text-slate-600 leading-none mt-2">${tvAgeText()}</p>` : ''}
             </div>
           </div>
           <div id="tv-next" class="flex-1 min-w-0 flex justify-center">${tvNextHtml}</div>
           <div class="flex items-center gap-4 shrink-0">
             ${tvAppHas('lock') ? tvHeadButton('lock', 'lock', 'قفل تلویزیون', 'tvOpenLock()') : ''}
             ${tvHeadButton('guest', 'user-group', 'حالت مهمان', 'tvGuestOn()')}
-            <p id="tv-clock" dir="ltr" class="text-5xl font-black text-white tabular-nums leading-none mr-2">${tvClock()}</p>
+            <div class="flex flex-col items-end gap-2 mr-2">
+              <p id="tv-clock" dir="ltr" class="text-5xl font-black text-white tabular-nums leading-none">${tvClock()}</p>
+              ${tvWeatherSlot('text-lg')}
+            </div>
           </div>
         </header>
         ${renderStatusBars().replace(/mb-6 /g, '')}
@@ -392,6 +413,252 @@ function renderTvGuest(){
     </div>`;
 }
 
+/* ---------- سن، دما و خاموشی شب (sql/tv_settings.sql) ----------
+   Set in settings on the phone or the desktop (tvSettingsSection), shown on
+   the TV: the exact age under the date, one town's temperature by the clock,
+   and the night hours the app lets the screen go off (TvActivity, Night.kt).
+   The birthday and the town are personal: they live in tv_settings only.
+   The temperature comes from Open-Meteo (no key, no account): only the town's
+   coordinates go there, from the TV. */
+const TV_SETTINGS_EMPTY = { birthDate:'', placeName:'', placeLat:null, placeLon:null, sleepFrom:'', sleepTo:'' };
+const tvSettings = () => state.tvSettings || TV_SETTINGS_EMPTY;
+function tvSettingsFromRow(r){
+  return {
+    birthDate:r.birth_date || '', placeName:r.place_name || '',
+    placeLat:typeof r.place_lat === 'number' ? r.place_lat : null, placeLon:typeof r.place_lon === 'number' ? r.place_lon : null,
+    sleepFrom:r.sleep_from || '', sleepTo:r.sleep_to || '',
+  };
+}
+// one write at a time, like saveEnglishSettings: an older upsert landing last would win
+let tvSettingsQueue = Promise.resolve(), tvSettingsPending = 0;
+async function saveTvSettings(patch){
+  const before = state.tvSettings;
+  const next = { ...tvSettings(), ...patch };
+  state.tvSettings = next;
+  render();
+  const place = !!(next.placeName && next.placeLat !== null && next.placeLon !== null);
+  const sleep = !!(next.sleepFrom && next.sleepTo && next.sleepFrom !== next.sleepTo);
+  const row = {
+    birth_date:next.birthDate || null,
+    place_name:place ? next.placeName : null, place_lat:place ? next.placeLat : null, place_lon:place ? next.placeLon : null,
+    sleep_from:sleep ? next.sleepFrom : null, sleep_to:sleep ? next.sleepTo : null,
+    updated_at:new Date().toISOString(),
+  };
+  tvSettingsPending++;
+  const run = tvSettingsQueue.then(() => persist(sb.from('tv_settings').upsert(row, { onConflict:'user_id' }), {
+    message:'تنظیمات تلویزیون ذخیره نشد — اینترنتت رو چک کن و دوباره امتحان کن.',
+    rollback:() => { state.tvSettings = before; },
+  }));
+  tvSettingsQueue = run.catch(() => {});
+  try{ await run; } finally { tvSettingsPending--; }
+}
+
+/* the age to the day: whole months since the birthday (a month-day past the
+   month's end falls on its last day), then the days since that month-day */
+function tvAge(birth, today){
+  const [by, bm, bd] = birth.split('-').map(Number), [ty, tm, td] = today.split('-').map(Number);
+  if(!by || !ty) return null;
+  const months = (ty - by) * 12 + (tm - bm) - (td < bd ? 1 : 0);
+  if(months < 0) return null;
+  const am = bm - 1 + months, ay = by + Math.floor(am / 12), amo = am % 12;
+  const anchor = Date.UTC(ay, amo, Math.min(bd, new Date(Date.UTC(ay, amo + 1, 0)).getUTCDate()));
+  return { y:Math.floor(months / 12), m:months % 12, d:Math.round((Date.UTC(ty, tm - 1, td) - anchor) / 864e5) };
+}
+function tvAgeText(){
+  const a = tvSettings().birthDate && tvAge(tvSettings().birthDate, dateKey(new Date()));
+  if(!a) return '';
+  const parts = [a.y && `${fd(a.y)} سال`, a.m && `${fd(a.m)} ماه`, a.d && `${fd(a.d)} روز`].filter(Boolean);
+  if(!parts.length) return 'امروز تولدته';
+  return parts.length > 1 ? `${parts.slice(0, -1).join('، ')} و ${parts[parts.length - 1]}` : parts[0];
+}
+
+/* the temperature: asked for every TV_WEATHER_MS while a town is set, kept on
+   the TV (a reload shows the last one at once); one older than 3 hours isn't shown */
+let tvWeatherMem, tvWeatherBusy = false, tvWeatherFailedAt = 0;
+function tvWeather(){
+  if(tvWeatherMem === undefined){
+    try{ tvWeatherMem = JSON.parse(localStorage.getItem(TV_WEATHER_KEY) || 'null'); }catch(_e){ tvWeatherMem = null; }
+  }
+  const s = tvSettings(), w = tvWeatherMem;
+  if(!w || s.placeLat === null || w.lat !== s.placeLat || w.lon !== s.placeLon) return null;
+  return Date.now() - w.at < 3 * 3600_000 ? w : null;
+}
+function tvWeatherIcon(code, day){
+  if(code === 0) return day ? 'sun' : 'moon';
+  if(code <= 2) return day ? 'cloud-sun' : 'cloud-moon';
+  if(code === 3) return 'cloud';
+  if(code === 45 || code === 48) return 'smog';
+  if(code >= 95) return 'cloud-bolt';
+  if((code >= 71 && code <= 77) || code === 85 || code === 86) return 'snowflake';
+  return 'cloud-rain';
+}
+function tvWeatherHtml(){
+  const w = tvWeather();
+  return w ? `${fa(tvWeatherIcon(w.code, w.day), 'text-slate-500')}<span dir="ltr">${fd(w.t)}°</span>` : '';
+}
+// an empty slot while there's no temperature yet, so it can be filled in place
+const tvWeatherSlot = size => tvSettings().placeName
+  ? `<p id="tv-weather" aria-label="دمای ${ea(tvSettings().placeName)}" class="${size} font-black text-slate-300 tabular-nums leading-none flex items-center gap-2">${tvWeatherHtml()}</p>` : '';
+async function tvWeatherFetch(){
+  const s = tvSettings();
+  if(!IN_TV_APP || s.placeLat === null || tvWeatherBusy || !navigator.onLine) return;
+  const w = tvWeather();
+  if(w && Date.now() - w.at < TV_WEATHER_MS) return;
+  if(Date.now() - tvWeatherFailedAt < 5 * 60_000) return;
+  tvWeatherBusy = true;
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 15000);
+  try{
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${s.placeLat.toFixed(4)}&longitude=${s.placeLon.toFixed(4)}&current=temperature_2m,weather_code,is_day&timezone=auto`;
+    const res = await fetch(url, { signal:ctl.signal, credentials:'omit', referrerPolicy:'no-referrer', cache:'no-store' });
+    if(!res.ok) throw new Error(`weather ${res.status}`);
+    const c = (await res.json()).current || {};
+    if(typeof c.temperature_2m !== 'number') throw new Error('no temperature');
+    tvWeatherMem = { lat:s.placeLat, lon:s.placeLon, t:Math.round(c.temperature_2m), code:Number(c.weather_code) || 0, day:c.is_day !== 0, at:Date.now() };
+    try{ localStorage.setItem(TV_WEATHER_KEY, JSON.stringify(tvWeatherMem)); }catch(_e){}
+    const el = document.getElementById('tv-weather');
+    if(el) el.innerHTML = tvWeatherHtml();
+  } catch(e){
+    tvWeatherFailedAt = Date.now();
+    console.warn('weather failed', e);
+  } finally { clearTimeout(timer); tvWeatherBusy = false; }
+}
+
+/* ---------- the screen's care ----------
+   A TV that's always on: nothing should sit on the same pixels for hours.
+   - tvShift: the whole stage drifts a few pixels around a small circle.
+   - «حالت آرام»: TV_REST_MS without a key on the remote (in the night hours
+     TV_REST_NIGHT_MS) and the screen goes black but for a dim clock, date and
+     temperature that move to another spot every minute. Any key (Back too)
+     brings the dashboard back and does nothing else. Not while the English
+     timer or a window is up. Like guest mode it shows nothing personal.
+   - the night hours (tv_settings, chosen by the user only): the app is told
+     (tvSyncNative) and stops holding the screen on, so the TV goes to sleep;
+     at their end the app wakes the screen (Night.kt). */
+let tvResting = false, tvLastKeyAt = Date.now(), tvRestShown = -1, tvRestFocus = null, tvWasNight = false; // tvRestFocus: where the remote was
+const TV_SHIFTS = [[0, 0], [3, 1], [2, 3], [-1, 3], [-3, 1], [-3, -2], [-1, -3], [2, -3]];
+function tvShift(){
+  const [x, y] = TV_SHIFTS[Math.floor(Date.now() / TV_SHIFT_MS) % TV_SHIFTS.length];
+  const v = `${x}px ${y}px`;
+  if(document.documentElement.style.getPropertyValue('--tv-shift') !== v) document.documentElement.style.setProperty('--tv-shift', v);
+}
+const tvMinutes = t => { const m = /^(\d\d):(\d\d)$/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : -1; };
+function tvNight(){
+  const s = tvSettings(), from = tvMinutes(s.sleepFrom), to = tvMinutes(s.sleepTo);
+  return from < 0 || to < 0 || from === to ? null : { from, to };
+}
+function tvNightNow(){
+  const n = tvNight();
+  if(!n) return false;
+  const d = new Date(), m = d.getHours() * 60 + d.getMinutes();
+  return n.from < n.to ? m >= n.from && m < n.to : m >= n.from || m < n.to;
+}
+function tvShouldRest(){
+  if(tvResting) return true; // only a key wakes it (tvWake)
+  if(!state.tasks || state.tvListen || state.tvVoice || state.tvLockPick || state.tvView === 'timer') return false;
+  return Date.now() - tvLastKeyAt > (tvNightNow() ? TV_REST_NIGHT_MS : TV_REST_MS);
+}
+function tvWake(){
+  tvResting = false;
+  const saved = tvRestFocus;
+  tvRestFocus = null;
+  render();
+  if(saved) tvFocusRestore(saved); // the remote is back where it was
+}
+// nine spots inside the overscan, a new one every minute, in an order that jumps across the screen
+const TV_REST_SPOTS = [[60, 40], [580, 340], [320, 190], [580, 40], [60, 340], [320, 40], [580, 190], [60, 190], [320, 340]]; // the clock is ~320×115
+const tvRestSpot = () => Math.floor(Date.now() / 60_000) % TV_REST_SPOTS.length;
+function renderTvRest(){
+  const { wd, jalali } = fmtHeaderDate(state.today);
+  tvRestShown = tvRestSpot();
+  const [x, y] = TV_REST_SPOTS[tvRestShown];
+  return `
+    <div class="tv-screen tv-rest" data-tv-rest>
+      <div class="tv-stage relative">
+        <div class="tv-rest-cluster flex flex-col items-center gap-3" style="left:${x}px; top:${y}px">
+          <div class="flex items-center gap-4">
+            <p id="tv-clock" dir="ltr" class="text-7xl font-black text-slate-300 tabular-nums leading-none">${tvClock()}</p>
+            ${tvWeatherSlot('text-3xl')}
+          </div>
+          <p class="text-lg font-bold text-slate-500">${wd} · ${jalali}</p>
+        </div>
+      </div>
+    </div>`;
+}
+
+/* ---------- «تلویزیون» در تنظیمات (گوشی و دسکتاپ) ----------
+   The birthday, the town for the temperature (Open-Meteo's place search; pick
+   one of what it finds), and the night hours: both times filled = on, either
+   one cleared = never off. */
+async function tvPlaceSearch(){
+  const input = document.getElementById('tv-place');
+  const q = (input ? input.value : '').trim();
+  if(!q) return;
+  state.tvPlaceSearch = { q, busy:true, results:[] };
+  render();
+  try{
+    const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=fa&format=json`, { credentials:'omit', referrerPolicy:'no-referrer' });
+    if(!res.ok) throw new Error(`geocoding ${res.status}`);
+    const found = ((await res.json()).results || []).filter(r => typeof r.latitude === 'number' && typeof r.longitude === 'number');
+    if(!state.tvPlaceSearch || state.tvPlaceSearch.q !== q) return;
+    const persian = t => String(t || '').replace(/ك/g, 'ک').replace(/ي/g, 'ی').trim(); // its Arabic letters
+    state.tvPlaceSearch = { q, busy:false, results:found.map(r => ({ name:persian(r.name).slice(0, 120), area:[r.admin1, r.country].map(persian).filter(Boolean).join('، '), lat:r.latitude, lon:r.longitude })) };
+  } catch(e){
+    console.warn('place search failed', e);
+    if(state.tvPlaceSearch && state.tvPlaceSearch.q === q) state.tvPlaceSearch = { q, busy:false, results:[], error:true };
+  }
+  render();
+}
+function tvPlacePick(i){
+  const r = state.tvPlaceSearch && state.tvPlaceSearch.results[i];
+  if(!r) return;
+  state.tvPlaceSearch = null;
+  saveTvSettings({ placeName:r.name, placeLat:r.lat, placeLon:r.lon });
+}
+function tvPlaceClear(){
+  const before = tvSettings();
+  state.tvPlaceSearch = null;
+  saveTvSettings({ placeName:'', placeLat:null, placeLon:null });
+  showUndoToast('دما از تلویزیون برداشته شد', () => saveTvSettings({ placeName:before.placeName, placeLat:before.placeLat, placeLon:before.placeLon }));
+}
+function tvSleepSet(key, value){
+  const next = { ...tvSettings(), [key]:value || '' };
+  if(next.sleepFrom && next.sleepTo && next.sleepFrom === next.sleepTo){ render(); return showInfoToast('شروع و پایان خاموشی یکی‌ان — یکی رو عوض کن.', { tone:'warn' }); }
+  saveTvSettings({ [key]:value || '' });
+}
+function tvSettingsSection(mob){
+  const s = tvSettings(), ps = state.tvPlaceSearch;
+  const box = `bg-slate-950 border border-slate-800 rounded-xl ${mob ? 'p-3 text-xs' : 'px-3 py-2 text-xs'} font-black text-slate-200 focus:outline-none focus:border-indigo-500/50`;
+  const row = (label, sub, control, first) => `
+    <div class="${mob ? `p-4 ${first ? '' : 'border-t border-slate-800/50'}` : first ? '' : 'border-t border-slate-800/50 pt-6'} flex ${mob ? 'flex-col gap-3' : 'items-center justify-between gap-6'}">
+      <div class="min-w-0"><p class="${mob ? 'text-xs font-bold' : 'text-sm font-black'} text-slate-200">${label}</p>${sub ? `<p class="text-[10px] text-slate-500 mt-0.5 leading-relaxed">${sub}</p>` : ''}</div>
+      <div class="flex items-center gap-2 ${mob ? '' : 'shrink-0'}">${control}</div>
+    </div>`;
+  const age = tvAgeText();
+  const results = ps && (ps.busy ? `<p class="text-[10px] text-slate-500 px-1">${fa('spinner', 'fa-spin ml-1')}دارم می‌گردم…</p>`
+    : ps.error ? `<p class="text-[10px] text-rose-400 px-1">پیدا نشد — اینترنتت رو چک کن و دوباره بزن.</p>`
+    : !ps.results.length ? `<p class="text-[10px] text-slate-500 px-1">شهری به این اسم پیدا نشد.</p>`
+    : ps.results.map((r, i) => `<button type="button" onclick="tvPlacePick(${i})" class="w-full text-right p-3 bg-slate-950 border border-slate-800 rounded-xl hover:border-indigo-500/50"><span class="text-xs font-black text-slate-200">${esc(r.name)}</span>${r.area ? `<span class="text-[10px] text-slate-500 mr-2">${esc(r.area)}</span>` : ''}</button>`).join(''));
+  const place = `
+    <input id="tv-place" type="text" placeholder="اسم شهر" value="${ea(ps ? ps.q : s.placeName)}" onkeydown="if(event.key==='Enter'){ event.preventDefault(); tvPlaceSearch(); }" class="${box} ${mob ? 'flex-1 min-w-0' : 'w-48'}">
+    <button type="button" onclick="tvPlaceSearch()" aria-label="پیدا کن" class="w-10 h-10 shrink-0 bg-slate-800 text-slate-300 rounded-xl flex items-center justify-center">${fa('magnifying-glass', 'text-xs')}</button>
+    ${s.placeName ? `<button type="button" onclick="tvPlaceClear()" aria-label="برداشتن دما" class="w-10 h-10 shrink-0 bg-slate-800 text-slate-500 rounded-xl flex items-center justify-center">${fa('xmark', 'text-xs')}</button>` : ''}`;
+  const time = (key, label) => `<label class="flex items-center gap-2 text-[10px] font-black text-slate-500 ${mob ? 'flex-1' : ''}">${label}<input type="time" dir="ltr" aria-label="${label} خاموشی" value="${ea(s[key])}" onchange="tvSleepSet('${key}', this.value)" class="${box} ${mob ? 'flex-1 min-w-0' : ''}"></label>`;
+  const rows = [
+    row('تاریخ تولد', age ? `سن روی تلویزیون: ${age}` : '', `<input type="date" dir="ltr" aria-label="تاریخ تولد" value="${ea(s.birthDate)}" max="${dateKey(new Date())}" onchange="saveTvSettings({ birthDate:this.value })" class="${box} ${mob ? 'w-full' : ''}">`, true),
+    row('دما', s.placeName && !ps ? `دمای ${esc(s.placeName)} کنار ساعت` : '', place) + (results ? `<div class="${mob ? 'px-4 pb-4' : 'pt-2'} space-y-2">${results}</div>` : ''),
+    row('خاموشی شب', 'تلویزیون این ساعت‌ها خاموش می‌شه و آخرش خودش روشن می‌شه.', time('sleepFrom', 'از') + time('sleepTo', 'تا')),
+  ];
+  return mob ? `
+    <section id="tv-settings">
+      <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">تلویزیون</h3>
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">${rows.join('')}</div>
+    </section>` : `
+    <section id="tv-settings" class="space-y-6">
+      <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('tv', 'text-indigo-500')} تلویزیون</h3>
+      <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6 space-y-6">${rows.join('')}</div>
+    </section>`;
+}
+
 /* ---------- the English session, big ----------
    OK on the English row starts today's session (the same timer as the
    phone's «شروع جلسه», enStartSession) and fills the screen with its
@@ -476,6 +743,8 @@ const tvRows = list => [...list.querySelectorAll('[data-tvnav]')];
 function tvRemembered(list){ const rows = tvRows(list); return rows[Math.min(tvLastAt[list.dataset.scroll] || 0, rows.length - 1)]; }
 function tvKey(e){
   const k = e.key;
+  tvLastKeyAt = Date.now();
+  if(tvResting){ e.preventDefault(); return tvWake(); } // the key that wakes the screen does nothing else
   if(k === 'Escape' || k === 'GoBack' || k === 'BrowserBack'){ if(tvBack()) e.preventDefault(); return; }
   if(tvGuestUntil()){
     if(k === 'Enter' || k.startsWith('Arrow')) e.preventDefault();
@@ -570,6 +839,8 @@ function tvFocusRestore(saved){
 }
 // the app's Back button (android/tv TvActivity asks this first): true = handled here, false = مدار goes behind the home screen
 function tvBack(){
+  tvLastKeyAt = Date.now();
+  if(tvResting){ tvWake(); return true; }
   if(state.tvListen){ tvVoiceStop(); return true; }
   if(state.tvVoice){ tvVoiceClose(); return true; }
   if(state.tvLockPick){ tvLockPickClose(); return true; }
@@ -781,6 +1052,11 @@ function tvSyncNative(){
     ? { id:x.id, at:x.at - 10 * 60_000, title:x.title, sub:`ساعت ${hhmm(new Date(x.at))}، ۱۰ دقیقهٔ دیگه`, icon:x.icon }
     : { id:x.id, at:x.at, title:x.title, sub:`ساعت ${hhmm(new Date(x.at))}`, icon:x.icon });
   const body = { items, guestUntil:tvGuestUntil(), next:tvNextLine() };
+  // the night hours, once they're known (a failed load mustn't switch the app's copy off); -1 = never off
+  if(tvSettingsTableReady || state.tvSettings){
+    const n = tvNight();
+    Object.assign(body, { sleepFrom:n ? n.from : -1, sleepTo:n ? n.to : -1 });
+  }
   const key = JSON.stringify(body);
   if(key === tvApp.synced) return;
   tvApp.synced = key;

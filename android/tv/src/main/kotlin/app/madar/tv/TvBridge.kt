@@ -31,7 +31,8 @@ import java.io.ByteArrayOutputStream
  * The site's way to the app (ui-tv.js tvCall): a `MadarTV` object that only pages from the site's
  * own address get (an origin rule, so no other page or frame can talk to it). Messages are JSON
  * {id, op, args}; the answer is {id, ok} or {id, error}, and the app's own news is {event}.
- *  - sync: the reminders for the cards over other apps, guest mode and the line for the nudge (Reminders)
+ *  - sync: the reminders for the cards over other apps, guest mode and the line for the nudge (Reminders),
+ *    and the night hours the screen may sleep (Night)
  *  - voice: speech to text, in Persian (TvActivity.listen), its words so far as the event «voice»; voice.stop
  *  - lock.*: the TV's lock (TvLock). What loosens it never comes from the page: the page asks,
  *    the app's own password dialog says what would open, and only then is it saved ({needPassword}
@@ -74,9 +75,10 @@ class TvBridge(private val activity: TvActivity) : WebViewCompat.WebMessageListe
 
   private fun handle(op: String, a: JSONObject, done: (JSONObject) -> Unit) {
     when (op) {
-      "hello" -> done(JSONObject().put("version", BuildConfig.VERSION_CODE).put("voice", activity.canListen()).put("record", true).put("lock", true).put("english", true))
+      "hello" -> done(JSONObject().put("version", BuildConfig.VERSION_CODE).put("voice", activity.canListen()).put("record", true).put("lock", true).put("english", true).put("sleep", true))
       "sync" -> {
         Reminders.save(activity, a.optJSONArray("items") ?: JSONArray(), a.optLong("guestUntil"), a.optString("next"))
+        if (a.has("sleepFrom")) Night.save(activity, a.optInt("sleepFrom", -1), a.optInt("sleepTo", -1))
         done(JSONObject())
       }
       "voice" -> activity.listen({ text, error -> done(JSONObject().put("text", text).put("error", error)) }) { words ->

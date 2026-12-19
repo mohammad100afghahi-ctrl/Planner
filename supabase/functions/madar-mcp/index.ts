@@ -220,6 +220,11 @@ const SECTIONS: Record<string, Section> = {
     fields: { class_days: "int array 0-6", class_times: "json {weekday: 'HH:MM'}", class_minutes: "integer", practice_time: "HH:MM", push: "boolean", habit_start: "YYYY-MM-DD or null", rest_day: "integer 0-6", habit_steps: "json {'<Saturday YYYY-MM-DD>': 'up' | 'stay'}" },
     hide: ["pushed", "class_time", "weekly_goal_min"],
   },
+  tv_settings: {
+    table: "tv_settings", label: "تلویزیون — سن، دما، خاموشی شب", key: null, order: ["updated_at", false],
+    about: "What the TV dashboard shows and does beyond the tasks. One row. birth_date = the user's birthday (the TV shows the exact age in years, months and days). place_name + place_lat + place_lon = the town whose current temperature the TV shows (all three together, or all null). sleep_from / sleep_to = the night hours the TV's screen is off (HH:MM, the TV's local time; both or neither; null = never off) — only the user chooses these.",
+    fields: { birth_date: "YYYY-MM-DD or null", place_name: "text or null", place_lat: "number -90..90", place_lon: "number -180..180", sleep_from: "HH:MM or null", sleep_to: "HH:MM or null" },
+  },
   english_practice: {
     table: "english_practice", label: "انگلیسی — نسخهٔ حداقل", key: "day", order: ["day", false],
     about: "«روز بد: نسخهٔ حداقل» — one row per day (id = the day, 07:00→07:00). The day counts as done (minimum) only when spoke and listened are both true.",
@@ -297,7 +302,7 @@ function strip(s: Section, row: any) {
 const PK: Record<string, string[]> = {
   task_tags: ["task_id", "tag_id"], idea_tags: ["idea_id", "tag_id"], recurring_template_tags: ["template_id", "tag_id"],
   tag_goals: ["tag_id"], english_practice: ["user_id", "day"], english_misses: ["user_id", "day"], hooshavar_night: ["user_id", "day"],
-  mother_care: ["user_id"], english_settings: ["user_id"],
+  mother_care: ["user_id"], english_settings: ["user_id"], tv_settings: ["user_id"],
 };
 const pkOf = (t: string) => PK[t] || ["id"];
 const HISTORY_KEEP_DAYS = 30;

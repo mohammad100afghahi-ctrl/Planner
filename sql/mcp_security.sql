@@ -69,7 +69,8 @@ begin
     'home_repairs','home_repair_parts','home_maintenance','english_homework','english_chunks','english_settings',
     'english_practice','english_sessions','english_misses','ai_reports','task_date_changes','mcp_history',
     'hooshavar_night',  -- read-only in madar-mcp (migration hooshavar_night, 2026-12-07)
-    'projects','project_items','project_item_images']  -- migration projects, 2026-12-18 (sql/projects.sql)
+    'projects','project_items','project_item_images',  -- migration projects, 2026-12-18 (sql/projects.sql)
+    'tv_settings']  -- migration tv_settings, 2026-12-19 (sql/tv_settings.sql)
   loop
     execute format('drop policy if exists "ai only via mcp" on public.%I', t);
     execute format('create policy "ai only via mcp" on public.%I as restrictive for all to authenticated

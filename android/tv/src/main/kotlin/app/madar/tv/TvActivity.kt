@@ -47,6 +47,7 @@ import kotlin.math.sqrt
  * screensaver and the display timeout away). Google TV's "Energy saver", which
  * turns the display off after hours without a key press, ignores that flag by
  * design; it can only be set to its longest / "Never" in the TV's settings.
+ * Inside the night hours the user set (Night) the flag is let go, so the TV sleeps.
  */
 class TvActivity : Activity() {
 
@@ -64,6 +65,7 @@ class TvActivity : Activity() {
   private var recorder: Thread? = null
   @Volatile private var recEnd = REC_GOING
   private var lastKeyAt = 0L // the last OK (or search) on the remote: the microphone starts only right after one, once
+  private val night = Night.Watch(this) // «خاموشی شب»: no holding the screen on in the night hours
 
   // the longest one listening goes: then it has to finish with what it heard, and if it can't, it's given up
   private val finish = Runnable { recognizer?.stopListening(); main.postDelayed(giveUp, GIVE_UP_MS) }
@@ -73,6 +75,7 @@ class TvActivity : Activity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    wakeIfAsked(intent)
     val background = getColor(R.color.background)
     web = WebView(this).apply {
       setBackgroundColor(background)
@@ -343,14 +346,36 @@ class TvActivity : Activity() {
     if (recorder != null) recEnd = REC_CANCEL
   }
 
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    wakeIfAsked(intent)
+  }
+
+  /** The night is over (Night.WakeReceiver): this start turns the screen on — Android 14+ ignores the wake lock's own wake-up. */
+  private fun wakeIfAsked(intent: Intent?) {
+    if (intent?.getBooleanExtra(EXTRA_WAKE, false) != true) return
+    intent.removeExtra(EXTRA_WAKE)
+    turnScreenOn(true)
+    main.postDelayed({ turnScreenOn(false) }, 10_000) // only this once, not every later start
+  }
+
+  @Suppress("DEPRECATION")
+  private fun turnScreenOn(on: Boolean) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) setTurnScreenOn(on)
+    else if (on) window.addFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+    else window.clearFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+  }
+
   override fun onResume() {
     super.onResume()
+    night.start()
     web.onResume()
     web.resumeTimers()
   }
 
   override fun onPause() {
     super.onPause()
+    night.stop()
     web.onPause()
   }
 
@@ -479,10 +504,14 @@ class TvActivity : Activity() {
     @Volatile var onScreen = false
       private set
 
-    fun open(context: android.content.Context) {
+    private const val EXTRA_WAKE = "wake"
+
+    /** wake = turn the screen on too (the end of the night hours, Night.WakeReceiver). */
+    fun open(context: android.content.Context, wake: Boolean = false) {
       context.startActivity(
         Intent(context, TvActivity::class.java)
           .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+          .putExtra(EXTRA_WAKE, wake)
       )
     }
   }
