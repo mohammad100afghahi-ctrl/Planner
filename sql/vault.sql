@@ -162,3 +162,83 @@ begin
 
   return pre.id;
 end $$;
+
+-- ============================================================
+--  Part 2 (same day, migration vault_mother): «مادر», the pilot.
+--  * Once the account has a vault, the database itself refuses a locked column
+--    that comes in the open from the app or an AI (current_user authenticated):
+--    an old copy of the site still on a phone can't write the text back readable.
+--    A restore (runs as the owner) may bring old rows in the open; the first
+--    device with the key seals them (vault.js, vaultSealSoon).
+--  * While the pilot runs, the text a row had in the open is copied aside the
+--    moment it is replaced by sealed text: private.vault_plain_copy (service role
+--    only). Deleted once the user confirms «مادر» reads well on every device —
+--    drop the table and the copy stops (vault_keep_plain checks it's there).
+--  * AIs no longer reach «مادر» at all («no ai»; madar-mcp dropped the sections).
+-- ============================================================
+create table if not exists private.vault_plain_copy (
+  id bigserial primary key,
+  user_id uuid not null,
+  table_name text not null,
+  row_key text not null,
+  column_name text not null,
+  value text not null,
+  copied_at timestamptz not null default now()
+);
+revoke all on private.vault_plain_copy from public, anon, authenticated;
+
+create or replace function private.vault_exists(p_user uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.vault_keys k where k.user_id = p_user)
+$$;
+create or replace function private.vault_keep_plain(p_user uuid, p_table text, p_key text, p_col text, p_value text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if to_regclass('private.vault_plain_copy') is null then return; end if;
+  execute 'insert into private.vault_plain_copy (user_id, table_name, row_key, column_name, value) values ($1, $2, $3, $4, $5)'
+    using p_user, p_table, p_key, p_col, p_value;
+end $$;
+revoke all on function private.vault_exists(uuid), private.vault_keep_plain(uuid, text, text, text, text) from public, anon;
+grant execute on function private.vault_exists(uuid), private.vault_keep_plain(uuid, text, text, text, text) to authenticated;
+
+-- security invoker on purpose: current_user tells a request (authenticated) from a restore (the owner)
+create or replace function private.vault_guard() returns trigger
+language plpgsql set search_path = '' as $$
+declare
+  c text;
+  v text;
+  o text;
+begin
+  if current_user <> 'authenticated' or not private.vault_exists(new.user_id) then return new; end if;
+  foreach c in array tg_argv loop
+    v := to_jsonb(new) ->> c;
+    if v is not null and v <> '' and left(v, 3) <> 'v1:' then
+      raise exception 'vault: %.% must arrive sealed', tg_table_name, c using errcode = '22023';
+    end if;
+    if tg_op = 'UPDATE' then
+      o := to_jsonb(old) ->> c;
+      if o is not null and o <> '' and left(o, 3) <> 'v1:' and v is distinct from o then
+        perform private.vault_keep_plain(new.user_id, tg_table_name, coalesce(to_jsonb(new) ->> 'id', 'self'), c, o);
+      end if;
+    end if;
+  end loop;
+  return new;
+end $$;
+
+drop trigger if exists vault_guard on public.mother_care;
+create trigger vault_guard before insert or update on public.mother_care
+  for each row execute function private.vault_guard('why');
+drop trigger if exists vault_guard on public.mother_care_items;
+create trigger vault_guard before insert or update on public.mother_care_items
+  for each row execute function private.vault_guard('category', 'body');
+
+do $$
+declare t text;
+begin
+  foreach t in array array['mother_care', 'mother_care_items'] loop
+    execute format('drop policy if exists "ai only via mcp" on public.%I', t);
+    execute format('drop policy if exists "no ai" on public.%I', t);
+    execute format('create policy "no ai" on public.%I as restrictive for all to authenticated
+      using ((select private.not_ai())) with check ((select private.not_ai()))', t);
+  end loop;
+end $$;

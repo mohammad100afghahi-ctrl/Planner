@@ -1753,6 +1753,9 @@ function motherWhyEditor(){
     </div>`;
 }
 function renderMotherDesktop(){
+  if(vaultHides('mother_care_items')) return deskMain({
+    header: deskHeader({ icon:'heart', iconBox:'bg-rose-500/10 text-rose-500', title:'رسیدگی به امور مادر', sub:'مدیریت مراقبت‌ها و یادآوری‌های روزانه' }),
+    body: `<div class="pt-8">${vaultLockCard('مادر')}</div>` });
   const s = motherSettings();
   const items = state.motherItems || [];
   const todays = motherItemForDay(new Date());
@@ -1805,6 +1808,9 @@ function renderMotherDesktop(){
   return deskMain({ header, body, fab: deskFab('openMotherEditor(null)', 'rose', 'ملاحظه‌ی تازه') });
 }
 function renderMotherMobile(){
+  if(vaultHides('mother_care_items')) return `
+    ${mobHeader(`<div class="flex items-center gap-3"><div class="w-9 h-9 bg-rose-500/10 rounded-xl flex items-center justify-center text-rose-500 border border-rose-500/20">${fa('heart', 'text-sm')}</div><h1 class="text-lg font-black text-white">مادر</h1></div>`)}
+    <div class="p-4">${vaultLockCard('مادر')}</div>`;
   const s = motherSettings();
   const items = state.motherItems || [];
   const todays = motherItemForDay(new Date());

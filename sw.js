@@ -1,7 +1,7 @@
 /* App-shell cache for مدار.
    Bump CACHE_NAME (e.g. medar-shell-v2) whenever index.html/manifest/icons change,
    so returning visitors pick up the new version instead of a stale cached copy. */
-const CACHE_NAME = 'medar-shell-v172';
+const CACHE_NAME = 'medar-shell-v173';
 const APP_SHELL = [
   './',
   './index.html',
@@ -32,6 +32,10 @@ const APP_SHELL = [
   './icon-maskable-512.png',
   './apple-touch-icon.png',
 ];
+
+/* صندوق رمزدار (vault.js): opens the sealed lines a notification brings, with the key this device
+   keeps in IndexedDB. If it can't load, notifications still show — with their «or» text. */
+try { importScripts('./vault.js'); } catch (_e) {}
 
 /* Third-party files the page can't start without. Offline, a missing
    supabase-js means window.supabase is undefined and nothing boots at all,
@@ -106,10 +110,32 @@ self.addEventListener('fetch', (event) => {
    the bidi algorithm order it right-to-left on every platform. */
 const rtl = (text) => String(text || '').split('\n').map((l) => l ? '\u202B' + l + '\u202C' : l).join('\n');
 
+/* A locked column's text (send-push, `sealed`) arrives as it is on the server. Each {{sealed:N}}
+   is filled with it opened by a key on this device, cut like send-push's clip(); a device that
+   can't open it shows the neutral `or` instead. The text never goes anywhere else. */
+async function openSealed(data) {
+  const list = Array.isArray(data.sealed) ? data.sealed : [];
+  if (!list.length) return data;
+  let keys = [];
+  try { keys = self.MadarVault ? await self.MadarVault.deviceKeys() : []; } catch (_e) {}
+  const texts = await Promise.all(list.map(async (s) => {
+    for (const k of keys) {
+      try {
+        const t = await self.MadarVault.open(k, s.v, s.aad);
+        const cut = t.length > s.max ? t.slice(0, s.max - 1) + '…' : t;
+        return cut.replace(/[۰-۹]+/g, '\u200F$&'); // like send-push's bidi()
+      } catch (_e) {}
+    }
+    return s.or || '';
+  }));
+  const fill = (t) => String(t || '').replace(/\{\{sealed:(\d+)\}\}/g, (_m, i) => (texts[+i] != null ? texts[+i] : ''));
+  return { ...data, title: fill(data.title), body: fill(data.body) };
+}
+
 self.addEventListener('push', (event) => {
-  let data = {};
-  try { data = event.data ? event.data.json() : {}; } catch (_e) { data = { body: event.data && event.data.text() }; }
-  event.waitUntil(
+  let raw = {};
+  try { raw = event.data ? event.data.json() : {}; } catch (_e) { raw = { body: event.data && event.data.text() }; }
+  event.waitUntil(openSealed(raw).catch(() => raw).then((data) =>
     self.registration.showNotification(rtl(data.title || 'مدار'), {
       body: rtl(data.body),
       tag: data.tag || 'medar',
@@ -123,7 +149,7 @@ self.addEventListener('push', (event) => {
       ...(data.at ? { timestamp: data.at } : {}),
       data: { view: data.view || null }, // a page to open on tap (e.g. هوشاور)
     })
-  );
+  ));
 });
 
 // Tapping the notification brings an open مدار tab forward, or opens one.

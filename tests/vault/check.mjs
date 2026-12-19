@@ -32,7 +32,7 @@ let failed = 0;
 const ok = (name, fn) => Promise.resolve().then(fn).then(() => console.log('ok   ', name), e => { failed++; console.log('FAIL ', name, '—', e.message); });
 
 /* ---------- 1. every text column is accounted for ---------- */
-const TEXT = /^(text|varchar|character varying|char|character|jsonb|json)\b|\[\]/i;
+const TEXT = /^(text|varchar|character varying|char|character|jsonb|json)\b/i; // text[] too, smallint[] not
 const schema = JSON.parse(readFileSync(root + 'tests/vault/schema.json', 'utf8'));
 delete schema._about;
 const cols = new Map(Object.entries(schema).map(([t, c]) => [t, new Set(c)]));
@@ -212,6 +212,33 @@ await ok('door: reads — sealed opens, a stranger\'s or locked comes back empty
   assert.equal((await ctx.vaultOpenRow('__test', { id:'r3', body:moved })).body, '');
   door.status = 'locked'; door.key = null;
   assert.equal((await ctx.vaultOpenRow('__test', { id:'r1', body:good })).body, '');
+});
+
+/* ---------- 3. sw.js opens a notification's sealed line ---------- */
+const sw = { console, TextEncoder, TextDecoder, btoa, atob, crypto: globalThis.crypto, Uint8Array, Promise, Proxy, Error, Set, URL };
+sw.self = sw;
+sw.addEventListener = () => {};
+sw.importScripts = f => vm.runInContext(readFileSync(root + f.replace(/^\.\//, ''), 'utf8'), sw, { filename:f });
+vm.createContext(sw);
+vm.runInContext(readFileSync(root + 'sw.js', 'utf8'), sw, { filename:'sw.js' });
+await ok('sw.js: the sealed line is opened with a key on the device, cut to its length; without one, the neutral text', async () => {
+  const aad = 'mother_care_items:body:id1';
+  const push = async (text, keys) => {
+    sw.MadarVault.deviceKeys = async () => keys;
+    return sw.openSealed({ title:'مدار — بریف امروز', body:'۲ کار برای امروز داری\nمادر — نکن: {{sealed:0}}', tag:'medar-digest',
+      sealed:[{ aad, v: await V.seal(key, text, aad), max:70, or:'نکتهٔ امروز توی مدار' }] });
+  };
+  assert.equal((await push('عجله‌ش نده', [other, key])).body, '۲ کار برای امروز داری\nمادر — نکن: عجله‌ش نده');
+  assert.equal((await push('عجله‌ش نده', [other])).body, '۲ کار برای امروز داری\nمادر — نکن: نکتهٔ امروز توی مدار');
+  assert.equal((await push('عجله‌ش نده', [])).body.includes('{{'), false);
+  const long = (await push('ب'.repeat(100), [key])).body.split('نکن: ')[1];
+  assert.equal(long.length, 70); assert.ok(long.endsWith('…'));
+  // moved to another row's place: doesn't open
+  sw.MadarVault.deviceKeys = async () => [key];
+  const moved = await sw.openSealed({ title:'t', body:'{{sealed:0}}', sealed:[{ aad:'mother_care_items:body:id2', v: await V.seal(key, 'x', aad), max:70, or:'نه' }] });
+  assert.equal(moved.body, 'نه');
+  const plain = { title:'t', body:'بدون قفل' };
+  assert.equal(await sw.openSealed(plain), plain);
 });
 
 if(failed){ console.log(`\n${failed} failed`); process.exit(1); }

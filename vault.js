@@ -23,9 +23,13 @@
    Everything else with text in it must be named below, or tests/vault/check.mjs fails:
    a new section can't be left readable by accident. */
 const VAULT_FIELDS = {
+  // «مادر» — the pilot (2026-12-19). The server picks the day's item from plain columns only (send-push motherItem)
+  mother_care:       { key:null, cols:['why'], state:'motherSettings', label:'مادر' },
+  mother_care_items: { key:'id', cols:['category', 'body'], state:'motherItems', label:'مادر' },
 };
 // text columns that stay readable on purpose: kinds, stages, colours, times — the server works with them
 const VAULT_PLAIN = {
+  mother_care_items: ['kind'], // 'do' | 'dont': the morning push says «نکن:»
 };
 // sections still readable on the server, waiting their turn (one at a time, after «مادر» is confirmed)
 const VAULT_LATER = [
@@ -33,7 +37,7 @@ const VAULT_LATER = [
   'project_item_images', 'prompts', 'purchases', 'subscriptions', 'wins', 'reminders', 'ai_reports', 'home_repairs',
   'home_repair_parts', 'home_maintenance', 'english_settings', 'english_homework', 'english_chunks', 'english_sessions',
   'english_misses', 'hooshavar_night', 'hooshavar_night_prefs', 'hooshavar_english_logs', 'hooshavar_english_prefs',
-  'hooshavar_english_sessions', 'hooshavar_morning', 'tv_settings', 'mother_care', 'mother_care_items',
+  'hooshavar_english_sessions', 'hooshavar_morning', 'tv_settings',
   'mcp_history', // copies of rows an AI changed (مرحلهٔ ۳)
 ];
 // not the user's words, or the server's own bookkeeping

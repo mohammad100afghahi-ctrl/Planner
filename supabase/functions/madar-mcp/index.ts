@@ -171,16 +171,7 @@ const SECTIONS: Record<string, Section> = {
     about: "Wins journal: things the user pulled off.",
     fields: { title: "text, required", hardship: "what made it hard", why: "why it matters", tag_ids: "uuid array", happened_on: "YYYY-MM-DD" },
   },
-  mother_care: {
-    table: "mother_care", label: "مادر — تنظیمات", key: null, order: ["updated_at", false],
-    about: "Settings of the «مادر» page (caring for the user's mother). One row.",
-    fields: { why: "text", remind_days: "int array of weekdays 0-6", show_on_today: "boolean", push: "boolean" },
-  },
-  mother_care_items: {
-    table: "mother_care_items", label: "مادر — نکته‌ها", key: "id", order: ["created_at", true], search: ["body", "category"],
-    about: "Do / don't tips for caring for the user's mother; the app rotates one a day.",
-    fields: { kind: "'do' | 'dont'", category: "text, e.g. خستگی، گرما، حال دل، بدن و حرکت، حافظه و تمرکز، استرس و حرف زدن، کمک در کارها", body: "text, required" },
-  },
+  // «مادر» is locked (صندوق رمزدار, docs/security.md): no AI reads or writes it — the tables say «no ai» too
   home_repairs: {
     table: "home_repairs", label: "تعمیرات خونه", key: "id", order: ["created_at", false], search: ["title", "room", "note", "trade"],
     about: "Home repairs. Setting status='done' also finishes the linked task (task_id) like the app does.",
@@ -302,7 +293,7 @@ function strip(s: Section, row: any) {
 const PK: Record<string, string[]> = {
   task_tags: ["task_id", "tag_id"], idea_tags: ["idea_id", "tag_id"], recurring_template_tags: ["template_id", "tag_id"],
   tag_goals: ["tag_id"], english_practice: ["user_id", "day"], english_misses: ["user_id", "day"], hooshavar_night: ["user_id", "day"],
-  mother_care: ["user_id"], english_settings: ["user_id"], tv_settings: ["user_id"],
+  english_settings: ["user_id"], tv_settings: ["user_id"],
 };
 const pkOf = (t: string) => PK[t] || ["id"];
 const HISTORY_KEEP_DAYS = 30;

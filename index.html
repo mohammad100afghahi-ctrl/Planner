@@ -4270,6 +4270,7 @@ function sortMotherItems(){
    and the list is walked in order, so every item comes round in turn. send-push
    runs the same count — change both or neither. */
 function motherItemForDay(d){
+  if(vaultHides('mother_care_items')) return null; // locked on this device: no card, no brief line
   const s = motherSettings();
   const days = s.remindDays;
   const items = state.motherItems || [];

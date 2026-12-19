@@ -102,11 +102,17 @@ function subLabel(n: number, once = false): string {
   return `${fa(n)} روز تا تمدید`;
 }
 
-type Payload = { title: string; body: string; tag: string; silent?: boolean; view?: string; at?: number }; // view: the page a tap opens; at: a task reminder's time
+/* sealed: text from a locked column (صندوق رمزدار, vault.js) the server can't read. It travels as it is,
+   and {{sealed:N}} in the title or body is where the phone puts it once sw.js has opened it with the
+   key this device keeps (aad says which table:column:id it was sealed for). A phone without the key
+   shows `or`, cut to `max` characters like clip(). */
+type Sealed = { aad: string; v: string; max: number; or: string };
+type Payload = { title: string; body: string; tag: string; silent?: boolean; view?: string; at?: number; sealed?: Sealed[] }; // view: the page a tap opens; at: a task reminder's time
 
 /* «مادر»: on the chosen weekdays, one consideration for Mom. Same count
    as the app's motherItemForDay — reminder days since 1970-01-01, walking the
-   list in order — so the push and the app show the same one. */
+   list in order — so the push and the app show the same one. Only plain columns
+   choose (remind_days, the order by created_at and id): the text is locked. */
 function motherItem(care: any, items: any[], today: string): any | null {
   if (!items.length) return null;
   const days: number[] = (care?.remind_days || []).map(Number);
@@ -405,7 +411,7 @@ async function digestFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
     sb.from("ai_reports").select("id").eq("user_id", uid).not("ritual", "is", null).is("completed_at", null)
       .gt("created_at", new Date(Date.now() - REVIEW_NUDGE_DAYS * 86400_000).toISOString()).limit(1),
     sb.from("mother_care").select("remind_days, push").eq("user_id", uid).maybeSingle(),
-    sb.from("mother_care_items").select("kind, body").eq("user_id", uid).order("created_at", { ascending: true }).order("id", { ascending: true }),
+    sb.from("mother_care_items").select("id, kind, body").eq("user_id", uid).order("created_at", { ascending: true }).order("id", { ascending: true }),
     sb.from("home_repairs").select("title").eq("user_id", uid).eq("urgency", "urgent").neq("status", "done").order("created_at", { ascending: true }),
     sb.from("home_maintenance").select("title, next_due").eq("user_id", uid).lte("next_due", addDaysKey(today, MAINT_LEAD_DAYS)),
   ]);
@@ -462,8 +468,14 @@ async function digestFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
   const repairLine = repairs.error ? "" : urgentRepairsLine(repairs.data || []);
   if (repairLine) rows.push({ line: repairLine, rank: 1 });
   const item = care.error || careItems.error ? null : motherItem(care.data, careItems.data || [], today);
+  const sealed: Sealed[] = [];
+  const motherText = (body: string, id: string) => {
+    if (!String(body || "").startsWith("v1:")) return clip(String(body || ""), 70);
+    sealed.push({ aad: `mother_care_items:body:${id}`, v: body, max: 70, or: "نکتهٔ امروز توی مدار" });
+    return `{{sealed:${sealed.length - 1}}}`;
+  };
   const motherLine = item && care.data?.push
-    ? `مادر — ${item.kind === "dont" ? "نکن: " : ""}${clip(item.body, 70)}`
+    ? `مادر — ${item.kind === "dont" ? "نکن: " : ""}${motherText(item.body, item.id)}`
     : "";
 
   const top = rows.filter((r) => !r.pushed).sort((a, b) => a.rank - b.rank || (a.n ?? 0) - (b.n ?? 0))[0];
@@ -472,7 +484,7 @@ async function digestFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
     const lines = [top?.line, motherLine].filter(Boolean) as string[];
     const rest = rows.length + (item ? 1 : 0) - lines.length;
     if (rest > 0) lines.push(`و ${fa(rest)} مورد دیگه توی بریف`);
-    out.push({ title: "مدار — بریف امروز", body: lines.join("\n"), tag: "medar-digest", view: "brief" });
+    out.push({ title: "مدار — بریف امروز", body: lines.join("\n"), tag: "medar-digest", view: "brief", ...(sealed.length ? { sealed } : {}) });
   }
   out.push(...subNotes);
 
