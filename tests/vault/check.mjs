@@ -214,6 +214,45 @@ await ok('door: reads — sealed opens, a stranger\'s or locked comes back empty
   assert.equal((await ctx.vaultOpenRow('__test', { id:'r1', body:good })).body, '');
 });
 
+await ok('a note that only starts with «v1:» is not sealed text', async () => {
+  assert.equal(V.isSealed('v1: یادم باشه'), false);
+  assert.equal(V.isSealed('v1:abc'), false);
+  assert.equal(V.isSealed(await V.seal(key, '', 'x:y:z')), true);
+});
+await ok('blanks: text this device can\'t open keeps its whole section behind the card, until a whole read with the key', async () => {
+  door.blank.clear(); door.fresh.clear(); door.opening = false;
+  door.status = 'unknown'; door.key = null;
+  const r = await ctx.vaultOpenRow('__test', { id:'r1', body: await V.seal(key, 'باز', '__test:body:r1') });
+  assert.equal(r.body, '');
+  assert.ok(ctx.vaultHides('__test') && ctx.vaultHides('__one'), 'the same section');
+  door.status = 'open'; door.key = key;
+  assert.ok(ctx.vaultHides('__test'), 'the key is here, the text not yet');
+  await fake.from('__test').select('*').eq('id', 'r1');
+  ctx.vaultFresh();
+  assert.ok(ctx.vaultHides('__test'), 'one row read again is not the table');
+  await fake.from('__test').select('*').order('id');
+  ctx.vaultFresh();
+  assert.equal(ctx.vaultHides('__test'), false);
+  door.opening = true;
+  assert.ok(ctx.vaultHides('__test'), 'just opened: waits for loadAll');
+  door.opening = false;
+});
+await ok('the device copy: sealed text in a locked section becomes empty and the section waits; the rest is untouched', async () => {
+  door.blank.clear();
+  const sealed = await V.seal(key, 'x', '__test:body:a');
+  const out = ctx.vaultScrub('test', [{ id:'a', body:sealed, category:'v1: نه', nested:{ deep:[sealed] } }]);
+  assert.equal(out[0].body, ''); assert.equal(out[0].category, 'v1: نه'); assert.equal(out[0].nested.deep[0], '');
+  assert.ok(door.blank.has('__test'));
+  const tasks = [{ title:'v1:' + 'A'.repeat(50) }];
+  assert.equal(ctx.vaultScrub('tasks', tasks), tasks);
+  door.blank.clear();
+});
+await ok('the last door: sealed text is taken off the page, the rest stays', async () => {
+  const sealed = await V.seal(key, 'متن', '__test:body:a');
+  assert.equal(ctx.vaultScreen(`<p>${sealed}</p><p title="${sealed}">v1: سلام</p>`), '<p></p><p title="">v1: سلام</p>');
+  assert.equal(ctx.vaultScreen('<p>بی‌خطر</p>'), '<p>بی‌خطر</p>');
+});
+
 /* ---------- 3. sw.js opens a notification's sealed line ---------- */
 const sw = { console, TextEncoder, TextDecoder, btoa, atob, crypto: globalThis.crypto, Uint8Array, Promise, Proxy, Error, Set, URL };
 sw.self = sw;

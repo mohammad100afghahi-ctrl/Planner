@@ -237,6 +237,34 @@
     }
     if(opts.vault === 'open') await vaultLocalPut('mock-user', { row:window.FIXTURE.tables.vault_keys[0], key:made.key });
   })().catch(e => console.error('mock vault', e));
+  /* vaultlate=<ms>: the server's answer about the vault (vault_keys) comes that much later, so rows of the
+     locked sections arrive before the device knows whether it can read them.
+     oldsnap=1: the device copy (offline snapshot) was kept by a site from before the vault and holds sealed
+     text as it came; the page paints it first (paintLocalCopyEarly), like the installed app does.
+     window.__sealedShown: every moment sealed text (v1:…) was on the page — must stay empty.
+     window.__rtFire(table, 'INSERT'|'UPDATE'|'DELETE', { new, old }): a realtime change, as the server sends it. */
+  const fakeSealed = () => 'v1:' + btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(44))));
+  if(opts.oldsnap === '1') window.__oldSnapReady = new Promise(ok => {
+    const req = indexedDB.open('medar-offline', 1);
+    req.onupgradeneeded = () => { req.result.createObjectStore('outbox', { keyPath:'seq' }); req.result.createObjectStore('kv'); };
+    req.onerror = () => ok();
+    req.onsuccess = () => {
+      const t = req.result.transaction('kv', 'readwrite');
+      t.objectStore('kv').put({ savedAt: Date.now() - 3600000, tasks: [], tags: [],
+        motherItems: [{ id:'m1', kind:'do', category:fakeSealed(), body:fakeSealed(), createdAt:'2026-11-19T06:00:00.000Z' },
+                      { id:'m2', kind:'dont', category:fakeSealed(), body:fakeSealed(), createdAt:'2026-11-19T06:00:01.000Z' }],
+        motherSettings: { why:fakeSealed(), remindDays:[0,1,2,3,4,5,6], showOnToday:true, push:true } }, 'snapshot');
+      t.oncomplete = t.onerror = () => { req.result.close(); ok(); };
+    };
+  });
+  window.__sealedShown = [];
+  document.addEventListener('DOMContentLoaded', () => {
+    const app = document.getElementById('app');
+    const look = () => { const m = /v1:[A-Za-z0-9+/]{37,}/.exec(app.innerHTML); if(m) window.__sealedShown.push({ at: Date.now(), view: window.state && state.view, what: m[0].slice(0, 24) }); };
+    new MutationObserver(look).observe(app, { subtree:true, childList:true, characterData:true, attributes:true });
+  });
+  const realtime = [];
+  window.__rtFire = (tbl, event, payload) => realtime.filter(h => h.table === tbl && h.event === event).forEach(h => h.cb(payload));
   function table(name){ return (window.FIXTURE.tables[name] || []); }
   function chain(name){
     let op = 'select', payload = null, single = null; const filters = [];
@@ -250,6 +278,7 @@
       maybeSingle(){ single = 'maybe'; return q; }, single(){ single = 'one'; return q; },
       async then(ok, fail){
         await vaultPrep;
+        if(name === 'vault_keys' && opts.vaultlate) await new Promise(r => setTimeout(r, Number(opts.vaultlate)));
         let res;
         if(op === 'select'){
           let rows = table(name);
@@ -332,7 +361,7 @@
           },
         },
       },
-      channel(){ const c = { state:'joined', on(){ return c; }, subscribe(){ return c; } }; return c; },
+      channel(){ const c = { state:'joined', on(_kind, f, cb){ if(f && f.table) realtime.push({ table:f.table, event:f.event, cb }); return c; }, subscribe(){ return c; } }; return c; },
       removeChannel(){},
       functions: { invoke: async () => ({ data:{ text: window.FIXTURE.encouragement }, error:null }) },
     };
@@ -397,4 +426,6 @@
     render();
   }, 400));
   try{ localStorage.clear(); }catch(_e){}
+  // oldsnap: a stored login, so the page paints its device copy before the server answers
+  if(opts.oldsnap === '1') try{ localStorage.setItem('sb-mock-auth', '{"mock":true}'); }catch(_e){}
 })();

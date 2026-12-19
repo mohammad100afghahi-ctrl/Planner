@@ -625,7 +625,8 @@ async function restoreSnapshot(){
   try{
     const snap = await offlineDB.get('kv', 'snapshot');
     if(!snap) return false;
-    SNAPSHOT_KEYS.forEach(k => { if(snap[k] !== undefined) state[k] = snap[k]; });
+    // a copy kept by a site from before the vault can hold sealed text: never into state (vault.js)
+    SNAPSHOT_KEYS.forEach(k => { if(snap[k] !== undefined) state[k] = vaultScrub(k, snap[k]); });
     state.localCopySavedAt = snap.savedAt;
     return true;
   } catch(e){
@@ -1110,6 +1111,7 @@ async function loadAll(attempt){
     generateRecurringInstances();
     vaultSealSoon(); // text still in the open in a locked column: seal it now that the key is here
   }
+  vaultFresh(); // locked tables read whole with the key: their text is in state now, the card can go
   ensureRealtimeSync();
   render();
   if(fromServer && !englishRes.some(r => r.error)) enMaybeAskMisses();
@@ -6196,6 +6198,7 @@ let loginShown = false;
   if(!hasLogin) return;
   await outboxReady; // so the offline bar's queue count is right on the first paint
   if(dataLoaded || loginShown || !(await restoreSnapshot())) return;
+  await vaultPeek(); // a locked section shows its card from the first paint
   if(dataLoaded || loginShown) return;
   dataLoaded = true;
   usingLocalCopy = true;

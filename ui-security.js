@@ -413,11 +413,15 @@ async function vaultMakeFinish(){
   showInfoToast(names.length ? `صندوق ساخته شد. از این به بعد «${names.join('» و «')}» فقط قفل‌شده روی سرور می‌ره.` : 'صندوق ساخته شد.');
   vaultSealSoon();
 }
-// this device opened it: read everything again, now openable
-function vaultOpened(toast){
+/* this device opened it: read everything again, now openable. The lock card stays (with «صبر کن…»)
+   until the opened text is in state — no empty page in between */
+async function vaultOpened(toast){
+  vault.opening = true;
   vaultUiReset();
+  try{ await loadAll(); }catch(e){ console.error('vault: load after opening', e); }
+  finally{ vault.opening = false; }
   showInfoToast(toast);
-  loadAll();
+  render();
 }
 async function vaultUnlock(){
   if(vaultUi.busy || !vault.row || !vaultUi.pass) return;
@@ -532,6 +536,12 @@ function vaultSection(mobile){
 }
 // in place of a locked page on a device that hasn't opened the vault (phone and desktop)
 function vaultLockCard(name){
+  // still finding out, or the key just came and the text is on its way: a short wait, no form
+  if(vault.status !== 'locked' || vault.opening) return `
+    <div class="bg-slate-900 border border-slate-800 rounded-3xl p-6 max-w-md mx-auto flex items-center gap-3" role="status">
+      <div class="w-10 h-10 shrink-0 bg-indigo-600/10 text-indigo-400 rounded-xl flex items-center justify-center">${fa('lock', 'text-sm')}</div>
+      <div><p class="text-sm font-black text-slate-200">«${esc(name)}»</p><p class="text-[10px] text-slate-500">${navigator.onLine || vault.opening ? 'صبر کن…' : 'یه بار با اینترنت باز کن تا نشونش بده.'}</p></div>
+    </div>`;
   return `
     <div class="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-5 max-w-md mx-auto">
       <div class="flex items-center gap-3">

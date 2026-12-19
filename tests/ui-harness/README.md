@@ -27,7 +27,10 @@ are only collected in `window.__writes` so flows can be checked.
   `&micms=` makes the microphone take that long to open (the button pulses meanwhile). `window.transcribeLog` lists what was sent (mime, bytes, the body's keys). On the emulator the real app's bridge wins (the fake only fills in when there's none).
   `&vault=none|locked|open` sets up «صندوق رمزدار» (mock.js `vaultPrep`): `locked` and `open` seal the sample rows of the locked
   sections; `open` also keeps the key on the device. The passphrase is `VAULT_TEST_PASS` in mock.js, the recovery key
-  `window.__vaultRecovery`. Writes (sealed or not) are listed in `window.__writes`. Crypto, the door and the table check
+  `window.__vaultRecovery`. Writes (sealed or not) are listed in `window.__writes`. `&vaultlate=<ms>`: the server's
+  answer about the vault comes that much later. `&oldsnap=1`: the device copy was kept by a site from before the vault
+  and holds sealed text; the page paints it first, like the installed app. `window.__sealedShown` lists every moment
+  sealed text (`v1:…`) was on the page — it must stay empty. `__rtFire(table, 'UPDATE', { new, old })` sends a realtime change. Crypto, the door and the table check
   run without a browser: `node tests/vault/check.mjs`.
 - `/compare.html?ref=/refs/desktop/<id>.html&app=/app%3Fview%3D<view>&s=0.5&x=640&w=400&h=450`
   — reference (left) and app (right) cropped to the same region; desktop pages

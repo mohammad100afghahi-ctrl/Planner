@@ -64,7 +64,9 @@ function vaultUnB64(s){
   for(let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
 }
-const vaultIsSealed = v => typeof v === 'string' && v.startsWith(VAULT_PREFIX);
+// v1: + base64 of iv (12) ‖ text ‖ tag (16): at least 40 letters, so a note that merely starts with «v1:» isn't one
+const VAULT_SEALED = /^v1:[A-Za-z0-9+/]{37,}={0,2}$/;
+const vaultIsSealed = v => typeof v === 'string' && VAULT_SEALED.test(v);
 
 async function vaultSealBytes(key, bytes, aad){
   const iv = vaultRandom(12);
@@ -237,7 +239,11 @@ self.MadarVault = {
 /* status: 'unknown' (not asked yet, or offline with nothing known), 'none' (the account
    has no vault: writes go as they are), 'locked' (it has one and this device hasn't
    opened it: locked columns come back empty and writes to them are refused), 'open'. */
-const vault = { status:'unknown', uid:null, row:null, key:null, ready:null, realFrom:null, plainSeen:new Set() };
+const vault = { status:'unknown', uid:null, row:null, key:null, ready:null, realFrom:null, plainSeen:new Set(),
+  /* blank: tables whose rows in `state` hold '' where a sealed value couldn't be opened (no key here yet, or a
+     device copy from before) — they stay behind the lock card until a read with the key replaces them (fresh,
+     vaultFresh). opening: the key just arrived and loadAll() is bringing the text; the card waits with it. */
+  blank:new Set(), fresh:new Set(), opening:false };
 
 /* ---------- the one door ----------
    sb.from(t) for a table in VAULT_FIELDS hands back a stand-in for the query that
@@ -282,6 +288,7 @@ async function vaultRun(table, calls){
     for(const [m, a] of replay) b = b[m](...a);
     const res = await b;
     if(res && res.data) res.data = await vaultOpenData(table, res.data);
+    if(res && !res.error && vault.key && w === -1 && vaultWholeRead(calls)) vault.fresh.add(table);
     return res;
   }catch(e){
     if(!(e instanceof VaultRefused)) throw e;
@@ -289,6 +296,9 @@ async function vaultRun(table, calls){
     return { data:null, error:{ code:'VAULT', message:e.message, why:e.why }, count:null, status:0, statusText:'vault' };
   }
 }
+// a read of every row (no filter, no limit): what it brings replaces the table's rows in `state`
+const vaultWholeRead = calls => calls.length > 0 && calls[0][0] === 'select'
+  && !calls.some(([m]) => VAULT_ROW_FILTERS.has(m) || m === 'limit' || m === 'range' || m === 'delete');
 async function vaultSealPayload(table, op, payload, calls){
   const spec = VAULT_FIELDS[table];
   const rows = Array.isArray(payload) ? payload : [payload];
@@ -342,7 +352,11 @@ async function vaultOpenRow(table, row){
       continue;
     }
     out[c] = '';
-    if(!vault.key) continue;
+    if(!vault.key){
+      vault.blank.add(table);
+      if(vault.status === 'none') vaultRecheckSoon(); // sealed text and «no vault»: one was just made somewhere
+      continue;
+    }
     const id = spec.key ? out[spec.key] : null;
     if(spec.key && id == null){ if(typeof noteError === 'function') noteError('vault', `${table}.${c}: read without ${spec.key}`); continue; }
     try{ out[c] = await vaultOpen(vault.key, v, vaultAad(table, c, id)); }
@@ -387,9 +401,70 @@ function vaultLoad(){
   })();
   return vault.ready;
 }
-// a vault exists and this device can't read it: the locked sections show their lock card
+/* The locked sections show their lock card (and nothing of them on امروز / بریف) when a vault exists
+   and this device can't read it, while the key has just come and the text is on its way, and whenever
+   `state` holds blanks for values that were sealed — so sealed text is never on the screen, nor an
+   empty page where text should be. */
 function vaultHides(table){
-  return !!VAULT_FIELDS[table] && vault.status === 'locked';
+  const spec = VAULT_FIELDS[table];
+  if(!spec) return false;
+  if(vault.status === 'locked' || vault.opening) return true;
+  // one page shows every table of its section (label): a blank in any of them keeps the whole section behind the card
+  return [...vault.blank].some(t => t === table || (!!spec.label && VAULT_FIELDS[t] && VAULT_FIELDS[t].label === spec.label));
+}
+// end of loadAll(): the tables it read whole with the key hold their real text now
+function vaultFresh(){
+  for(const t of vault.fresh) vault.blank.delete(t);
+  vault.fresh.clear();
+}
+let vaultRechecking = null;
+function vaultRecheckSoon(){
+  if(vaultRechecking) return;
+  vaultRechecking = Promise.resolve().then(vaultLoad)
+    .then(() => { if(typeof render === 'function') render(); })
+    .catch(() => {}).finally(() => { vaultRechecking = null; });
+}
+/* A device copy of `state` (restoreSnapshot) can be from a version of the site before the vault, which
+   kept sealed values as they came: they become '' and their section waits behind its card. */
+function vaultScrub(stateKey, value){
+  const tables = Object.keys(VAULT_FIELDS).filter(t => VAULT_FIELDS[t].state === stateKey);
+  if(!tables.length) return value;
+  let found = false;
+  const walk = v => {
+    if(vaultIsSealed(v)){ found = true; return ''; }
+    if(Array.isArray(v)){ for(let i = 0; i < v.length; i++) v[i] = walk(v[i]); return v; }
+    if(v && typeof v === 'object'){ for(const k of Object.keys(v)) v[k] = walk(v[k]); return v; }
+    return v;
+  };
+  const out = walk(value);
+  if(found){
+    tables.forEach(t => vault.blank.add(t));
+    if(typeof noteError === 'function') noteError('vault', `${stateKey}: sealed text in the device copy`);
+  }
+  return out;
+}
+/* The last door, in render(): any sealed value that got past the others is taken off the page
+   (and noted once in «گزارش خطا»), never shown. */
+const VAULT_SEALED_ANY = /v1:[A-Za-z0-9+/]{37,}={0,2}/g;
+let vaultScreenNoted = false;
+function vaultScreen(html){
+  if(typeof html !== 'string' || html.indexOf('v1:') === -1) return html;
+  const out = html.replace(VAULT_SEALED_ANY, '');
+  if(out !== html && !vaultScreenNoted){
+    vaultScreenNoted = true;
+    if(typeof noteError === 'function') noteError('vault', 'sealed text reached the screen — taken off');
+  }
+  return out;
+}
+/* Before the first paint from the device copy: what this device last knew about the vault (its one
+   account's record), so a locked section shows its card at once instead of waiting for the server. */
+async function vaultPeek(){
+  if(vault.status !== 'unknown') return;
+  let ids = [], all = [];
+  try{ ids = await vaultDbRun('readonly', s => s.getAllKeys()); all = await vaultDbRun('readonly', s => s.getAll()); }catch(_e){ return; }
+  if(!ids || ids.length !== 1 || !all || all.length !== 1 || !all[0] || all[0].row === undefined || vault.status !== 'unknown') return;
+  const { row, key } = all[0];
+  Object.assign(vault, { uid: ids[0], row: row || null, key: key || null, status: !row ? 'none' : key ? 'open' : 'locked' });
 }
 // this device now holds the key (made here, or opened with the رمز or کلید نجات)
 async function vaultKeep(row, key){
@@ -398,7 +473,8 @@ async function vaultKeep(row, key){
 }
 // signing out: the key goes with the rest of the account's copy on this device
 async function vaultForget(){
-  Object.assign(vault, { key:null, row:null, status:'unknown', ready:null });
+  Object.assign(vault, { key:null, row:null, status:'unknown', ready:null, opening:false });
+  vault.blank.clear(); vault.fresh.clear();
   try{ await vaultLocalDrop(vault.uid); }catch(_e){}
 }
 

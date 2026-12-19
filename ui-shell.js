@@ -844,7 +844,7 @@ function render(){
     const focus = tvFocusSave();
     const tvScrolls = saveScrolls();
     document.body.className = 'text-slate-100 bg-slate-950 overflow-hidden';
-    app.innerHTML = renderTv() + tvNotice();
+    app.innerHTML = vaultScreen(renderTv() + tvNotice());
     tvAfterRender(); // the due list's last page needs its room before its scroll comes back
     restoreScrolls(tvScrolls);
     tvFocusRestore(focus);
@@ -854,7 +854,7 @@ function render(){
   }
   // an exercise that has to be done before the app (هوشاور, gate()) takes the whole screen
   const gate = hooshavarGate();
-  if(gate){ app.innerHTML = gate + (state.saveError ? renderSaveErrorToast() : ''); return; }
+  if(gate){ app.innerHTML = vaultScreen(gate + (state.saveError ? renderSaveErrorToast() : '')); return; }
   const scrolls = saveScrolls();
   const desk = isDesk();
   document.body.className = desk ? 'text-slate-100 overflow-hidden' : 'text-slate-100 bg-slate-950 selection:bg-indigo-500/30';
@@ -864,9 +864,10 @@ function render(){
   const focusId = ae && ae.id && /^(INPUT|TEXTAREA)$/.test(ae.tagName) ? ae.id : null;
   let caret = null;
   try{ if(focusId) caret = [ae.selectionStart, ae.selectionEnd]; }catch(_e){}
-  app.innerHTML = desk
+  // vaultScreen: the last check that no sealed value (صندوق رمزدار) is ever drawn
+  app.innerHTML = vaultScreen(desk
     ? `<div class="flex h-screen">${renderSidebar()}${view()}</div>${renderOverlays()}${state.view === 'today' ? renderTodayPrintSheet() : ''}`
-    : `${view()}${state.taskEditor ? '' : renderMobileNav()}${renderOverlays()}${state.view === 'today' ? renderTodayPrintSheet() : ''}`;
+    : `${view()}${state.taskEditor ? '' : renderMobileNav()}${renderOverlays()}${state.view === 'today' ? renderTodayPrintSheet() : ''}`);
   restoreScrolls(scrolls);
   syncBackGuard();
   if(focusId){
