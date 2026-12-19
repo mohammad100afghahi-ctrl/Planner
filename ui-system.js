@@ -115,6 +115,77 @@ function versionLine(){
   return text ? `<p class="text-center text-[10px] font-bold text-slate-600" dir="rtl">${text}</p>` : '';
 }
 
+/* ---------- «گزارش خطا» (docs/security.md، مرحلهٔ ۲) ----------
+   Built once for every section: the list is SNAPSHOT_KEYS (everything loadAll puts in
+   state), so a new section is in it by itself. The text comes from the state as it is
+   on this device — already opened, so it reads the same with or without the vault —
+   plus what helps find a bug: the site's version, the device, the page on screen,
+   writes still waiting to be sent, and the last 50 errors (noteError, index.html).
+   Without a ticked section only counts go. It is copied, never sent. */
+const REPORT_LABELS = {
+  tags:'تگ‌ها', tasks:'کارها', recurringTemplates:'کارهای تکراری', tagGoals:'اهداف هفتگی', aiReports:'مرورهای هفته', purchases:'خریدها',
+  ideas:'ایده‌ها', projects:'پروژه‌ها', projectItems:'موردهای پروژه‌ها', subscriptions:'اشتراک‌ها', reminders:'یادآورها', prompts:'پرامپت‌ها',
+  wins:'تونستم', motherItems:'مادر — ملاحظه‌ها', motherSettings:'مادر — تنظیمات', homeRepairs:'تعمیرات', homeParts:'قطعه‌های تعمیر',
+  homeMaint:'نگهداری خونه', englishSettings:'انگلیسی — تنظیمات', englishHomework:'تکلیف‌های انگلیسی', englishChunks:'ریزکارهای انگلیسی',
+  englishPractice:'نسخهٔ حداقل انگلیسی', englishSessions:'جلسه‌های انگلیسی', englishMisses:'«کجا گیر کرد؟»', aiHealth:'وضعیت هوش مصنوعی', tvSettings:'تلویزیون',
+};
+const reportState = { open:false, picked:new Set() };
+const reportLocked = () => new Set(Object.values(VAULT_FIELDS).map(s => s.state));
+function reportToggle(k){
+  if(reportState.picked.has(k)) reportState.picked.delete(k); else reportState.picked.add(k);
+  render();
+}
+function reportText(){
+  const counts = {}, sections = {};
+  SNAPSHOT_KEYS.forEach(k => {
+    const v = state[k];
+    counts[k] = Array.isArray(v) ? v.length : v ? 1 : 0;
+    if(reportState.picked.has(k)) sections[k] = v === undefined ? null : v;
+  });
+  const device = IN_TV_APP ? 'tv' : IN_WIDGET_APP ? 'widget' : IN_ANDROID_APP ? 'android-app' : isDesk() ? 'desktop' : 'phone';
+  return JSON.stringify({
+    report:'madar', made_at:new Date().toISOString(),
+    site:madarVersion.site || null, app:madarVersion.app || null,
+    device:{ kind:device, ua:navigator.userAgent, screen:`${innerWidth}x${innerHeight}@${devicePixelRatio}`, online:navigator.onLine, lang:navigator.language },
+    view:state.view, data:{ loaded:dataLoaded, from_device_copy:usingLocalCopy, load_error:loadError, offline_send_failed:lastSyncNetworkFailed },
+    vault:{ status:vault.status, locked:Object.entries(VAULT_FIELDS).map(([table, s]) => ({ table, cols:s.cols, section:s.state })) },
+    outbox:outbox.map(i => ({ what:i.label, queued_about:new Date(i.seq).toISOString() })),
+    errors:madarErrors,
+    counts, sections,
+  }, (k, v) => typeof v === 'string' && v.startsWith('data:') ? `[file, ${v.length} chars]` : v, 1);
+}
+async function reportCopy(){
+  if(await copyText(reportText(), 'گزارش کپی شد — برای Claude بفرستش.')){ reportState.open = false; reportState.picked.clear(); render(); }
+}
+function reportBody(){
+  if(!reportState.open) return `
+    <div class="flex items-center justify-between gap-4">
+      <div><p class="text-sm font-black text-slate-200">یه متن برای Claude</p><p class="text-[10px] text-slate-600">خودت کپیش می‌کنی و می‌فرستی؛ چیزی خودکار فرستاده نمی‌شه</p></div>
+      <button type="button" onclick="reportState.open=true; render()" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl text-[10px] font-black shrink-0">ساختن</button>
+    </div>`;
+  const locked = reportLocked();
+  const chips = SNAPSHOT_KEYS.map(k => choiceChip(`${locked.has(k) ? fa('lock', 'text-[8px] ml-1') : ''}${esc(REPORT_LABELS[k] || k)}`,
+    reportState.picked.has(k), 'reportToggle(this.dataset.k)', `data-k="${ea(k)}" aria-pressed="${reportState.picked.has(k)}"`)).join('');
+  return `
+    <div class="space-y-4">
+      <p class="text-xs text-slate-300 leading-relaxed">نسخهٔ سایت، دستگاه، صفحهٔ فعلی، تغییرهای منتظر و خطاهای آخر همیشه توشه. متن کدوم بخش‌ها هم بیاد؟</p>
+      ${chipBox(chips)}
+      <div class="flex gap-3">${dlgPrimary('کپی گزارش', 'reportCopy()')}${dlgSecondary('بستن', 'reportState.open=false; reportState.picked.clear(); render()')}</div>
+    </div>`;
+}
+function reportSection(mobile){
+  if(mobile) return `
+    <section id="report-settings">
+      <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">گزارش خطا</h3>
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">${reportBody()}</div>
+    </section>`;
+  return `
+    <section id="report" class="space-y-6">
+      <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('bug', 'text-indigo-500')} گزارش خطا</h3>
+      <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6">${reportBody()}</div>
+    </section>`;
+}
+
 function renderSettingsDesktop(){
   const p = pushInfo();
   const busy = state.backupBusy ? 'disabled' : '';
@@ -170,6 +241,7 @@ function renderSettingsDesktop(){
           </div>
         </div>
       </section>
+      ${reportSection(false)}
       <section id="backup" class="space-y-6">
         <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('shield-halved', 'text-emerald-500')} پشتیبان‌گیری و حساب کاربری</h3>
         <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6 space-y-8">
@@ -283,6 +355,7 @@ function renderSettingsMobile(){
             ${fa('chevron-left', 'text-[10px] text-slate-500 shrink-0')}
           </a>
         </section>
+        ${reportSection(true)}
         <section id="backup-settings">
           <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">پشتیبان‌گیری و بازیابی</h3>
           <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-5">
