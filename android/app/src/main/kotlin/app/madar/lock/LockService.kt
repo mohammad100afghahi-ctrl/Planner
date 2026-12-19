@@ -165,13 +165,24 @@ class LockService : AccessibilityService() {
     // The install question on top (Madar's own update, most of all) is a dialog: going home or covering the window
     // behind it took the question away too. While it is up nothing behind it can be used, and it is watched itself.
     // Only Madar's own question (it names Madar), and only what lies under it: an app beside it (split screen) stays closed.
-    val asking = wins.firstOrNull { (w, r) -> w.isActive && r != null && r.packageName?.toString() in Guard.installers && namesMadar(r) }
-      ?.let { (w, _) -> Rect().also { w.getBoundsInScreen(it) } }
+    // Play Protect asks too («scan this app?», «harmful app blocked») from Play's own window: that one only while Madar is
+    // installing an update of its own (an install session of Madar's), as Play is closed like any app otherwise.
+    val askingWin = wins.firstOrNull { (w, r) ->
+      val p = r?.packageName?.toString()
+      w.isActive && r != null && (p in Guard.installers || (p == Stores.PLAY && updating())) && namesMadar(r)
+    }
+    val asking = askingWin?.let { (w, _) -> Rect().also { w.getBoundsInScreen(it) } }
     for ((w, root) in wins) {
       if (root == null) { noRoot = true; continue }
       val pkg = root.packageName?.toString() ?: continue
       if (pkg in browsers) browserUp = true
-      if (asking != null && pkg !in Guard.installers && Rect().also { w.getBoundsInScreen(it) }.contains(asking)) { seen += w.id; continue }
+      if (w === askingWin?.first && pkg == Stores.PLAY) {
+        // the question itself stays, but not a page of Play's that turns the lock off (Guard)
+        seen += w.id
+        if (Guard.watches(this, pkg) && LockStore.guarded(this) && Guard.tampering(this, root)) { again = true; stop(w, root, pkg, Hit.Tampering, covers) }
+        continue
+      }
+      if (asking != null && w !== askingWin?.first && Rect().also { w.getBoundsInScreen(it) }.contains(asking)) { seen += w.id; continue }
       seen += w.id
       if (pkg in webApps) learn(w, pkg)
       val host = if (pkg in browsers) browserHost(w, root, pkg) else null
@@ -294,7 +305,14 @@ class LockService : AccessibilityService() {
 
   private var browserWindows = 0
 
-  /** A window that says Madar's name: the install question for Madar's own update. */
+  /** Madar is installing an update of its own (Updater's session, made in the last quarter of an hour). */
+  private fun updating(): Boolean {
+    if (Build.VERSION.SDK_INT < 30) return false
+    val since = System.currentTimeMillis() - 15 * 60_000
+    return runCatching { packageManager.packageInstaller.mySessions.any { it.createdMillis > since } }.getOrDefault(false)
+  }
+
+  /** A window that says Madar's name (alone, or in a short line): the install question for Madar's own update. */
   private fun namesMadar(root: AccessibilityNodeInfo): Boolean {
     val name = getString(R.string.app_name)
     val queue = ArrayDeque(listOf(root))
@@ -303,7 +321,7 @@ class LockService : AccessibilityService() {
       val node = queue.removeFirst()
       // the label as the installer shows it, maybe wrapped in direction marks
       val t = node.text?.toString().orEmpty().filterNot { it in '\u200E'..'\u200F' || it in '\u202A'..'\u202E' || it in '\u2066'..'\u2069' }.trim()
-      if (t == name) return true
+      if (t == name || (t.length < 120 && t.contains(name))) return true
       for (i in 0 until node.childCount) node.getChild(i)?.let { queue.addLast(it) }
     }
     return false
