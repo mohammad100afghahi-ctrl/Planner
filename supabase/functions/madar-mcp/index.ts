@@ -856,11 +856,14 @@ async function activity(sb: SupabaseClient, from?: string, to?: string) {
   return out;
 }
 
-/* ---------- MCP tools (listed per request: only what the open areas allow) ---------- */
-function toolsFor(sb: SupabaseClient) {
-  const readable = openSections(sb);
-  const writable = writableSections(sb);
-  const tasksW = canWrite(sb, "tasks");
+/* ---------- MCP tools ----------
+   The same list for every request: an AI client keeps the list it got when it connected, so a section the user opens
+   later must already be in it. What is open is checked on every call instead (secFor, canRead / canWrite), and the
+   policies check the same; get_today and describe_sections tell the AI what is open right now. */
+const READABLE = SECTION_NAMES;
+const WRITABLE = SECTION_NAMES.filter((n) => !SECTIONS[n].readOnly);
+function toolsFor() {
+  const readable = READABLE, writable = WRITABLE;
   const tools: any[] = [
     {
       name: "get_today",
@@ -869,22 +872,22 @@ function toolsFor(sb: SupabaseClient) {
       annotations: { readOnlyHint: true },
     },
   ];
-  if (["tasks", "english", "wins", "repairs"].some((a) => canRead(sb, a))) tools.push({
+  tools.push({
     name: "activity_report",
-    description: "Review what the user actually did over a period (default: last 7 days), in the open areas: tasks done per day and minutes, time per tag vs weekly tag goals, difficulty, most-postponed tasks, overdue tasks, English practice, wins, finished repairs. Use for «review my week/activity».",
+    description: "Review what the user actually did over a period (default: last 7 days), in the areas open to you: tasks done per day and minutes, time per tag vs weekly tag goals, difficulty, most-postponed tasks, overdue tasks, English practice, wins, finished repairs. Use for «review my week/activity».",
     inputSchema: { type: "object", properties: { from: { type: "string", description: "YYYY-MM-DD" }, to: { type: "string", description: "YYYY-MM-DD, default today" } } },
     annotations: { readOnlyHint: true },
   });
   tools.push(
     {
       name: "describe_sections",
-      description: "Lists the sections (tables) open to you, with what each is for, its fields/allowed values and whether you may change it. Call this before creating or updating something you haven't touched yet.",
+      description: "Lists the sections (tables) open to you right now, with what each is for, its fields/allowed values and whether you may change it. Call this before creating or updating something you haven't touched yet.",
       inputSchema: { type: "object", properties: { section: { type: "string", enum: readable, description: "optional: just one section" } } },
       annotations: { readOnlyHint: true },
     },
     {
       name: "query",
-      description: "Read rows from an open section. filters: {column: value} for equality, {column: [a,b]} for any-of, {column: null} for empty, or {column: {op, value}} with op in eq, neq, gt, gte, lt, lte, like, ilike, is, in, contains. For tasks/ideas/recurring_templates you can filter {tags: ['name']}. search does a case-insensitive text search over the main text fields.",
+      description: "Read rows from a section the user opened to AI (get_today / describe_sections say which; a closed one answers «not open»). filters: {column: value} for equality, {column: [a,b]} for any-of, {column: null} for empty, or {column: {op, value}} with op in eq, neq, gt, gte, lt, lte, like, ilike, is, in, contains. For tasks/ideas/recurring_templates you can filter {tags: ['name']}. search does a case-insensitive text search over the main text fields.",
       inputSchema: {
         type: "object", required: ["section"],
         properties: {
@@ -896,10 +899,10 @@ function toolsFor(sb: SupabaseClient) {
       annotations: { readOnlyHint: true },
     },
   );
-  if (writable.length) tools.push(
+  tools.push(
     {
       name: "create",
-      description: "Add rows to a section open for changes, e.g. new tasks (with tags by name and subtasks), ideas, purchases, repairs. For one-row settings sections it saves the settings. Returns the created rows with their ids. A reminder is a task with date and reminder_at, e.g. {title, date: '2026-12-19', reminder_at: '2026-12-19T19:30:00+03:00'}; a recurring_template is only for something that repeats every week.",
+      description: "Add rows to a section the user opened to AI for changes, e.g. new tasks (with tags by name and subtasks), ideas, purchases, repairs. For one-row settings sections it saves the settings. Returns the created rows with their ids. A reminder is a task with date and reminder_at, e.g. {title, date: '2026-12-19', reminder_at: '2026-12-19T19:30:00+03:00'}; a recurring_template is only for something that repeats every week.",
       inputSchema: { type: "object", required: ["section", "records"], properties: { section: { type: "string", enum: writable }, records: { type: "array", items: { type: "object" } } } },
     },
     {
@@ -911,10 +914,10 @@ function toolsFor(sb: SupabaseClient) {
       },
     },
   );
-  if (tasksW) tools.push(
+  tools.push(
     {
       name: "complete_tasks",
-      description: "Tick tasks done (or un-done with done=false), optionally recording minutes actually spent and how hard it felt.",
+      description: "Needs «کارها» open for changes. Tick tasks done (or un-done with done=false), optionally recording minutes actually spent and how hard it felt.",
       inputSchema: {
         type: "object", required: ["ids"],
         properties: {
@@ -925,14 +928,14 @@ function toolsFor(sb: SupabaseClient) {
     },
     {
       name: "plan_tasks",
-      description: "Schedule tasks onto days (planning / rescheduling). Each item: {id, date} with date YYYY-MM-DD, or null to move back to «بعداً». Every move is logged as a postponement like in the app, and a reminder that was on the task's old day moves with it (same hour). Check get_today / query first so the plan respects the user's existing load.",
+      description: "Needs «کارها» open for changes. Schedule tasks onto days (planning / rescheduling). Each item: {id, date} with date YYYY-MM-DD, or null to move back to «بعداً». Every move is logged as a postponement like in the app, and a reminder that was on the task's old day moves with it (same hour). Check get_today / query first so the plan respects the user's existing load.",
       inputSchema: {
         type: "object", required: ["plan"],
         properties: { plan: { type: "array", items: { type: "object", required: ["id"], properties: { id: { type: "string" }, date: { type: ["string", "null"] }, priority: { type: "string" }, duration_min: { type: "integer" } } } } },
       },
     },
   );
-  if (writable.length) tools.push({
+  tools.push({
     name: "delete",
     description: "Delete rows (and what belongs to them, e.g. a task's subtasks). Nothing is lost for 30 days: every change is recorded and undo_changes (or the user, from the site) puts it back exactly. Confirm with the user before deleting more than a few things.",
     inputSchema: { type: "object", required: ["section", "ids"], properties: { section: { type: "string", enum: writable }, ids: { type: "array", items: { type: "string" } } } },
@@ -1128,7 +1131,7 @@ Deno.serve(async (req) => {
             },
           };
         case "ping": return { jsonrpc: "2.0", id, result: {} };
-        case "tools/list": return { jsonrpc: "2.0", id, result: { tools: toolsFor(sb) } };
+        case "tools/list": return { jsonrpc: "2.0", id, result: { tools: toolsFor() } };
         case "tools/call": {
           try {
             const res = await callTool(sb, m.params?.name, m.params?.arguments || {}, client);
