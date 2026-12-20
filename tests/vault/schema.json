@@ -16,7 +16,7 @@
   "hooshavar_english_prefs": ["notify_at"],
   "hooshavar_english_sessions": ["note"],
   "hooshavar_morning": ["woke_time", "phone", "charge_place"],
-  "hooshavar_night": ["did", "tomorrow", "step"],
+  "hooshavar_night": ["mood", "did", "tomorrow", "step"],
   "hooshavar_night_prefs": ["notify_at"],
   "idea_images": ["data_url"],
   "ideas": ["body"],

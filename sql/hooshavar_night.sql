@@ -5,7 +5,8 @@
 -- ذخیره می‌شه، پس ول کردن وسط کار = «فقط عدد» (complete = false) با هر چی تا اون لحظه نوشته شده.
 -- send-push (hooshavar-night.ts، روی cron هر دقیقهٔ `task-reminders`، action "tasks") روزی یه بار سر
 -- ساعت تنظیم‌شده (پیش‌فرض ۰۴:۰۰ = شبِ همون روز) اعلان می‌ده، مگه اینکه گزارش اون روز ثبت شده باشه.
--- Client: hooshavar-night.js. توی پشتیبان و گزارش هوش مصنوعی نیست؛ توی MCP فقط خوندنی (بخش hooshavar_night).
+-- Client: hooshavar-night.js. توی پشتیبان و گزارش هوش مصنوعی نیست. از ۲۰۲۶-۱۲-۲۰ قفله (vault.sql بخش ۶): mood، did و step
+-- فقط رمزشده (mood حالا متنیه)، policy «no ai» و بیرون از MCP.
 --
 -- ✅ مایگریشن hooshavar_night روی پروژهٔ Planner اجرا شده. این فایل فقط سند ساختاره.
 --

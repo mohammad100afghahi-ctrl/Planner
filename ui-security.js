@@ -418,7 +418,8 @@ async function vaultMakeFinish(){
 async function vaultOpened(toast){
   vault.opening = true;
   vaultUiReset();
-  try{ await loadAll(); }catch(e){ console.error('vault: load after opening', e); }
+  // هوشاور's exercises load on their own (hooshavar.js), so they are read again too
+  try{ await Promise.all([loadAll(), hooshavarLoad()]); }catch(e){ console.error('vault: load after opening', e); }
   finally{ vault.opening = false; }
   showInfoToast(toast);
   render();

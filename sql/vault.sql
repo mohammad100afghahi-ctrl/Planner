@@ -349,3 +349,52 @@ begin
       using ((select private.not_ai())) with check ((select private.not_ai()))', t);
   end loop;
 end $$;
+
+-- ============================================================
+--  Part 6 (2026-12-20, migration vault_hooshavar): هوشاور › گزارش شبانه.
+--  Locked: hooshavar_night mood, did, step (its place is the day: aad
+--  hooshavar_night:<col>:<day>). mood becomes text so the number travels
+--  sealed too; its 0–10 check moves to the page. The length checks are
+--  loosened to fit sealed text. Plain: day, zero_day, tomorrow, complete
+--  and the prefs' notify_at (send-push rings then). No AI reads it any more.
+--  The plain copy of a replaced value is keyed by id, else by day.
+--  The retired exercises (hooshavar_morning, hooshavar_english_*) are left
+--  as they are: nothing reads or writes them, so nothing can seal them.
+-- ============================================================
+alter table public.hooshavar_night drop constraint if exists hooshavar_night_mood_check;
+alter table public.hooshavar_night alter column mood type text using mood::text;
+alter table public.hooshavar_night drop constraint if exists hooshavar_night_did_check;
+alter table public.hooshavar_night add constraint hooshavar_night_did_check check (did is null or length(did) <= 6000);
+alter table public.hooshavar_night drop constraint if exists hooshavar_night_step_check;
+alter table public.hooshavar_night add constraint hooshavar_night_step_check check (step is null or length(step) <= 1000);
+alter table public.hooshavar_night add constraint hooshavar_night_mood_len check (length(mood) <= 200);
+
+create or replace function private.vault_guard() returns trigger language plpgsql set search_path = '' as $$
+declare
+  c text;
+  v text;
+  o text;
+begin
+  if current_user <> 'authenticated' or not private.vault_exists(new.user_id) then return new; end if;
+  foreach c in array tg_argv loop
+    v := to_jsonb(new) ->> c;
+    o := case when tg_op = 'UPDATE' then to_jsonb(old) ->> c end;
+    if v is not null and v <> '' and not private.vault_sealed(v) and (tg_op = 'INSERT' or v is distinct from o) then
+      raise exception 'vault: %.% must arrive sealed', tg_table_name, c using errcode = '22023';
+    end if;
+    if tg_op = 'UPDATE' and o is not null and o <> '' and not private.vault_sealed(o) and v is distinct from o then
+      perform private.vault_keep_plain(new.user_id, tg_table_name,
+        coalesce(to_jsonb(new) ->> 'id', to_jsonb(new) ->> 'day', 'self'), c, o);
+    end if;
+  end loop;
+  return new;
+end $$;
+
+drop trigger if exists vault_guard on public.hooshavar_night;
+create trigger vault_guard before insert or update on public.hooshavar_night
+  for each row execute function private.vault_guard('mood', 'did', 'step');
+
+drop policy if exists "ai only via mcp" on public.hooshavar_night;
+drop policy if exists "no ai" on public.hooshavar_night;
+create policy "no ai" on public.hooshavar_night as restrictive for all to authenticated
+  using ((select private.not_ai())) with check ((select private.not_ai()));

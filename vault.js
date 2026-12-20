@@ -39,6 +39,9 @@ const VAULT_FIELDS = {
   // next_renewal, notify_days_before and cycle stay plain: send-push picks the day; the name it can't read goes in the push sealed
   purchases:           { key:'id', cols:['title', 'price'], state:'purchases', label:'خریدها' },
   subscriptions:       { key:'id', cols:['name', 'note'], state:'subscriptions', label:'اشتراک‌ها' },
+  // هوشاور › گزارش شبانه (2026-12-20): one row a day, its place is the day. mood is text on the server since (it was
+  // numeric); zero_day, tomorrow and complete stay plain. The rows live in hvNight (hooshavar-night.js), not in `state`
+  hooshavar_night:     { key:'day', cols:['mood', 'did', 'step'], state:'hvNight', label:'هوشاور' },
 };
 // text columns that stay readable on purpose: kinds, stages, colours, times — the server works with them
 const VAULT_PLAIN = {
@@ -48,13 +51,17 @@ const VAULT_PLAIN = {
   project_items: ['kind', 'stage'], // 'bug' | 'idea' | 'question', 'new' | 'ai' | 'done': the database checks them
   purchases: ['priority'], // 'high' | 'medium' | 'low'
   subscriptions: ['cycle'], // 'monthly' … 'once' | 'lifetime': send-push says «تمدید» or «پایان»
+  hooshavar_night: ['tomorrow'], // 'step' | 'rest': the database checks it
+  hooshavar_night_prefs: ['notify_at'], // HH:MM: send-push rings then
 };
 // sections still readable on the server, waiting their turn (one at a time, after «مادر» is confirmed)
 const VAULT_LATER = [
   'tasks', 'subtasks', 'tags', 'tag_goals', 'recurring_templates', 'reminders', 'ai_reports', 'home_repairs',
   'home_repair_parts', 'home_maintenance', 'english_settings', 'english_homework', 'english_chunks', 'english_sessions',
-  'english_misses', 'hooshavar_night', 'hooshavar_night_prefs', 'hooshavar_english_logs', 'hooshavar_english_prefs',
-  'hooshavar_english_sessions', 'hooshavar_morning', 'tv_settings',
+  'english_misses', 'tv_settings',
+  // retired هوشاور exercises (لنگر صبح, ۱۰ دقیقه انگلیسی): no code reads or writes them, so nothing can seal them;
+  // their rows stay until the user decides to delete them
+  'hooshavar_english_logs', 'hooshavar_english_prefs', 'hooshavar_english_sessions', 'hooshavar_morning',
   'mcp_history', // copies of rows an AI changed (مرحلهٔ ۳)
 ];
 // not the user's words, or the server's own bookkeeping
@@ -445,6 +452,10 @@ function vaultHides(table){
   if(vault.status === 'locked' || vault.opening) return true;
   // one page shows every table of its section (label): a blank in any of them keeps the whole section behind the card
   return [...vault.blank].some(t => t === table || (!!spec.label && VAULT_FIELDS[t] && VAULT_FIELDS[t].label === spec.label));
+}
+// a table read whole outside loadAll() (هوشاور's exercises load on their own): its text is in place now
+function vaultFreshTable(table){
+  if(vault.fresh.delete(table)) vault.blank.delete(table);
 }
 // end of loadAll(): the tables it read whole with the key hold their real text now
 function vaultFresh(){

@@ -102,8 +102,10 @@ send-push (`at` + urgency high؛ sw.js اون رو `timestamp` اعلان می�
 gate?, card, overlay?, summary?})` + `sql/hooshavar_<اسم>.sql` (خط‌های «حذف تمرین» بالاش)
 + یه `<script>` در index.html + فهرست کش sw.js + SOURCES در tools/tailwind-build.html.
 اعلانش در `send-push/hooshavar-<اسم>.ts` با یه import و یه خط action (نمونه: `hooshavar-night.ts` روی cron هر دقیقهٔ
-`tasks`، با `pushed_day` در جدول تنظیمات خودش تا روزی یه بار بشه). خوندن از MCP: بخش readOnly در SECTIONS + PK اگه کلیدش
-`(user_id, day)` ـه + policy «ai only via mcp» روی جدول (تنظیماتش «no ai»). تمرین‌ها با
+`tasks`، با `pushed_day` در جدول تنظیمات خودش تا روزی یه بار بشه). داده‌هاش قفل (صندوق رمزدار، از ۲۰۲۶-۱۲-۲۰): ستون‌های
+نوشته و عدد کاربر توی `VAULT_FIELDS` (vault.js؛ کلید `day` اگه کلیدش `(user_id, day)` ـه)، نگهبان `vault_guard` و policy «no ai»
+روی جدول، بیرون از MCP؛ تمرین `locked:() => vaultHides('<جدول>')` می‌ده تا صفحه کارت «باز کن» نشون بده، و بعد از خوندن کامل
+`vaultFreshTable('<جدول>')` رو صدا می‌زنه (هوشاور جدا از loadAll بار می‌شه). تمرین‌ها با
 رویدادهای document به هم وصل می‌شن (مثلاً `hv-morning-done` که با لنگر صبح رفت).
 کنار گذاشتن تمرین با «داده‌ها بمونن»: فایل و خط‌هاش حذف، اعلان/cron برداشته، جدول‌ها می‌مونن ولی
 از MCP بیرون و policy «no ai» (نمونه: ۲۰۲۶-۱۱-۲۸ در تاریخچه).

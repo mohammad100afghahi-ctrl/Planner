@@ -21,7 +21,9 @@
    send-push (hooshavar-night.ts, on the every-minute task-reminders cron)
    rings once a night at the time set on the card (default 04:00) unless the
    report is in. Tables: hooshavar_night, hooshavar_night_prefs
-   (hooshavar_night.sql); read-only for AIs through madar-mcp.
+   (hooshavar_night.sql). Locked (صندوق رمزدار, vault.js): mood, did and step go to
+   the server sealed; a device that can't open them shows the lock card (locked()),
+   and no AI sees the reports.
    Remove: see hooshavar.js and the top of hooshavar_night.sql. */
 const HV_NIGHT_START = '2026-12-07'; // weeks before this get no summary lines
 const HV_NIGHT_DAY_START_H = 7;
@@ -218,13 +220,16 @@ function hvNightHistory(){
 hooshavarRegister({
   id:'night',
   order:1,
+  locked:() => vaultHides('hooshavar_night'),
   async load(){
     const [reports, prefs] = await Promise.all([
-      sb.from('hooshavar_night').select('*').order('day', { ascending:false }).limit(400),
+      // every row (one a day): a whole read is what lets the lock card go once the key is here
+      sb.from('hooshavar_night').select('*').order('day', { ascending:false }),
       sb.from('hooshavar_night_prefs').select('notify_at').maybeSingle(),
     ]);
     if(reports.error) throw reports.error;
     hvNight.reports = Object.fromEntries(reports.data.map(r => [r.day, hvNightFromRow(r)]));
+    vaultFreshTable('hooshavar_night');
     // the app was away: a report left open since another day is put away (it is saved already)
     const today = hvNightDay();
     if(hvNight.saved !== today) hvNight.saved = null;

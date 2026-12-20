@@ -10,8 +10,10 @@
    its entry in sw.js, then run the «حذف تمرین» lines at the top of its .sql.
    Nothing else refers to it.
 
-   An exercise is { id, order, load(), gate(), card(mob), overlay(), summary(days) }:
+   An exercise is { id, order, load(), locked(), gate(), card(mob), overlay(), summary(days) }:
      load()        async — fetch its own data (called on boot and whenever the app comes back)
+     locked()      optional — true while its data is behind صندوق رمزدار on this device: the page
+                   shows the lock card instead of the cards and the summary
      gate()        optional — html that replaces the whole app while it returns one
      card(mob)     its card on the هوشاور page
      overlay()     optional — its open dialog, if any
@@ -68,12 +70,13 @@ function hvSummaryCard(mob){
 }
 
 /* ---------- the page ---------- */
+const hvLocked = () => HOOSHAVAR.some(ex => ex.locked && ex.locked());
 const hvEmpty = () => `<div class="bg-slate-950 border border-dashed border-slate-800 rounded-3xl p-8 text-center text-xs font-bold text-slate-500">فعلاً تمرینی از مشاور اینجا نیست.</div>`;
 function renderHooshavarDesktop(){
   const cards = HOOSHAVAR.map(ex => ex.card(false)).join('');
   return deskMain({
     header: deskHeader({ icon:'seedling', iconBox:'bg-emerald-600/10 text-emerald-400', title:'هوشاور', sub:'تمرین‌های مشاور' }),
-    body: HOOSHAVAR.length ? `
+    body: hvLocked() ? `<div class="pt-8">${vaultLockCard('هوشاور')}</div>` : HOOSHAVAR.length ? `
       <div class="grid grid-cols-12 gap-8">
         <div class="col-span-7 space-y-6">${cards}</div>
         <div class="col-span-5">${hvSummaryCard(false)}</div>
@@ -85,7 +88,7 @@ function renderHooshavarMobile(){
     ${mobHeader(mobTitle('هوشاور'))}
     <main class="safe-area-bottom p-4 space-y-4">
       ${renderStatusBars()}
-      ${HOOSHAVAR.length ? HOOSHAVAR.map(ex => ex.card(true)).join('') + hvSummaryCard(true) : hvEmpty()}
+      ${hvLocked() ? vaultLockCard('هوشاور') : HOOSHAVAR.length ? HOOSHAVAR.map(ex => ex.card(true)).join('') + hvSummaryCard(true) : hvEmpty()}
     </main>`;
 }
 
@@ -95,12 +98,13 @@ async function hooshavarLoad(){
   if(appStarted) render();
 }
 function hooshavarGate(){
+  if(hvLocked()) return ''; // a gate asks about data this device can't read
   for(const ex of HOOSHAVAR){
     const html = ex.gate && ex.gate();
     if(html) return html;
   }
   return '';
 }
-const hooshavarOverlays = () => HOOSHAVAR.map(ex => ex.overlay ? ex.overlay() : '').join('');
+const hooshavarOverlays = () => hvLocked() ? '' : HOOSHAVAR.map(ex => ex.overlay ? ex.overlay() : '').join('');
 // a PWA can stay open for days: fresh data whenever it comes back to the front
 document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible' && appBooted) hooshavarLoad(); });
