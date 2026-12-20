@@ -311,7 +311,10 @@ const vault = { status:'unknown', uid:null, row:null, key:null, ready:null, real
   /* blank: tables whose rows in `state` hold '' where a sealed value couldn't be opened (no key here yet, or a
      device copy from before) — they stay behind the lock card until a read with the key replaces them (fresh,
      vaultFresh). opening: the key just arrived and loadAll() is bringing the text; the card waits with it. */
-  blank:new Set(), fresh:new Set(), opening:false };
+  blank:new Set(), fresh:new Set(), opening:false,
+  /* echoes: rows vaultSealAll is writing again sealed, with the text they hold ('table:id' → { at, text }) —
+     their realtime UPDATE brings back nothing new, so it isn't drawn (vaultOwnEcho) */
+  echoes:new Map() };
 
 /* ---------- the one door ----------
    sb.from(t) for a table in VAULT_FIELDS hands back a stand-in for the query that
@@ -578,7 +581,7 @@ async function vaultKeep(row, key){
 // signing out: the key goes with the rest of the account's copy on this device
 async function vaultForget(){
   Object.assign(vault, { key:null, row:null, status:'unknown', ready:null, opening:false });
-  vault.blank.clear(); vault.fresh.clear();
+  vault.blank.clear(); vault.fresh.clear(); vault.echoes.clear();
   try{ await vaultLocalDrop(vault.uid); }catch(_e){}
 }
 
@@ -616,8 +619,22 @@ async function vaultSealAll(){
       let q = sb.from(table).update(patch).eq(spec.key || 'user_id', spec.key ? row[spec.key] : row.user_id);
       // only if it is still what was read; a long value (a picture's data_url, a long prompt) can't go into the address
       for(const c of Object.keys(patch)) if(row[c].length <= 500) q = q.eq(c, row[c]);
+      const echo = vaultEchoKey(table, row);
+      vault.echoes.set(echo, { at: Date.now(), text: { ...patch } });
       const { error: e } = await q;
-      if(e){ vault.plainSeen.add(table); if(typeof noteError === 'function') noteError('vault', `${table}: seal ${e.message || e.code}`); }
+      if(e){ vault.echoes.delete(echo); vault.plainSeen.add(table); if(typeof noteError === 'function') noteError('vault', `${table}: seal ${e.message || e.code}`); }
     }
   }
+}
+const vaultEchoKey = (table, row) => table + ':' + (VAULT_FIELDS[table].key ? row[VAULT_FIELDS[table].key] : 'self');
+/* the realtime UPDATE of a row vaultSealAll just wrote again sealed: it opens to the very text that was
+   already on the screen, so drawing it again only makes the page jump (one repaint per row: a phone
+   locking its old text sent 150 at once, 2026-12-20). A row whose text differs is drawn as usual. */
+function vaultOwnEcho(table, row){
+  if(!VAULT_FIELDS[table] || !row) return false;
+  const key = vaultEchoKey(table, row);
+  const sent = vault.echoes.get(key);
+  if(!sent) return false;
+  vault.echoes.delete(key);
+  return Date.now() - sent.at < 30000 && Object.keys(sent.text).every(c => row[c] === sent.text[c]);
 }

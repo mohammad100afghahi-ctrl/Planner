@@ -258,7 +258,11 @@ const tabGrid = name => document.querySelector(`.tab-sheet [data-grid="${name}"]
 function tabLift(){
   const d = tabDrag;
   if(!d) return;
-  if(!state.tabEdit){ state.tabEdit = true; render(); }
+  if(!state.tabEdit){
+    state.tabEdit = true;
+    renderThroughPress = true; // the finger is still down: this repaint is the hold's own
+    try{ render(); }finally{ renderThroughPress = false; }
+  }
   const el = document.querySelector(`.tab-sheet [data-tab="${d.id}"]`);
   if(!el || !tabGrid('bar')) return tabDragStop();
   try{ if(navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) navigator.vibrate(12); }catch(_e){}
@@ -832,8 +836,13 @@ function restoreScrolls(saved){
 function render(){
   if(mfaWaiting) return; // the code screen (ui-security.js) stays until the code is right
   if(tabDragging()) return; // a «بخش‌ها» tile is being dragged: tabDrop draws everything once it lands
+  if(realtimeHandling) return renderSoon(); // a burst of realtime changes is drawn once
   const ev = window.event;
-  if(preservedFieldFocused() && !(ev && USER_EVENT_TYPES.has(ev.type))){ renderDeferred = true; return; }
+  const byUser = !!(ev && USER_EVENT_TYPES.has(ev.type));
+  // a finger is down: the tap must land on what it touched (index.html, pressing)
+  if(!byUser && !renderThroughPress && pressing()){ renderAfterPress = true; return; }
+  renderAfterPress = false;
+  if(preservedFieldFocused() && !byUser){ renderDeferred = true; return; }
   renderDeferred = false;
   scheduleSnapshot();
   if(IN_WIDGET_APP) return widgetRender(); // the phone's hidden page for its widgets (ui-widget.js): nothing to draw

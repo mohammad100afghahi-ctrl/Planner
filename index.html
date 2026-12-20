@@ -1134,19 +1134,29 @@ async function loadAll(attempt){
    To wire up a future table: call registerRealtimeSync(channel, 'table_name',
    { onInsert, onUpdate, onDelete }) inside startRealtimeSync — the rest of the
    plumbing (channel, subscribe, reconnect-reconcile) is already shared. */
+/* render() inside a realtime handler only asks for one (renderSoon), so a burst of changes is drawn once */
+let realtimeHandling = 0;
+function realtimeRun(fn, ...args){
+  realtimeHandling++;
+  try{ return fn(...args); }finally{ realtimeHandling--; }
+}
 function registerRealtimeSync(channel, table, handlers){
   // a locked table's rows are opened first (vault.js), one event after another so they keep their order
   if(VAULT_FIELDS[table]){
     let line = Promise.resolve();
     const later = fn => payload => { line = line.then(() => fn(payload)).catch(e => console.error('realtime ' + table, e)); };
-    if(handlers.onInsert) channel.on('postgres_changes', { event:'INSERT', schema:'public', table }, later(async p => handlers.onInsert(await vaultOpenRow(table, p.new))));
-    if(handlers.onUpdate) channel.on('postgres_changes', { event:'UPDATE', schema:'public', table }, later(async p => handlers.onUpdate(await vaultOpenRow(table, p.new), p.old)));
-    if(handlers.onDelete) channel.on('postgres_changes', { event:'DELETE', schema:'public', table }, later(async p => handlers.onDelete(p.old)));
+    if(handlers.onInsert) channel.on('postgres_changes', { event:'INSERT', schema:'public', table }, later(async p => realtimeRun(handlers.onInsert, await vaultOpenRow(table, p.new))));
+    // this device's own re-locking of a row brings the same text back: nothing to draw (vaultOwnEcho)
+    if(handlers.onUpdate) channel.on('postgres_changes', { event:'UPDATE', schema:'public', table }, later(async p => {
+      const row = await vaultOpenRow(table, p.new);
+      if(!vaultOwnEcho(table, row)) realtimeRun(handlers.onUpdate, row, p.old);
+    }));
+    if(handlers.onDelete) channel.on('postgres_changes', { event:'DELETE', schema:'public', table }, later(async p => realtimeRun(handlers.onDelete, p.old)));
     return channel;
   }
-  if(handlers.onInsert) channel.on('postgres_changes', { event:'INSERT', schema:'public', table }, payload => handlers.onInsert(payload.new));
-  if(handlers.onUpdate) channel.on('postgres_changes', { event:'UPDATE', schema:'public', table }, payload => handlers.onUpdate(payload.new, payload.old));
-  if(handlers.onDelete) channel.on('postgres_changes', { event:'DELETE', schema:'public', table }, payload => handlers.onDelete(payload.old));
+  if(handlers.onInsert) channel.on('postgres_changes', { event:'INSERT', schema:'public', table }, payload => realtimeRun(handlers.onInsert, payload.new));
+  if(handlers.onUpdate) channel.on('postgres_changes', { event:'UPDATE', schema:'public', table }, payload => realtimeRun(handlers.onUpdate, payload.new, payload.old));
+  if(handlers.onDelete) channel.on('postgres_changes', { event:'DELETE', schema:'public', table }, payload => realtimeRun(handlers.onDelete, payload.old));
   return channel;
 }
 function realtimeFlags(){
@@ -5797,6 +5807,20 @@ document.addEventListener('focusout', e => {
   // wait out the tap that caused the blur, so its click still lands on the old DOM
   setTimeout(() => { if(renderDeferred && !preservedFieldFocused()) render(); }, 300);
 });
+/* A background render while a finger is on the screen swaps the button under it for a copy, and the tap
+   that ends on the copy never clicks: the user had to tap twice, and the pressed tile jumped (2026-12-20,
+   when a phone locked its old text — one repaint per row). So it waits until the tap has landed; the
+   tap's own render (a user event) runs at once and takes the waiting one with it. A hold that must
+   repaint (lifting a «بخش‌ها» tile) goes through with renderThroughPress. */
+let pressAt = 0, renderAfterPress = false, renderThroughPress = false;
+const pressing = () => !!pressAt && performance.now() - pressAt < 1500;
+document.addEventListener('pointerdown', e => { if(e.isPrimary) pressAt = performance.now(); }, true);
+['pointerup', 'pointercancel', 'dragstart'].forEach(type => document.addEventListener(type, () => {
+  if(!pressAt) return;
+  pressAt = 0;
+  // after the click the release brings (on a phone it comes a moment later)
+  if(renderAfterPress) setTimeout(() => { if(renderAfterPress && !pressing()) render(); }, 350);
+}, true));
 
 
 /* opts (all optional): icon and tone (ok, info, warn, error, muted — TOAST_TONE_TEXT) for its

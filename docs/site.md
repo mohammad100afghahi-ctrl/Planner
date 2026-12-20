@@ -46,6 +46,11 @@
    `VAULT_LATER` نوبتش بعداً، `VAULT_SYSTEM` مال سرور) و ستون‌ها توی `tests/vault/schema.json`؛ وگرنه `node tests/vault/check.mjs`
    خطا می‌ده. جدول قفل: سرور متنش رو نمی‌فهمه (docs/security.md، مرحلهٔ ۲).
 
+**کشیدن دوبارهٔ صفحه.** `render()` کل `#app` رو عوض می‌کنه. پس render ِ پس‌زمینه (realtime، تایمر) وقتی انگشت روی صفحه‌ست
+صبر می‌کنه تا ضربه بشینه (`pressing` در index.html؛ وگرنه ضربه گم می‌شه و باید دو بار زد)، و render توی handler ِ realtime فقط
+`renderSoon()` ـه تا یه دسته تغییر یه بار کشیده بشه. چیزی که وسط نگه داشتن انگشت باید بکشه (بلند کردن کاشی «بخش‌ها») با
+`renderThroughPress` رد می‌شه.
+
 **نوشتن داده.** نوشتن‌ها خوش‌بینانه‌ن (اول state و render). شکست: `persist(promise,
 {message, rollback})` برای یه نوشتن ساده، وگرنه `writeFailed(label, error)` که
 `scheduleReconcile()` رو صدا می‌زنه. هیچ مسیر شکستی مستقیم `loadAll()` صدا نزنه (حلقه).
