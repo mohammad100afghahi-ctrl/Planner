@@ -94,7 +94,7 @@ const VAULT_PLAIN = {
 };
 // still readable on the server, waiting for the user's word (docs/security.md). No AI reads either of them now («no ai»)
 const VAULT_LATER = [
-  'ai_reports', // the parked مرور هفته's old reports: the user decides about them with the other plain copies
+  'ai_reports', // the parked مرور هفته's reports (the old ones deleted 2026-12-20 at the user's request)
   'mcp_history', // copies of rows an AI changed (مرحلهٔ ۳); gone after 30 days
 ];
 // not the user's words, or the server's own bookkeeping. vault_handoffs: the key on its way to the TV, sealed with a key

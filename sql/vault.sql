@@ -174,6 +174,8 @@ end $$;
 --    moment it is replaced by sealed text: private.vault_plain_copy (service role
 --    only). Deleted once the user confirms «مادر» reads well on every device —
 --    drop the table and the copy stops (vault_keep_plain checks it's there).
+--    2026-12-20: emptied (402 rows, each checked sealed first) and dropped at the user's request
+--    (migration vault_plain_copy_drop); vault_keep_plain does nothing now.
 --  * AIs no longer reach «مادر» at all («no ai»; madar-mcp dropped the sections).
 -- ============================================================
 create table if not exists private.vault_plain_copy (
