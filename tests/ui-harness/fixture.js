@@ -180,6 +180,6 @@
     encouragement:'هر گام کوچک، بخشی از یک مسیر بزرگ است. تو از دیروزت بهتری.',
     tables:{ tags, tasks, recurring_templates, tag_goals:[{ tag_id:T.design, weekly_minutes:600, reason:'به دلیل ددلاین پروژه مدار' }, { tag_id:T.en, weekly_minutes:300, reason:'برای حفظ زنجیره یادگیری' }],
       ai_reports, purchases, ideas, projects, project_items, subscriptions, reminders, prompts, wins, mother_care_items, mother_care:[mother_care],
-      home_repairs, home_repair_parts, home_maintenance, ai_health:[], english_settings:[english_settings], tv_settings:[{ birth_date:'1995-03-21', place_name:'تهران', place_lat:35.6944, place_lon:51.4215, sleep_from:null, sleep_to:null }], english_homework, english_chunks, english_practice, english_sessions, english_misses, backups, hooshavar_night },
+      home_repairs, home_repair_parts, home_maintenance, ai_health:[], english_settings:[english_settings], tv_settings:[{ birth_date:'1995-03-21', place_name:'تهران', place_lat:35.6944, place_lon:51.4215, sleep_from:null, sleep_to:null }], english_homework, english_chunks, english_practice, english_sessions, english_misses, backups, hooshavar_night, streak_settings:[] },
   };
 })();

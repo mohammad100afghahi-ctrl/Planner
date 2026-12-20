@@ -813,6 +813,7 @@ let state = {
   repairEditor: null,
   repairDoneModal: null, // { id, cost } — "what did it cost?" right after ticking a repair off
   maintEditor: null,
+  streakSettings: null, // { warnTime, ringTime, ring2, ring2Time } — «هشدار زنجیره» (task-reminders.js); null = the defaults
   tvSettings: null, // { birthDate, placeName, placeLat, placeLon, sleepFrom, sleepTo } — what the TV shows (ui-tv.js); null until saved once
   englishSettings: null, // { classDays:[getDay()…], classTime, classTimes:{getDay():'HH:MM'}, classMinutes, practiceTime, push } — null until saved once (defaults apply)
   englishHomework: [], // [{ id, title, unit, assignedOn, dueOn, createdAt }]
@@ -861,6 +862,7 @@ let aiHealthTableReady = false; // same reason as remindersTableReady
 let englishTableReady = false; // same reason as remindersTableReady
 let projectsTableReady = false; // same reason as remindersTableReady
 let tvSettingsTableReady = false; // same reason as remindersTableReady
+let streakSettingsTableReady = false;
 
 /* No server to load from (offline, or edits still queued that the server
    hasn't seen — fetching now would paint over them). Keep what's on screen,
@@ -913,7 +915,7 @@ async function loadAll(attempt){
   const writesBefore = restWriteSeq;
   // a query that throws instead of answering counts as a failed one, not a crash
   const ask = q => Promise.resolve(q).catch(error => ({ data:null, error }));
-  const [core, remindersRes, promptsRes, winsRes, motherRes, homeRes, healthRes, englishRes, projectsRes, tvRes, strong] = await Promise.all([
+  const [core, remindersRes, promptsRes, winsRes, motherRes, homeRes, healthRes, englishRes, projectsRes, tvRes, streakRes, strong] = await Promise.all([
     Promise.all([
       sb.from('tags').select('*').order('created_at'),
       selectAllRows(() => sb.from('tasks')
@@ -953,6 +955,7 @@ async function loadAll(attempt){
     ].map(ask)),
     loadProjectRows(),
     ask(sb.from('tv_settings').select('*').maybeSingle()),
+    ask(sb.from('streak_settings').select('*').maybeSingle()),
     sessionStrong(),
   ]);
   // the tables answered a weak session with no rows: not the user's data — keep the copy, ask for the code
@@ -1082,6 +1085,13 @@ async function loadAll(attempt){
     console.error('load tv_settings failed', e);
   }
   try{
+    if(streakRes.error) throw streakRes.error;
+    state.streakSettings = streakRes.data ? streakSettingsFromRow(streakRes.data) : null;
+    streakSettingsTableReady = true;
+  } catch(e){
+    console.error('load streak_settings failed', e);
+  }
+  try{
     for(const r of englishRes) if(r.error) throw r.error;
     const [settings, homework, chunks, practice, sessions, misses] = englishRes;
     state.englishSettings = settings.data ? englishSettingsFromRow(settings.data) : null;
@@ -1140,7 +1150,7 @@ function registerRealtimeSync(channel, table, handlers){
   return channel;
 }
 function realtimeFlags(){
-  return [remindersTableReady, promptsTableReady, winsTableReady, motherTableReady, homeTableReady, aiHealthTableReady, englishTableReady, projectsTableReady, tvSettingsTableReady].join();
+  return [remindersTableReady, promptsTableReady, winsTableReady, motherTableReady, homeTableReady, aiHealthTableReady, englishTableReady, projectsTableReady, tvSettingsTableReady, streakSettingsTableReady].join();
 }
 function ensureRealtimeSync(){
   if(syncChannel && syncChannelFlags === realtimeFlags()) return;
@@ -1649,6 +1659,11 @@ function startRealtimeSync(){
     onInsert(row){ if(tvSettingsPending) return; state.tvSettings = tvSettingsFromRow(row); render(); },
     onUpdate(row){ if(tvSettingsPending) return; state.tvSettings = tvSettingsFromRow(row); render(); },
     onDelete(){ state.tvSettings = null; render(); },
+  });
+  if(streakSettingsTableReady) registerRealtimeSync(channel, 'streak_settings', {
+    onInsert(row){ if(streakSettingsPending) return; state.streakSettings = streakSettingsFromRow(row); render(); },
+    onUpdate(row){ if(streakSettingsPending) return; state.streakSettings = streakSettingsFromRow(row); render(); },
+    onDelete(){ state.streakSettings = null; render(); },
   });
 
   let hasSubscribedBefore = false;
@@ -5980,6 +5995,7 @@ const BACKUP_TABLE_LABELS = {
   english_settings:'تنظیمات انگلیسی', english_homework:'تکلیف‌های انگلیسی', english_chunks:'ریز کارهای تکلیف انگلیسی', english_practice:'نسخهٔ حداقل انگلیسی',
   english_sessions:'جلسه‌های تمرین انگلیسی', english_misses:'جواب‌های «دیروز کجا گیر کرد؟»',
   tv_settings:'تنظیمات تلویزیون',
+  streak_settings:'تنظیمات زنجیره',
 };
 const BACKUP_KIND_LABELS = { auto:'خودکار هفتگی', download:'دانلود دستی', 'pre-restore':'قبل از بازیابی' };
 const BACKUP_OVERDUE_DAYS = 30;
@@ -6109,6 +6125,7 @@ function currentBackupCounts(){
     home_repairs: n(state.homeRepairs), home_repair_parts: n(state.homeParts), home_maintenance: n(state.homeMaint),
     english_settings: state.englishSettings ? 1 : 0, english_homework: n(state.englishHomework), english_chunks: n(state.englishChunks), english_practice: n(state.englishPractice), english_sessions: n(state.englishSessions), english_misses: n(state.englishMisses),
     tv_settings: state.tvSettings ? 1 : 0,
+    streak_settings: state.streakSettings ? 1 : 0,
     vault_keys: vault.row ? 1 : 0,
   };
 }

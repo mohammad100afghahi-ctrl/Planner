@@ -11,10 +11,10 @@ import { ringingToday, turnRingingToday } from "./reminders-today.ts";
      x-cron-secret + {action:"notify", user_id, title, body, tag}
                                         — generate-ai-report: the weekly review is ready
      x-cron-secret + {action:"english"}  — the every-10-minutes pg_cron job: «انگلیسی» nudges
-                                          that are due right now (see englishFor), and the
-                                          21:00 streak warning (see streakFor)
+                                          that are due right now (see englishFor)
      x-cron-secret + {action:"tasks"}    — the every-minute pg_cron job: task reminders,
                                           English practice timers that ran out (englishTimerRun),
+                                          the evening streak warning at the user's own time (streakWarnRun),
                                           and هوشاور › گزارش شبانه's nightly reminder (hooshavar-night.ts)
      user JWT + {action:"publicKey"}     — the app asks for the VAPID public key before subscribing
      user JWT + {action:"test"}          — «ارسال اعلان آزمایشی»: the caller's digest right now
@@ -276,14 +276,14 @@ async function englishFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
    day counts when a task, an English ریز کار, a practice session or the
    minimum version (both ticks) was done on it, every STREAK_FREEZE_EVERY active days earn a freeze (at most
    STREAK_FREEZE_MAX), a missed day spends one.
-   streakFor() rides the every-10-minutes `english-push` cron and warns once,
-   at 21:00, while today is still empty (the 23:00 one went with «بریف»).
-   Nothing is stored: the time is a 10-minute window, and the cron lands in it
-   exactly once. */
+   streakWarnRun() rides the every-minute `task-reminders` cron and warns once,
+   at the user's own warn_time (streak_settings, default 21:00), while today is
+   still empty. Nothing is stored: the cron lands on that minute exactly once.
+   The alarms after it (ring_time, ring2) are the phone's: the site hands them
+   to the Android app (streakAlarms in task-reminders.js). */
 const STREAK_FREEZE_EVERY = 7;
 const STREAK_FREEZE_MAX = 2;
-const STREAK_NUDGES_MIN = [21 * 60];
-const STREAK_CRON_MIN = 10;
+const STREAK_WARN_DEFAULT = "21:00";
 
 async function streakState(sb: SupabaseClient, uid: string, today: string) {
   const days = new Set<string>();
@@ -330,16 +330,33 @@ async function streakState(sb: SupabaseClient, uid: string, today: string) {
   return { streak, freezes, doneToday: days.has(today) };
 }
 
-async function streakFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
+async function streakWarnRun(sb: SupabaseClient) {
   const local = new Date(Date.now() + TZ_OFFSET_HOURS * 3600_000);
-  const nowMin = local.getUTCHours() * 60 + local.getUTCMinutes();
-  const slot = STREAK_NUDGES_MIN.findIndex((at) => nowMin >= at && nowMin < at + STREAK_CRON_MIN);
-  if (slot < 0) return [];
+  const hm = local.toISOString().slice(11, 16);
+  const [subs, settings] = await Promise.all([
+    sb.from("push_subscriptions").select("user_id"),
+    sb.from("streak_settings").select("user_id, warn_time"),
+  ]);
+  if (subs.error) throw subs.error;
+  if (settings.error) throw settings.error;
+  const warnAt = new Map((settings.data || []).map((r: any) => [r.user_id as string, r.warn_time as string]));
+  const results: any[] = [];
+  for (const uid of new Set((subs.data || []).map((r: any) => r.user_id as string))) {
+    if ((warnAt.get(uid) || STREAK_WARN_DEFAULT) !== hm) continue;
+    try {
+      const d = await streakFor(sb, uid, local);
+      results.push(d.length ? await sendAll(sb, uid, d) : { skipped: "no streak at stake" });
+    } catch (e) { console.error(e); results.push({ error: String((e as any)?.message ?? e) }); }
+  }
+  return results;
+}
+
+async function streakFor(sb: SupabaseClient, uid: string, local: Date): Promise<Payload[]> {
   const { streak, freezes, doneToday } = await streakState(sb, uid, local.toISOString().slice(0, 10));
   if (!streak || doneToday) return [];
   const cost = freezes ? "وگرنه یه فریز خرج می‌شه" : "فریز هم نداری، وگرنه صفر می‌شه";
   return [{
-    title: `استریک ${fa(streak)} روزه‌ت در خطره`,
+    title: `زنجیرهٔ ${fa(streak)} روزه‌ت در خطره`,
     body: `امروز هنوز کاری تموم نکردی. یه کار کوچیک هم کافیه — ${cost}.`,
     tag: "medar-streak",
   }];
@@ -376,7 +393,7 @@ async function englishTimerRun(sb: SupabaseClient) {
 // what the every-10-minutes cron sends; one part failing must not silence the other
 async function timedFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
   const out: Payload[] = [];
-  for (const part of [englishFor, streakFor]) {
+  for (const part of [englishFor]) {
     try { out.push(...await part(sb, uid)); } catch (e) { console.error(part.name, e); }
   }
   return out;
@@ -622,9 +639,11 @@ Deno.serve(async (req: Request) => {
         try { tasks = await taskReminderRun(sb); } catch (e) { console.error(e); tasks = { error: String((e as any)?.message ?? e) }; }
         let englishTimers: any;
         try { englishTimers = await englishTimerRun(sb); } catch (e) { console.error(e); englishTimers = { error: String((e as any)?.message ?? e) }; }
+        let streakWarn: any;
+        try { streakWarn = await streakWarnRun(sb); } catch (e) { console.error(e); streakWarn = { error: String((e as any)?.message ?? e) }; }
         let night: any; // هوشاور › گزارش شبانه — remove with it
         try { night = await hooshavarNightRun(sb, sendTo); } catch (e) { console.error(e); night = { error: String((e as any)?.message ?? e) }; }
-        return json({ ...tasks, englishTimers, night });
+        return json({ ...tasks, englishTimers, streakWarn, night });
       }
       if (action !== "digest" && action !== "english") return json({ error: "unknown action" }, 400);
       const results: any[] = [];

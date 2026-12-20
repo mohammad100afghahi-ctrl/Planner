@@ -53,7 +53,7 @@ function widgetSnapshot(){
     open:open.length, done:done.length, late:late.length,
     leftMin:open.reduce((s, t) => s + (t.durationMin || 0), 0),
     next:tvUpcoming(26).filter(x => x.at > now.getTime()).slice(0, 6).map(x => ({ t:x.title, at:x.at, icon:x.icon })),
-    alarms:reminderAlarms(),
+    alarms:[...reminderAlarms(), ...streakAlarms()].sort((a, b) => a.at - b.at),
     streak:{ days:sk.streak, atRisk:!!sk.atRisk },
     due,
   };

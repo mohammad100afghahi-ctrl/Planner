@@ -156,6 +156,44 @@ function reminderAlarms(){
   });
   return out.sort((a,b) => a.at-b.at).slice(0, 200);
 }
+/* ---------- «هشدار زنجیره» (streak_settings) ----------
+   On a day nothing is done yet while the chain is at stake: a notification at warnTime (send-push streakFor,
+   every device), the phone's alarm at ringTime and, if the user wants it, a second one at ring2Time. The
+   alarms go to the Android app with the others (widget snapshot `alarms`): done something, and the next
+   snapshot takes them away — the app looks at the site 10 minutes before an alarm, so one done on another
+   device stays quiet too. */
+const STREAK_SETTINGS_DEFAULT = { warnTime:'21:00', ringTime:'22:30', ring2:false, ring2Time:'23:30' };
+const streakSettings = () => state.streakSettings || STREAK_SETTINGS_DEFAULT;
+const streakSettingsFromRow = r => ({ warnTime:r.warn_time, ringTime:r.ring_time, ring2:!!r.ring2, ring2Time:r.ring2_time });
+let streakSettingsQueue = Promise.resolve(), streakSettingsPending = 0;
+async function saveStreakSettings(patch){
+  const before = state.streakSettings;
+  const next = { ...streakSettings(), ...patch };
+  state.streakSettings = next;
+  render();
+  const row = { warn_time:next.warnTime, ring_time:next.ringTime, ring2:next.ring2, ring2_time:next.ring2Time, updated_at:new Date().toISOString() };
+  streakSettingsPending++;
+  const run = streakSettingsQueue.then(() => persist(sb.from('streak_settings').upsert(row, { onConflict:'user_id' }), {
+    message:'تنظیمات زنجیره ذخیره نشد — اینترنتت رو چک کن و دوباره امتحان کن.',
+    rollback:() => { state.streakSettings = before; },
+  }));
+  streakSettingsQueue = run.catch(() => {});
+  try{ await run; } finally { streakSettingsPending--; }
+}
+function setStreakTime(key, value){
+  if(!/^\d{2}:\d{2}$/.test(value)) return render();
+  saveStreakSettings({ [key]:value });
+}
+// today's chain alarms, while nothing is done yet and there is a chain to lose: [{ at, title }]
+function streakAlarms(){
+  if(!state.tasks) return [];
+  const sk = computeStreak();
+  if(!sk.streak || !sk.atRisk) return [];
+  const s = streakSettings(), now = new Date();
+  const at = hm => { const [h, m] = hm.split(':').map(Number); return new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m).getTime(); };
+  const title = `زنجیرهٔ ${fd(sk.streak)} روزه‌ت در خطره — امروز هنوز کاری تموم نکردی`;
+  return [s.ringTime, ...(s.ring2 ? [s.ring2Time] : [])].map(t => ({ at:at(t), title }));
+}
 // Keep an already-open Today page current when an alarm time passes.
 let taskReminderVisibleSignature='';
 setInterval(()=>{

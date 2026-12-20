@@ -30,6 +30,7 @@ const VAULT_FIELDS = {
 // text columns that stay readable on purpose: kinds, stages, colours, times — the server works with them
 const VAULT_PLAIN = {
   mother_care_items: ['kind'], // 'do' | 'dont': the morning push says «نکن:»
+  streak_settings: ['warn_time', 'ring_time', 'ring2_time'], // HH:MM: send-push and the phone's alarm work with them
 };
 // sections still readable on the server, waiting their turn (one at a time, after «مادر» is confirmed)
 const VAULT_LATER = [

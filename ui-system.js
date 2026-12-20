@@ -186,6 +186,31 @@ function reportSection(mobile){
     </section>`;
 }
 
+// «هشدار زنجیره»: the evening notification, the phone's alarm and the optional second one (task-reminders.js)
+function streakSettingsSection(mob){
+  const s = streakSettings();
+  const box = `bg-slate-950 border border-slate-800 rounded-xl ${mob ? 'p-3' : 'px-3 py-2'} text-xs font-black text-slate-200 focus:outline-none focus:border-indigo-500/50`;
+  const time = (key, label) => `<input type="time" dir="ltr" aria-label="${label}" value="${ea(s[key])}" onchange="setStreakTime('${key}', this.value)" class="${box}">`;
+  const row = (label, sub, control, first) => `
+    <div class="${mob ? `p-4 ${first ? '' : 'border-t border-slate-800/50'}` : first ? '' : 'border-t border-slate-800/50 pt-6'} flex items-center justify-between gap-4">
+      <div class="min-w-0"><p class="${mob ? 'text-xs font-bold' : 'text-sm font-black'} text-slate-200">${label}</p>${sub ? `<p class="text-[10px] text-slate-500 mt-0.5 leading-relaxed">${sub}</p>` : ''}</div>
+      <div class="flex items-center gap-2 shrink-0">${control}</div>
+    </div>`;
+  const rows = [
+    row('اعلان', '', time('warnTime', 'ساعت اعلان زنجیره'), true),
+    row('زنگ', 'روی اپ گوشی، مثل ساعت زنگ‌دار', time('ringTime', 'ساعت زنگ زنجیره')),
+    row('زنگ دوم', '', `${s.ring2 ? time('ring2Time', 'ساعت زنگ دوم زنجیره') : ''}${switchBtn(s.ring2, `saveStreakSettings({ ring2:${!s.ring2} })`, 'زنگ دوم')}`),
+  ];
+  return mob ? `
+    <section id="streak-settings">
+      <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">هشدار زنجیره</h3>
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">${rows.join('')}</div>
+    </section>` : `
+    <section id="streak-settings" class="space-y-6">
+      <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('fire', 'text-amber-500')} هشدار زنجیره</h3>
+      <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6 space-y-6">${rows.join('')}</div>
+    </section>`;
+}
 function renderSettingsDesktop(){
   const p = pushInfo();
   const busy = state.backupBusy ? 'disabled' : '';
@@ -228,6 +253,7 @@ function renderSettingsDesktop(){
           </div>
         </div>
       </section>
+      ${streakSettingsSection(false)}
       ${tvSettingsSection(false)}
       ${mfaSection(false)}
       ${vaultSection(false)}
@@ -338,6 +364,7 @@ function renderSettingsMobile(){
             </div>
           </div>
         </section>
+        ${streakSettingsSection(true)}
         ${tvSettingsSection(true)}
         ${mfaSection(true)}
         ${vaultSection(true)}
