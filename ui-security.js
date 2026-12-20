@@ -523,7 +523,8 @@ function vaultBody(){
 }
 function vaultSection(mobile){
   if(IN_TV_APP || IN_WIDGET_APP) return '';
-  const body = (vault.status === 'locked' && !vaultUi.step ? `<p class="text-sm font-black text-slate-200 mb-4">روی این دستگاه بسته‌ست</p>` : '') + vaultBody();
+  const body = (vault.status === 'locked' && !vaultUi.step ? `<p class="text-sm font-black text-slate-200 mb-4">روی این دستگاه بسته‌ست</p>` : '') + vaultBody()
+    + (vaultUi.step ? '' : widgetKeyRow(mobile)); // the app's widgets: their own copy of the key (ui-widget.js)
   if(mobile) return `
     <section id="vault-settings">
       <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">صندوق رمزدار</h3>

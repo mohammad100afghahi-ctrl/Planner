@@ -74,7 +74,8 @@ function tvUpcoming(hours){
   (state.tasks || []).forEach(t => {
     if(t.done || !t.reminderAt || t.reminderKind === 'always') return;
     const at = Date.parse(t.reminderAt);
-    if(at > now - TV_LATE_MS && at <= until) out.push({ id:'task:' + t.id, at, title:t.title, icon:'bell' });
+    // «کارها» locked on this device (صندوق رمزدار): when, not what
+    if(at > now - TV_LATE_MS && at <= until) out.push({ id:'task:' + t.id, at, title: tasksLocked() ? 'یه یادآوری' : t.title, icon:'bell' });
   });
   if(state.englishSettings){
     const today = dateKey(new Date());
@@ -198,6 +199,7 @@ function tvTurnPages(){
 function tvAfterRender(){ document.querySelectorAll('.tv-list').forEach(tvEdges); }
 
 function tvTasksCard(){
+  if(tasksLocked()) return tvVaultCard();
   const d = todayData();
   const label = text => `<p class="text-xs font-black text-slate-600 px-1 pt-2">${text}</p>`;
   const openCount = d.open.length + d.overdue.length;
@@ -414,10 +416,12 @@ function renderTvGuest(){
    coordinates go there, from the TV. */
 const TV_SETTINGS_EMPTY = { birthDate:'', placeName:'', placeLat:null, placeLon:null, sleepFrom:'', sleepTo:'' };
 const tvSettings = () => state.tvSettings || TV_SETTINGS_EMPTY;
+// the birthday and the town are locked (صندوق رمزدار): the coordinates come back as text
+const tvCoord = v => v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
 function tvSettingsFromRow(r){
   return {
     birthDate:r.birth_date || '', placeName:r.place_name || '',
-    placeLat:typeof r.place_lat === 'number' ? r.place_lat : null, placeLon:typeof r.place_lon === 'number' ? r.place_lon : null,
+    placeLat:tvCoord(r.place_lat), placeLon:tvCoord(r.place_lon),
     sleepFrom:r.sleep_from || '', sleepTo:r.sleep_to || '',
   };
 }
@@ -577,6 +581,16 @@ function tvSleepSet(key, value){
   saveTvSettings({ [key]:value || '' });
 }
 function tvSettingsSection(mob){
+  // the birthday and the town are locked: not opened on this device, the section is its lock card
+  if(vaultHides('tv_settings')) return mob ? `
+    <section id="tv-settings">
+      <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">تلویزیون</h3>
+      ${vaultLockCard('تلویزیون')}
+    </section>` : `
+    <section id="tv-settings" class="space-y-6">
+      <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('tv', 'text-indigo-500')} تلویزیون</h3>
+      ${vaultLockCard('تلویزیون')}
+    </section>`;
   const s = tvSettings(), ps = state.tvPlaceSearch;
   const box = `bg-slate-950 border border-slate-800 rounded-xl ${mob ? 'p-3 text-xs' : 'px-3 py-2 text-xs'} font-black text-slate-200 focus:outline-none focus:border-indigo-500/50`;
   const row = (label, sub, control, first) => `
@@ -910,6 +924,125 @@ async function tvPairPoll(){
   // onAuthStateChange (SIGNED_IN) boots the app
 }
 
+/* ---------- the key, from the phone (صندوق رمزدار) ----------
+   «کارها» and the birthday are locked, and a رمز is no fun to type with a remote. Instead of today's tasks
+   the TV shows a QR: the site with ?vaultfor=<id>, and after # a one-time key (the part of an address that no
+   server is sent). The phone scans it, asks for the رمز there, seals the vault's key with that one-time key
+   and leaves it on the handoff row (vault_handoffs: the account's own, and no AI's). The TV opens it with
+   the key only its QR had, keeps it like any device that opened the vault, and the row goes. */
+const TV_KEY_MS = 10 * 60_000; // one QR is good this long, then the TV makes a fresh one
+const TV_KEY_POLL_MS = 3000;
+const tvVaultKey = { id:null, once:null, until:0, url:'', timer:null, busy:false, error:'' };
+function tvVaultCard(){
+  const ready = vault.status === 'locked' && !vault.opening;
+  if(ready && !tvVaultKey.id && !tvVaultKey.busy) setTimeout(tvVaultStart, 0);
+  let qr = `<div class="tv-qr flex items-center justify-center">${fa('circle-notch', 'text-3xl text-slate-300 fa-spin')}</div>`;
+  if(ready && tvVaultKey.url && window.qrcode){ try{ qr = tvQrSvg(tvVaultKey.url).replace('کد QR ورود', 'کد QR کلید صندوق'); }catch(e){ console.error('qr', e); } }
+  return `
+    <section class="col-span-7 bg-slate-900 border border-slate-800 rounded-3xl p-5 flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between mb-4 px-1"><h3 class="text-base font-black text-white">برنامه امروز</h3></div>
+      <div class="flex-1 flex items-center justify-center gap-8">
+        <div class="bg-white p-3 rounded-2xl shrink-0">${qr}</div>
+        <div class="w-56 space-y-3">
+          <p class="text-lg font-black text-white flex items-center gap-2">${fa('lock', 'text-indigo-400 text-base')} کارها اینجا قفلن</p>
+          <p class="text-sm text-slate-400 leading-relaxed">${ready ? 'با دوربین گوشیت این کد رو اسکن کن و رمز صندوق رو روی گوشی بزن.' : navigator.onLine || vault.opening ? 'صبر کن…' : 'به اینترنت وصل نیست.'}</p>
+          <p class="text-xs font-bold text-rose-400 min-h-[1em]" role="alert">${esc(tvVaultKey.error)}</p>
+        </div>
+      </div>
+    </section>`;
+}
+function tvVaultLater(fn, ms){ clearTimeout(tvVaultKey.timer); tvVaultKey.timer = setTimeout(fn, ms); }
+async function tvVaultStart(){
+  if(!IN_TV_APP || vault.status !== 'locked' || tvVaultKey.busy) return;
+  tvVaultKey.busy = true;
+  try{
+    // a QR past its time is no use to anyone: the account's old rows go
+    await sb.from('vault_handoffs').delete().lt('created_at', new Date(Date.now() - TV_KEY_MS).toISOString());
+    const id = crypto.randomUUID(), once = crypto.getRandomValues(new Uint8Array(32));
+    const { error } = await sb.from('vault_handoffs').insert({ id });
+    if(error) throw error;
+    Object.assign(tvVaultKey, { id, once, until: Date.now() + TV_KEY_MS - 30_000, error:'',
+      url:`${location.origin}${location.pathname}?vaultfor=${id}#${vaultB64url(once)}` });
+    await tvLoadQr().catch(() => { tvVaultKey.error = 'کد QR بار نشد — اینترنت رو چک کن.'; });
+    tvVaultLater(tvVaultPoll, TV_KEY_POLL_MS);
+  }catch(e){
+    console.error('tv vault key', e);
+    Object.assign(tvVaultKey, { id:null, once:null, url:'', error:'به اینترنت وصل نشد — چند ثانیه دیگه دوباره امتحان می‌کنم.' });
+    tvVaultLater(tvVaultStart, 15000);
+  }finally{ tvVaultKey.busy = false; }
+  render();
+}
+async function tvVaultPoll(){
+  const k = tvVaultKey;
+  if(!k.id || vault.status !== 'locked') return tvVaultDrop();
+  if(Date.now() > k.until){ await tvVaultDrop(); return tvVaultStart(); }
+  if(document.hidden) return tvVaultLater(tvVaultPoll, 10000);
+  const { data, error } = await sb.from('vault_handoffs').select('box').eq('id', k.id).maybeSingle();
+  if(error || !data || !data.box) return tvVaultLater(tvVaultPoll, error ? 10000 : TV_KEY_POLL_MS);
+  let raw = null;
+  try{
+    raw = await vaultBoxOpen(k.once, data.box, `vault_handoffs:box:${k.id}`);
+    const key = await vaultKeyFromRaw(vault.row, raw);
+    await vaultKeep(vault.row, key);
+  }catch(e){
+    console.error('tv vault key open', e);
+    await tvVaultDrop();
+    tvVaultKey.error = 'کلید باز نشد — کد تازه رو دوباره اسکن کن.';
+    return tvVaultStart();
+  }finally{ if(raw) raw.fill(0); }
+  await tvVaultDrop();
+  vaultOpened('کلید رسید — کارها روی تلویزیون باز شد.');
+}
+async function tvVaultDrop(){
+  const id = tvVaultKey.id;
+  clearTimeout(tvVaultKey.timer);
+  Object.assign(tvVaultKey, { id:null, once:null, url:'', until:0 });
+  if(id) try{ await sb.from('vault_handoffs').delete().eq('id', id); }catch(_e){}
+}
+
+/* the phone's side: ?vaultfor=<id>#<one-time key> (bootApp). Only a handoff of this same account, made in the
+   last few minutes and not given yet; the رمز is asked here, the key's bytes never leave sealed-less */
+function renderVaultGive(){
+  const g = state.vaultGive;
+  return renderDialog({ title:`${fa('tv', 'text-indigo-400 ml-1')} کلید صندوق برای تلویزیون`, onClose:'vaultGiveClose()', body:`
+    <p class="text-xs text-slate-300 leading-relaxed mb-3">تلویزیون کارها و تاریخ تولد رو قفل می‌بینه. رمز صندوق رو بزن تا کلیدش بره روی تلویزیون:</p>
+    <input type="password" id="vault-give-pass" dir="auto" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="رمز صندوق" placeholder="رمز صندوق" value="${ea(g.pass || '')}" oninput="state.vaultGive.pass=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault(); vaultGiveConfirm();}" class="${inputCls}">
+    ${g.error ? `<p class="text-xs font-bold text-rose-400 mt-2" role="alert">${esc(g.error)}</p>` : ''}`,
+    footer: dlgPrimary(g.busy ? 'صبر کن…' : 'بفرست', 'vaultGiveConfirm()', g.busy ? 'disabled' : '') + dlgSecondary('نه', 'vaultGiveClose()'),
+  });
+}
+function vaultGiveClose(){ state.vaultGive = null; render(); }
+async function vaultGiveConfirm(){
+  const g = state.vaultGive;
+  if(!g || g.busy || !g.pass) return;
+  g.busy = true; g.error = ''; render();
+  const fail = msg => { if(state.vaultGive === g){ g.busy = false; g.error = msg; render(); } };
+  await vaultLoaded();
+  if(!vault.row) return fail(navigator.onLine ? 'روی این حساب صندوقی نیست.' : 'به اینترنت وصل نیستی.');
+  const { data:row, error } = await sb.from('vault_handoffs').select('id, box, created_at').eq('id', g.id).maybeSingle();
+  if(error) return fail('به اینترنت وصل نشد — دوباره بزن.');
+  if(!row || row.box || Date.now() - Date.parse(row.created_at) > TV_KEY_MS){
+    state.vaultGive = null;
+    return showSaveError('این کد کهنه‌ست یا مال این حساب نیست — کد تازهٔ روی تلویزیون رو اسکن کن.');
+  }
+  let raw = null;
+  try{ raw = await vaultRawByPass(vault.row, g.pass); }
+  catch(_e){ return fail('رمز صندوق درست نیست — حروف و فاصله‌ها رو یه بار دیگه نگاه کن.'); }
+  try{
+    const box = await vaultBoxSeal(g.once, raw, `vault_handoffs:box:${g.id}`);
+    const { error: e2 } = await sb.from('vault_handoffs').update({ box }).eq('id', g.id).is('box', null);
+    if(e2) throw e2;
+    // this phone hadn't opened it yet: it has now
+    if(vault.status === 'locked'){ await vaultKeep(vault.row, await vaultKeyFromRaw(vault.row, raw)); vaultOpened('کلید رفت روی تلویزیون، و صندوق روی این گوشی هم باز شد.'); }
+    else showInfoToast('کلید رفت روی تلویزیون — چند ثانیه دیگه کارها اونجا باز می‌شن.');
+    state.vaultGive = null;
+    render();
+  }catch(e){
+    console.error('vault give', e && e.message);
+    fail('نرفت — اینترنتت رو چک کن و دوباره بزن.');
+  }finally{ raw.fill(0); }
+}
+
 /* ---------- signing in: the phone's side ----------
    The QR is a link to the site with ?tv=<id>; bootApp() keeps the id here and
    this asks before the TV gets in. A link can be sent by anyone, so the phone
@@ -955,7 +1088,7 @@ const tvApp = { seq:0, wait:new Map(), hello:null, synced:'', englishSynced:'' }
 const tvHasApp = () => IN_TV_APP && typeof window.MadarTV === 'object' && !!window.MadarTV && typeof window.MadarTV.postMessage === 'function';
 const tvAppHas = what => !!(tvApp.hello && tvApp.hello[what]);
 // 1.11 records by itself (Google writes it down); before that, only the TV's own recognizer
-const tvMicHere = () => tvAppHas('record') || tvAppHas('voice');
+const tvMicHere = () => (tvAppHas('record') || tvAppHas('voice')) && !tasksLocked();
 function tvCall(op, args = {}, ms = 15000){
   if(!tvHasApp()) return Promise.reject(new Error('no app'));
   const id = ++tvApp.seq;

@@ -53,6 +53,22 @@ const VAULT_FIELDS = {
   home_repairs:        { key:'id', cols:['title', 'room', 'trade', 'note', 'est_cost', 'actual_cost'], state:'homeRepairs', label:'تعمیرات' },
   home_repair_parts:   { key:'id', cols:['name'], state:'homeParts', label:'تعمیرات' },
   home_maintenance:    { key:'id', cols:['title', 'room', 'trade', 'note'], state:'homeMaint', label:'تعمیرات' },
+  /* کارها (2026-12-20), the last section: titles, notes, tag names and a goal's «why». Days, times, done, minutes,
+     priority and the links stay plain: send-push rings by them and the streak counts them. The server copies a
+     text without being able to read it — a weekly template's into the day's task (create_reminded_recurring_task),
+     a yearly task's into next year's (renew_annual_task), a legacy reminder's into its task (same id) — so such a
+     copy is sealed for the row it came from: `from` names those places, the page opens it there and writes it
+     again sealed for its own row (vaultSealSoon). A tag's name is shown on ideas and «تونستم» too */
+  tasks:               { key:'id', cols:['title', 'notes'], state:'tasks', label:'کارها',
+                         from:(r, c) => [['recurring_templates', c, r.recurring_template_id], ['tasks', c, r.annual_parent_id], ['reminders', c === 'notes' ? 'note' : c, r.legacy_reminder_id]] },
+  subtasks:            { key:'id', cols:['title'], state:'tasks', label:'کارها', from:(r, c) => [['subtasks', c, r.copied_from]] },
+  recurring_templates: { key:'id', cols:['title', 'notes'], state:'recurringTemplates', label:'کارها' },
+  tags:                { key:'id', cols:['name'], state:'tags', label:'کارها' },
+  tag_goals:           { key:'tag_id', cols:['reason'], state:'tagGoals', label:'کارها' },
+  reminders:           { key:'id', cols:['title', 'note'], state:'reminders', label:'کارها' }, // the old یادآورها, before they became tasks
+  // تلویزیون: the birthday and the town (place_lat, place_lon and birth_date are text on the server since). The TV opens
+  // them with the key it got from the phone (ui-tv.js, «کلید با QR»); sleep_from and sleep_to stay plain
+  tv_settings:         { key:null, cols:['birth_date', 'place_name', 'place_lat', 'place_lon'], state:'tvSettings', label:'تلویزیون' },
 };
 // text columns that stay readable on purpose: kinds, stages, colours, times — the server works with them
 const VAULT_PLAIN = {
@@ -70,14 +86,20 @@ const VAULT_PLAIN = {
   english_settings: ['class_time', 'practice_time', 'pushed', 'class_times', 'habit_steps'], // times and days: send-push rings by them
   home_repairs: ['urgency', 'who', 'status'], // the database checks them; send-push names the urgent open ones
   home_maintenance: ['who'], // 'self' | 'pro'
+  tasks: ['priority', 'difficulty', 'reminder_kind'], // kinds: the database checks them; send-push and the streak use reminder_kind
+  recurring_templates: ['priority'],
+  tags: ['color'], // #rrggbb
+  reminders: ['kind'], // 'once' | 'deadline' | 'yearly' | 'always'
+  tv_settings: ['sleep_from', 'sleep_to'], // HH:MM: the TV's app turns the screen off by them; only the user sets them
 };
-// sections still readable on the server, waiting their turn (one at a time, after «مادر» is confirmed)
+// still readable on the server, waiting for the user's word (docs/security.md). No AI reads either of them now («no ai»)
 const VAULT_LATER = [
-  'tasks', 'subtasks', 'tags', 'tag_goals', 'recurring_templates', 'reminders', 'ai_reports', 'tv_settings',
-  'mcp_history', // copies of rows an AI changed (مرحلهٔ ۳)
+  'ai_reports', // the parked مرور هفته's old reports: the user decides about them with the other plain copies
+  'mcp_history', // copies of rows an AI changed (مرحلهٔ ۳); gone after 30 days
 ];
-// not the user's words, or the server's own bookkeeping
-const VAULT_SYSTEM = ['vault_keys', 'backups', 'push_subscriptions', 'device_sessions', 'tv_pairings', 'ai_health'];
+// not the user's words, or the server's own bookkeeping. vault_handoffs: the key on its way to the TV, sealed with a key
+// only the TV's QR carries (ui-tv.js)
+const VAULT_SYSTEM = ['vault_keys', 'backups', 'push_subscriptions', 'device_sessions', 'tv_pairings', 'ai_health', 'vault_handoffs'];
 
 const VAULT_PREFIX = 'v1:';
 const VAULT_ITER = 600000;
@@ -225,6 +247,15 @@ async function vaultRepass(row, raw, newPass){
   return { patch, key: await vaultKeyFromRaw(row, raw) };
 }
 
+/* ---------- handing the key to a device that can't type the رمز well ----------
+   The TV (a QR the phone scans) and the phone's hidden widget page (the app's own channel) get the DEK's
+   bytes from a page where the رمز was just typed. On its way through the server (vault_handoffs) it is sealed
+   with a one-time key the server never sees: it is only in the QR. base64url, for addresses and the channel. */
+const vaultB64url = bytes => vaultB64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const vaultUnB64url = s => vaultUnB64(String(s).replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((String(s).length + 3) % 4));
+const vaultBoxSeal = async (oneTime, raw, aad) => vaultSealBytes(await vaultRecKek(oneTime), raw, aad);
+const vaultBoxOpen = async (oneTime, box, aad) => vaultOpenBytes(await vaultRecKek(oneTime), box, aad);
+
 /* ---------- the key on this device (IndexedDB «madar-vault») ----------
    One record per account: { row, key } — row = the vault_keys row last seen (null =
    the account has no vault), key = the CryptoKey once this device opened it. */
@@ -264,6 +295,7 @@ self.MadarVault = {
   recoveryText: vaultRecoveryText, recoveryBytes: vaultRecoveryBytes,
   create: vaultCreate, keyFits: vaultKeyFits, unlockByPass: vaultUnlockByPass,
   rawByPass: vaultRawByPass, rawByRecovery: vaultRawByRecovery, repass: vaultRepass,
+  b64url: vaultB64url, unB64url: vaultUnB64url, boxSeal: vaultBoxSeal, boxOpen: vaultBoxOpen,
   deviceKeys: vaultDeviceKeys,
 };
 
@@ -275,7 +307,7 @@ self.MadarVault = {
 /* status: 'unknown' (not asked yet, or offline with nothing known), 'none' (the account
    has no vault: writes go as they are), 'locked' (it has one and this device hasn't
    opened it: locked columns come back empty and writes to them are refused), 'open'. */
-const vault = { status:'unknown', uid:null, row:null, key:null, ready:null, realFrom:null, plainSeen:new Set(),
+const vault = { status:'unknown', uid:null, row:null, key:null, ready:null, realFrom:null, plainSeen:new Set(), movedSeen:new Set(),
   /* blank: tables whose rows in `state` hold '' where a sealed value couldn't be opened (no key here yet, or a
      device copy from before) — they stay behind the lock card until a read with the key replaces them (fresh,
      vaultFresh). opening: the key just arrived and loadAll() is bringing the text; the card waits with it. */
@@ -407,8 +439,11 @@ async function vaultOpenRow(table, row){
     }
     const id = spec.key ? out[spec.key] : null;
     if(spec.key && id == null){ if(typeof noteError === 'function') noteError('vault', `${table}.${c}: read without ${spec.key}`); continue; }
-    try{ out[c] = await vaultOpen(vault.key, v, vaultAad(table, c, id)); }
-    catch(_e){ if(typeof noteError === 'function') noteError('vault', `${table}.${c}: did not open (${id == null ? 'self' : String(id).slice(0, 8)})`); }
+    try{ out[c] = await vaultOpen(vault.key, v, vaultAad(table, c, id)); continue; }catch(_e){}
+    // a copy the server made: sealed for the row it came from (spec.from); written again for this one soon
+    const moved = await vaultOpenMoved(spec, row, c, v);
+    if(moved != null){ out[c] = moved; vault.movedSeen.add(table); continue; }
+    if(typeof noteError === 'function') noteError('vault', `${table}.${c}: did not open (${id == null ? 'self' : String(id).slice(0, 8)})`);
   }
   // rows of another locked table embedded in this one (an idea's pictures) open with their own table's place
   for(const k of Object.keys(out)){
@@ -416,6 +451,18 @@ async function vaultOpenRow(table, row){
     out[k] = await vaultOpenData(k, out[k]);
   }
   return out;
+}
+
+// the places a server-made copy may have been sealed for (VAULT_FIELDS[…].from); null when it opens in none
+function vaultFromAads(spec, row, col){
+  if(!spec.from) return [];
+  return spec.from(row, col).filter(([, , id]) => id != null && id !== '').map(([t, c, id]) => vaultAad(t, c, id));
+}
+async function vaultOpenMoved(spec, row, col, value){
+  for(const aad of vaultFromAads(spec, row, col)){
+    try{ return await vaultOpen(vault.key, value, aad); }catch(_e){}
+  }
+  return null;
 }
 
 /* ---------- what this device knows ----------
@@ -542,23 +589,33 @@ async function vaultForget(){
    meanwhile on another device is never overwritten. */
 let vaultSealing = null;
 function vaultSealSoon(){
-  if(vaultSealing || vault.status !== 'open' || !vault.plainSeen.size) return vaultSealing;
+  if(vaultSealing || vault.status !== 'open' || !(vault.plainSeen.size || vault.movedSeen.size)) return vaultSealing;
   return (vaultSealing = vaultSealAll().catch(e => console.error('vault: seal', e)).finally(() => { vaultSealing = null; }));
 }
 async function vaultSealAll(){
-  for(const table of [...vault.plainSeen]){
+  for(const table of new Set([...vault.plainSeen, ...vault.movedSeen])){
     vault.plainSeen.delete(table);
+    vault.movedSeen.delete(table);
     const spec = VAULT_FIELDS[table];
     if(!spec) continue;
     const { data, error } = await vault.realFrom(table).select('*');
     if(error){ vault.plainSeen.add(table); throw error; }
     for(const row of data || []){
       const patch = {};
-      for(const c of spec.cols) if(typeof row[c] === 'string' && row[c] !== '' && !vaultIsSealed(row[c])) patch[c] = row[c];
+      for(const c of spec.cols){
+        const v = row[c];
+        if(typeof v !== 'string' || v === '') continue;
+        if(!vaultIsSealed(v)){ patch[c] = v; continue; }
+        // a server-made copy (spec.from): sealed again for this row, unless it already is
+        if(!spec.from) continue;
+        try{ await vaultOpen(vault.key, v, vaultAad(table, c, spec.key ? row[spec.key] : null)); continue; }catch(_e){}
+        const text = await vaultOpenMoved(spec, row, c, v);
+        if(text != null) patch[c] = text;
+      }
       if(!Object.keys(patch).length) continue;
       let q = sb.from(table).update(patch).eq(spec.key || 'user_id', spec.key ? row[spec.key] : row.user_id);
-      // a long value (a picture's data_url, a long prompt) can't go into the address: no check for it
-      for(const c of Object.keys(patch)) if(patch[c].length <= 500) q = q.eq(c, patch[c]);
+      // only if it is still what was read; a long value (a picture's data_url, a long prompt) can't go into the address
+      for(const c of Object.keys(patch)) if(row[c].length <= 500) q = q.eq(c, row[c]);
       const { error: e } = await q;
       if(e){ vault.plainSeen.add(table); if(typeof noteError === 'function') noteError('vault', `${table}: seal ${e.message || e.code}`); }
     }

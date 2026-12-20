@@ -422,11 +422,14 @@ function renderTodayDesktop(){
       </div>`,
   });
   const callout = todayCallout(false);
+  // صندوق رمزدار: on a device that hasn't opened it, the day's list is its lock card (how much is planned still shows)
+  const locked = tasksLocked();
   const body = `
     <div class="max-w-5xl mx-auto grid grid-cols-12 gap-8">
       <div class="col-span-8 space-y-8">
         ${callout}
         <div class="space-y-6">
+          ${locked ? `<section id="today-tasks"><h3 class="text-sm font-black text-white uppercase tracking-widest mb-4">برنامه امروز</h3>${vaultLockCard('کارها')}</section>` : `
           <section id="today-tasks">
             <div class="flex items-center justify-between mb-4">
               <h3 class="text-sm font-black text-white uppercase tracking-widest">برنامه امروز</h3>
@@ -469,17 +472,17 @@ function renderTodayDesktop(){
                 <span class="text-[10px] font-black uppercase tracking-widest">تکمیل شده امروز (${fd(d.done.length)})</span>
               </button>
               ${state.todayDoneOpen ? `<div class="space-y-2">${d.done.map(todayDoneDesk).join('')}</div>` : ''}
-            </section>` : ''}
+            </section>` : ''}`}
         </div>
       </div>
       <div class="col-span-4 space-y-8">
-        ${focusCard(false)}
+        ${locked ? '' : focusCard(false)}
         ${englishTodayCard(false)}
         ${motherTodayCard(false)}
-        ${remindersCard(false)}
+        ${locked ? '' : remindersCard(false)}
       </div>
     </div>`;
-  return deskMain({ header, body, fab: deskFab('openTaskEditorNew()', 'indigo', 'تسک جدید') });
+  return deskMain({ header, body, fab: locked ? '' : deskFab('openTaskEditorNew()', 'indigo', 'تسک جدید') });
 }
 
 /* ---------- phone ---------- */
@@ -533,6 +536,7 @@ function renderTodayMobile(){
       ${mobIconBtn('print', 'window.print()', 'چاپ کارهای امروز')}
     </div>`, 'px-4 py-3 flex items-center justify-between');
   const total = d.raw.length, doneN = d.raw.filter(t => t.done).length;
+  const locked = tasksLocked(); // صندوق رمزدار: the list is its lock card on this device
   return `
     ${header}
     <main class="safe-area-bottom">
@@ -549,6 +553,7 @@ function renderTodayMobile(){
           </div>
         </div>
         ${todayCallout(true)}
+        ${locked ? `<section id="today-tasks"><h3 class="text-xs font-black text-white uppercase tracking-widest mb-3 px-1">برنامه امروز</h3>${vaultLockCard('کارها')}</section>` : `
         <section id="today-tasks">
           <div class="flex items-center justify-between mb-3 px-1">
             <h3 class="text-xs font-black text-white uppercase tracking-widest">برنامه امروز</h3>
@@ -583,14 +588,14 @@ function renderTodayMobile(){
             </div>
             ${overduePickCard(true)}
             ${state.todayOverdueOpen ? `<div class="space-y-2">${d.overdue.map(todayTaskMob).join('')}</div>` : ''}
-          </section>` : ''}
+          </section>` : ''}`}
         <div class="space-y-4">
           ${englishTodayCard(true)}
           ${motherTodayCard(true)}
-          ${focusCard(true)}
-          ${remindersCard(true)}
+          ${locked ? '' : focusCard(true)}
+          ${locked ? '' : remindersCard(true)}
         </div>
-        ${d.done.length ? `
+        ${d.done.length && !locked ? `
           <section id="done-tasks" class="pt-2">
             <button type="button" onclick="state.todayDoneOpen = !state.todayDoneOpen; render()" aria-expanded="${!!state.todayDoneOpen}" class="flex items-center gap-2 text-slate-600 mb-4">
               ${fa(state.todayDoneOpen ? 'chevron-down' : 'chevron-left', 'text-[10px]')}
@@ -604,11 +609,12 @@ function renderTodayMobile(){
           </section>` : ''}
       </div>
     </main>
-    ${mobFab('openTaskEditorNew()', 'تسک جدید')}`;
+    ${locked ? '' : mobFab('openTaskEditorNew()', 'تسک جدید')}`;
 }
 
 /* ---------- print (unchanged sheet, black on white) ---------- */
 function renderTodayPrintSheet(){
+  if(tasksLocked()) return '';
   const { raw } = todayData();
   const { wd, jalali } = fmtHeaderDate(state.today);
   return `
@@ -792,15 +798,16 @@ function briefSections({ quiet = true } = {}){
     day.push({ icon:'list-check', tone:'text-indigo-400', text:`${fd(open.length)} کار برای امروز`, sub: planned ? `${formatDuration(planned)} برنامه‌ریزی شده` : '', go:"navigateTo('today')" });
   }
   if(late.length) day.push({ icon:'clock', tone:'text-rose-400', text:`${fd(late.length)} کار عقب‌افتاده`, sub:overdueHeading(late), go:"state.todayOverdueOpen=true; navigateTo('today')" });
-  // what rings today, a weekly task's alarm included (send-push: reminders-today.ts)
-  remindersToday().forEach(r => day.push({ icon:'bell', tone:'text-indigo-400', text:esc(r.title), sub:`یادآوری ساعت ${hhmm(new Date(r.at))}`, go:"navigateTo('tasks')" }));
+  // what rings today, a weekly task's alarm included (send-push: reminders-today.ts). Locked on this device: when, not what
+  const tasksHidden = tasksLocked();
+  remindersToday().forEach(r => day.push({ icon:'bell', tone:'text-indigo-400', text: tasksHidden ? 'یه یادآوری' : esc(r.title), sub:`یادآوری ساعت ${hhmm(new Date(r.at))}`, go:"navigateTo('tasks')" }));
   const en = briefEnglishRow(today);
   if(en) day.push(en);
 
   // dated things, the most urgent first (send-push: reminders, renewals, upkeep)
   const dated = [
     ...(state.reminders || []).filter(r => reminderVisible(r) && r.kind !== 'always' && r.date)
-      .map(r => ({ n:daysUntil(r.date), icon:'bell', text:esc(r.title), sub:reminderDueLabel(r), go:"navigateTo('tasks')" })),
+      .map(r => ({ n:daysUntil(r.date), icon:'bell', text: tasksHidden ? 'یه یادآوری' : esc(r.title), sub:reminderDueLabel(r), go:"navigateTo('tasks')" })),
     ...(state.subscriptions || []).filter(s => ['due', 'overdue'].includes(subState(s)))
       .map(s => ({ n:daysUntil(s.nextRenewal), icon:'credit-card', text: vaultHides('subscriptions') ? 'یه اشتراک' : esc(s.name), sub:subDueLabel(s).text, go:"navigateTo('subscriptions')" })),
     ...(state.homeMaint || []).filter(m => m.nextDue && daysUntil(m.nextDue) <= BRIEF_MAINT_DAYS)

@@ -123,7 +123,13 @@ const tasksEmpty = () => `
     ${fa('list-check', 'text-6xl mb-4')}
     <p class="text-xs font-bold italic text-center">تسکی با فیلتر فعلی پیدا نشد.</p>
   </div>`;
+// صندوق رمزدار: «کارها» not opened on this device — the page is its lock card
+const tasksLockedDesk = (icon, title) => deskMain({ header: deskHeader({ icon, title }), body:`<div class="pt-8">${vaultLockCard('کارها')}</div>` });
+const tasksLockedMob = title => `
+  ${mobHeader(mobTitle(title))}
+  <div class="p-4">${vaultLockCard('کارها')}</div>`;
 function renderTasksDesktop(){
+  if(tasksLocked()) return tasksLockedDesk('list-check', 'تسک‌ها');
   const rows = tasksListRows();
   const undated = state.tasks.filter(t => !t.done && !t.date).length;
   const fc = filterActiveCount(state.tasksFilters, true);
@@ -186,6 +192,7 @@ function taskListItemMob(t){
     </div>`;
 }
 function renderTasksMobile(){
+  if(tasksLocked()) return tasksLockedMob('تسک‌ها');
   const rows = tasksListRows();
   const tab = state.tasksTab === 'archive' ? 'all' : state.tasksTab;
   return `
@@ -490,6 +497,7 @@ function calendarDaySummary(key){
   return `${fd(tasks.length)} تسک ثبت شده${previews.length ? ` و ${fd(previews.length)} تکرار` : ''}، ${total ? formatDuration(total) : 'بدون'} زمان تخمینی`;
 }
 function renderCalendarSidebarFooter(){
+  if(tasksLocked()) return '';
   const box = (on, label, onclick) => `
     <button type="button" onclick="${onclick}" class="flex items-center gap-3 cursor-pointer w-full">
       <div class="w-4 h-4 rounded border border-slate-700 flex items-center justify-center ${on ? 'bg-indigo-600 text-white' : 'bg-slate-800'}">${on ? fa('check', 'text-[8px]') : ''}</div>
@@ -508,6 +516,7 @@ function renderCalendarSidebarFooter(){
     </div>`;
 }
 function renderCalendarDesktop(){
+  if(tasksLocked()) return tasksLockedDesk('calendar', 'تقویم');
   const c = state.calendarPage;
   const sel = calendarSelectedKey();
   const todayK = dateKey(new Date());
@@ -588,6 +597,7 @@ function renderCalendarDesktop(){
     </aside>`;
 }
 function renderCalendarMobile(){
+  if(tasksLocked()) return tasksLockedMob('تقویم');
   const c = state.calendarPage;
   const sel = calendarSelectedKey();
   const todayK = dateKey(new Date());

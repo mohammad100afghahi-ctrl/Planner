@@ -6196,6 +6196,13 @@ async function bootApp(){
   // the QR on the TV app's sign-in screen (ui-tv.js): ask before the TV gets in
   const tvId = params.get('tv');
   if(tvId && TV_PAIR_ID.test(tvId) && !IN_TV_APP){ state.tvApprove = { id:tvId }; history.replaceState(null, '', location.pathname); }
+  // the QR the TV shows when «کارها» is locked there (ui-tv.js): the one-time key is after #, which no server sees
+  const giveId = params.get('vaultfor');
+  if(giveId){
+    const once = location.hash.slice(1);
+    if(/^[0-9a-f-]{36}$/i.test(giveId) && /^[A-Za-z0-9_-]{43}$/.test(once) && !IN_TV_APP && !IN_WIDGET_APP) state.vaultGive = { id:giveId, once:vaultUnB64url(once) };
+    history.replaceState(null, '', location.pathname);
+  }
   const askedView = params.get('view');
   const byVoice = askedView === 'voice-task'; // the phone widget's microphone (ui-voice.js)
   if(askedView){ state.view = byVoice || (askedView === 'ai-reports' && !WEEKLY_REVIEW_VISIBLE) ? 'today' : askedView; history.replaceState(null, '', location.pathname); }

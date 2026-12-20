@@ -50,6 +50,8 @@ function tagTint(color, fill = '1a', line = '1a'){
   return `color:${c};background-color:${c}${fill};border-color:${c}${line}`;
 }
 const tagById = id => state.tags.find(t => t.id === id);
+// صندوق رمزدار: «کارها» (tasks, weekly templates, tags…) can't be read on this device yet — its pages show the lock card
+const tasksLocked = () => vaultHides('tasks');
 const PRIORITY_TEXT = { high:'text-rose-500', medium:'text-amber-500', low:'text-slate-500' };
 function jDate(key, withYear){
   if(!key) return '';
@@ -765,8 +767,8 @@ function renderOverlays(){
   const desk = isDesk();
   return [
     // on the tasks page the desktop editor is part of the page, not a drawer
-    state.taskEditor && (!desk || state.view !== 'tasks') ? renderTaskEditor() : '',
-    state.recurringEditor ? renderRecurringEditorModal() : '',
+    state.taskEditor && (!desk || state.view !== 'tasks') && !tasksLocked() ? renderTaskEditor() : '',
+    state.recurringEditor && !tasksLocked() ? renderRecurringEditorModal() : '',
     state.subscriptionEditor && !vaultHides('subscriptions') ? renderSubscriptionEditorModal() : '',
     state.purchaseEditor && !vaultHides('purchases') ? renderPurchaseEditorModal() : '',
     state.newPurchaseOpen ? renderNewPurchaseModal() : '',
@@ -782,10 +784,11 @@ function renderOverlays(){
     state.enSplitAsk && !vaultHides('english_homework') ? renderEnglishSplitAsk() : '',
     state.enMissAsk && !vaultHides('english_misses') ? renderEnMissAsk() : '',
     state.repairDoneModal && !vaultHides('home_repairs') ? renderRepairDoneModal() : '',
-    state.moveTaskPicker ? renderMoveTaskPicker() : '',
+    state.moveTaskPicker && !tasksLocked() ? renderMoveTaskPicker() : '',
     state.restorePreview && !(state.view === 'settings') ? renderRestoreModal() : '',
-    state.taskCompletionModal ? renderTaskCompletionModal() : '',
+    state.taskCompletionModal && (state.taskCompletionModal.chunkId ? !vaultHides('english_chunks') : !tasksLocked()) ? renderTaskCompletionModal() : '',
     state.tvApprove ? renderTvApprove() : '',
+    state.vaultGive ? renderVaultGive() : '',
     state.streakPanel ? renderStreakPanel() : '',
     state.winSos && !vaultHides('wins') ? renderWinSos() : '',
     hooshavarOverlays(),
@@ -867,7 +870,7 @@ function render(){
   // vaultScreen: the last check that no sealed value (صندوق رمزدار) is ever drawn
   app.innerHTML = vaultScreen(desk
     ? `<div class="flex h-screen">${renderSidebar()}${view()}</div>${renderOverlays()}${state.view === 'today' ? renderTodayPrintSheet() : ''}`
-    : `${view()}${state.taskEditor ? '' : renderMobileNav()}${renderOverlays()}${state.view === 'today' ? renderTodayPrintSheet() : ''}`);
+    : `${view()}${state.taskEditor && !tasksLocked() ? '' : renderMobileNav()}${renderOverlays()}${state.view === 'today' ? renderTodayPrintSheet() : ''}`);
   restoreScrolls(scrolls);
   syncBackGuard();
   if(focusId){

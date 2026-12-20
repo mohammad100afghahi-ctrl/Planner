@@ -2,13 +2,12 @@
    database:  node tests/reminders/check.mjs        (Node 24)
    - the app: what تسک‌ها and بریف show for a weekly task with a reminder
    - the morning notification: the same alarms as the app, day by day
-   - MCP: what an AI's create / update / get_today really do
+   - MCP: an AI no longer reaches tasks at all (صندوق رمزدار): no task section, no task tools, no history of them
    The database trigger has its own check: tests/reminders/trigger.sql */
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { stripTypeScriptTypes } from 'node:module';
 import { ringingToday } from '../../supabase/functions/send-push/reminders-today.ts';
-import * as mcpReminders from '../../supabase/functions/madar-mcp/reminders.ts';
 
 process.env.TZ = 'Asia/Baghdad';
 const root = new URL('../../', import.meta.url);
@@ -164,7 +163,7 @@ let handler;
 {
   const src = read('supabase/functions/madar-mcp/index.ts').replace(/^import .*$/gm, '');
   const ctx = vm.createContext({
-    ...mcpReminders, Request, Response, URL, atob, console,
+    Request, Response, URL, atob, console,
     Deno:{ env:{ get:() => 'https://test.invalid' }, serve:f => { handler = f; } },
     createClient:() => ({ from, rpc:async () => ({ data:'gate', error:null }), auth:{ getUser:async () => ({ data:{ user:{ id:'u' } }, error:null }) } }),
   });
@@ -180,46 +179,24 @@ async function ai(name, args){
 }
 const create = (section, ...records) => ai('create', { section, records });
 
-let r = await create('tasks', { title:'no zone', reminder_at:'2099-12-19T19:30:00' });
-check('MCP: a time without a zone is the user\'s time', db.tasks[0]?.reminder_at, '2099-12-19T16:30:00.000Z');
-check('MCP: a reminder with no date is that day\'s task', db.tasks[0]?.date, '2099-12-19');
-check('MCP: the answer says when it rings, in the user\'s time', r.created?.[0]?.reminder_local, '2099-12-19 19:30');
-r = await create('tasks', { title:'utc', date:'2099-12-25', reminder_at:'2099-12-19T16:30:00Z' });
-check('MCP: a date that was given is kept', r.created?.[0]?.date, '2099-12-25');
-check('MCP: Z stays Z', r.created?.[0]?.reminder_at, '2099-12-19T16:30:00.000Z');
-let n = db.tasks.length;
-r = await create('tasks', { title:'no hour', reminder_at:'2099-12-19' });
-check('MCP: a day without an hour is refused', /needs a day and an hour/.test(r.error || ''), true);
-r = await create('tasks', { title:'fine', reminder_at:'2099-12-19T10:00' }, { title:'not a day', reminder_at:'2099-02-31T10:00' });
-check('MCP: an impossible day is refused', /not a real day/.test(r.error || ''), true);
-r = await create('tasks', { title:'late', reminder_at:'2001-01-01T10:00' });
-check('MCP: a moment that has passed is refused', /already passed/.test(r.error || ''), true);
-r = await create('tasks', { title:'kind', reminder_kind:'sometimes' });
-check('MCP: an unknown kind is refused', /reminder_kind must be/.test(r.error || ''), true);
-check('MCP: nothing of a refused call was written', db.tasks.length, n);
-r = await create('tasks', { title:'no reminder' });
-check('MCP: a plain task is left alone', [r.created?.[0]?.date ?? null, r.created?.[0]?.reminder_at ?? null], [null, null]);
-
-db.tasks.push({ id:'later', title:'backlog', date:null, done:false, reminder_at:null });
-r = await ai('update', { section:'tasks', ids:['later'], changes:{ reminder_at:'2099-12-20T00:30:00+03:00' } });
-check('MCP: an undated task that gets a reminder gets its day', [r.updated?.[0]?.date, r.updated?.[0]?.reminder_at], ['2099-12-20', '2099-12-19T21:30:00.000Z']);
-db.tasks.push({ id:'rang', title:'rang', date:'2001-01-01', done:false, reminder_at:'2001-01-01T07:00:00+00:00' });
-r = await ai('update', { section:'tasks', ids:['rang'], changes:{ title:'renamed', reminder_at:'2001-01-01T07:00:00Z' } });
-check('MCP: a reminder that already rang can stay as it is', r.updated?.[0]?.title, 'renamed');
-
-const sat = new Date('2099-12-19T00:00:00Z').getUTCDay();
-r = await create('recurring_templates', { title:'every week', active:true, weekdays:[sat], reminder_time:'7:05' });
-check('MCP: reminder_time is stored as HH:MM', r.created?.[0]?.reminder_time, '07:05');
-r = await create('recurring_templates', { title:'bad hour', weekdays:[sat], reminder_time:'25:00' });
-check('MCP: an impossible hour is refused', /reminder_time must be HH:MM/.test(r.error || ''), true);
-r = await create('recurring_templates', { title:'no days', weekdays:[] });
-check('MCP: a weekly task with no weekday is refused', /weekdays must be/.test(r.error || ''), true);
-
-db.tasks.push({ id:'shelved', title:'parked', date:'2099-12-18', done:false, shelved_at:'2099-12-10T00:00:00Z', reminder_at:'2099-12-18T09:00:00Z' });
-r = await ai('get_today', { date:'2099-12-17' });
-check('MCP: get_today lists the coming turn of a weekly task', r.weekly_next_7_days?.map(x => `${x.title} ${x.date} ${x.reminder_local}`), ['every week 2099-12-19 2099-12-19 07:05']);
-check('MCP: get_today gives reminders in the user\'s time', r.reminders_next_7_days?.find(x => x.title === 'no zone')?.reminder_local, '2099-12-19 19:30');
-check('MCP: get_today leaves out a shelved task\'s reminder', r.reminders_next_7_days?.some(x => x.title === 'parked'), false);
+let r = await create('tasks', { title:'x', reminder_at:'2099-12-19T19:30:00' });
+check('MCP: tasks are locked — no such section', /unknown section/.test(r.error || ''), true);
+check('MCP: nothing was written', (db.tasks || []).length, 0);
+for(const section of ['subtasks', 'tags', 'tag_goals', 'recurring_templates', 'reminders', 'tv_settings', 'ai_reports']){
+  r = await ai('query', { section });
+  check(`MCP: ${section} is locked too`, /unknown section/.test(r.error || ''), true);
+}
+r = await ai('get_today', {});
+check('MCP: get_today says what day it is and that tasks are locked', [typeof r.today_local, 'tasks' in r, /locked/.test(r.locked || '')], ['string', false, true]);
+r = await ai('plan_tasks', { plan:[{ id:'a', date:'2099-12-19' }] });
+check('MCP: no task tools', /unknown tool/.test(r.error || ''), true);
+r = await create('streak_settings', { warn_time:'21:30' });
+check('MCP: the streak hours are still there', r.created?.[0]?.warn_time, '21:30');
+db.mcp_history = [{ id:'h1', section:'tasks', label:'خرید نون', action:'create', created_at:'2026-12-01T00:00:00Z' }];
+r = await ai('list_changes', {});
+check('MCP: an old change to a task is not shown to an AI', r.changes?.some(c => c.change_id === 'h1'), false);
+r = await ai('undo_changes', { change_ids:['h1'] });
+check('MCP: nor undone by one', /nothing to undo/.test(r.error || ''), true);
 
 console.log(failed ? `\n${failed} failed, ${passed} passed` : `reminders ok — ${passed} checks`);
 process.exit(failed ? 1 : 0);

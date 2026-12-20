@@ -14,19 +14,31 @@ export function turnRingingToday(tpl: any, today: string): string | null {
   return (tpl.weekdays || []).includes(new Date(day + "T00:00:00Z").getUTCDay()) ? day : null;
 }
 
+/** Where a task's title may be sealed (صندوق رمزدار, vault.js): its own row, or — a copy the server made
+ *  and the app hasn't written again yet — the row it was copied from (VAULT_FIELDS.tasks.from). */
+export function taskTitleAads(t: any): string[] {
+  return [
+    `tasks:title:${t.id}`,
+    ...(t.recurring_template_id ? [`recurring_templates:title:${t.recurring_template_id}`] : []),
+    ...(t.annual_parent_id ? [`tasks:title:${t.annual_parent_id}`] : []),
+    ...(t.legacy_reminder_id ? [`reminders:title:${t.legacy_reminder_id}`] : []),
+  ];
+}
+
 /** tasks: the account's open, unshelved tasks with a reminder_at.
- *  templates: its active templates. made: task rows of those templates (done or not). */
+ *  templates: its active templates. made: task rows of those templates (done or not).
+ *  aad: where each title is sealed, for the push (send-push sealedText). */
 export function ringingToday(tasks: any[], templates: any[], made: any[], today: string) {
-  const out: { title: string; time: string }[] = [];
+  const out: { title: string; time: string; aad: string[] }[] = [];
   for (const t of tasks) {
     if (!t.reminder_at || t.reminder_kind === "always") continue;
     const at = local(t.reminder_at);
-    if (at.slice(0, 10) === today) out.push({ title: t.title, time: at.slice(11, 16) });
+    if (at.slice(0, 10) === today) out.push({ title: t.title, time: at.slice(11, 16), aad: taskTitleAads(t) });
   }
   for (const tpl of templates) {
     const day = turnRingingToday(tpl, today);
     if (!day || made.some((x) => x.recurring_template_id === tpl.id && x.date === day)) continue;
-    out.push({ title: tpl.title, time: String(tpl.reminder_time).slice(0, 5) });
+    out.push({ title: tpl.title, time: String(tpl.reminder_time).slice(0, 5), aad: [`recurring_templates:title:${tpl.id}`] });
   }
   return out.sort((a, b) => a.time.localeCompare(b.time));
 }

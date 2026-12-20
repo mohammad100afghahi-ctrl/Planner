@@ -34,6 +34,6 @@
   "tasks": ["title", "priority", "difficulty", "notes", "reminder_kind"],
   "tv_pairings": ["id", "secret_hash", "token_hash", "user_code", "ip_hash"],
   "streak_settings": ["warn_time", "ring_time", "ring2_time"],
-  "tv_settings": ["place_name", "sleep_from", "sleep_to"],
+  "tv_settings": ["birth_date", "place_name", "place_lat", "place_lon", "sleep_from", "sleep_to"],
   "wins": ["title", "hardship", "why"]
 }

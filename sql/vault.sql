@@ -462,3 +462,122 @@ begin
       using ((select private.not_ai())) with check ((select private.not_ai()))', t);
   end loop;
 end $$;
+
+-- ============================================================
+--  Part 9 (2026-12-20, migration vault_tasks): کارها — the last section.
+--  Locked: tasks title, notes; subtasks title; recurring_templates title,
+--  notes; tags name; tag_goals reason; the old reminders title, note; and
+--  the TV's birthday and town (tv_settings birth_date, place_name,
+--  place_lat, place_lon — birth_date and the coordinates become text, their
+--  range checks move to the page). Plain: days, times, done, minutes,
+--  priority, kinds, colours, the links and sleep_from / sleep_to — send-push
+--  rings by them (a task's title goes in its push sealed) and the TV's app
+--  turns the screen off by them.
+--  * The server copies a title without reading it: a weekly template's into
+--    the day's task (create_reminded_recurring_task), a yearly task's and its
+--    subtasks' into next year's (renew_annual_task), a legacy reminder's into
+--    its task. Such a copy stays sealed for the row it came from; the page
+--    opens it there and writes it again for its own row (vault.js
+--    VAULT_FIELDS.tasks.from). A subtask copy now says which one it came
+--    from (copied_from).
+--  * vault_handoffs: the TV can't type the رمز well; its QR carries a one-time
+--    key (after #, never sent to a server), the phone leaves the vault's key
+--    here sealed with it, the TV takes it and the row goes (ui-tv.js).
+--  * No AI reaches any of it («no ai»): the task tables and their links,
+--    task_date_changes, tv_settings, and the parked مرور هفته's ai_reports
+--    (still readable here — the user decides about them with the other plain
+--    copies). madar-mcp v26 has only streak_settings left.
+-- ============================================================
+alter table public.tv_settings drop constraint if exists tv_settings_birth_date_check;
+alter table public.tv_settings drop constraint if exists tv_settings_place_lat_check;
+alter table public.tv_settings drop constraint if exists tv_settings_place_lon_check;
+alter table public.tv_settings drop constraint if exists tv_settings_place_name_check;
+alter table public.tv_settings alter column birth_date type text using birth_date::text;
+alter table public.tv_settings alter column place_lat type text using place_lat::text;
+alter table public.tv_settings alter column place_lon type text using place_lon::text;
+alter table public.tv_settings add constraint tv_settings_locked_len
+  check (coalesce(length(birth_date), 0) <= 200 and coalesce(length(place_name), 0) <= 600
+    and coalesce(length(place_lat), 0) <= 200 and coalesce(length(place_lon), 0) <= 200);
+
+alter table public.subtasks add column if not exists copied_from uuid;
+create or replace function public.renew_annual_task(p_task_id uuid,p_next_date date)
+returns uuid language plpgsql set search_path='' as $$
+declare t public.tasks; next_id uuid;
+begin
+  select * into t from public.tasks where id=p_task_id for update;
+  if t.id is null or not t.done or t.reminder_kind<>'yearly' or t.annual_renewed then return null; end if;
+  if p_next_date<=t.date then raise exception 'next date must be later'; end if;
+  insert into public.tasks(title,notes,priority,date,duration_min,user_id,reminder_at,reminder_kind,reminder_lead_days,annual_parent_id)
+  values(t.title,t.notes,t.priority,p_next_date,t.duration_min,t.user_id,
+    t.reminder_at+(p_next_date-t.date)*interval '1 day','yearly',t.reminder_lead_days,t.id)
+  returning id into next_id;
+  insert into public.task_tags(task_id,tag_id,user_id) select next_id,tag_id,t.user_id from public.task_tags where task_id=t.id;
+  -- the title is sealed for the subtask it came from (صندوق رمزدار): copied_from says which
+  insert into public.subtasks(task_id,title,done,position,user_id,copied_from)
+    select next_id,title,false,position,t.user_id,id from public.subtasks where task_id=t.id;
+  update public.tasks set annual_renewed=true where id=t.id;
+  return next_id;
+end $$;
+revoke all on function public.renew_annual_task(uuid,date) from public,anon,authenticated;
+grant execute on function public.renew_annual_task(uuid,date) to service_role;
+
+-- the plain copy's row key: tag_goals is one row per tag
+create or replace function private.vault_guard() returns trigger language plpgsql set search_path = '' as $$
+declare
+  c text;
+  v text;
+  o text;
+begin
+  if current_user <> 'authenticated' or not private.vault_exists(new.user_id) then return new; end if;
+  foreach c in array tg_argv loop
+    v := to_jsonb(new) ->> c;
+    o := case when tg_op = 'UPDATE' then to_jsonb(old) ->> c end;
+    if v is not null and v <> '' and not private.vault_sealed(v) and (tg_op = 'INSERT' or v is distinct from o) then
+      raise exception 'vault: %.% must arrive sealed', tg_table_name, c using errcode = '22023';
+    end if;
+    if tg_op = 'UPDATE' and o is not null and o <> '' and not private.vault_sealed(o) and v is distinct from o then
+      perform private.vault_keep_plain(new.user_id, tg_table_name,
+        coalesce(to_jsonb(new) ->> 'id', to_jsonb(new) ->> 'day', to_jsonb(new) ->> 'tag_id', 'self'), c, o);
+    end if;
+  end loop;
+  return new;
+end $$;
+
+create table if not exists public.vault_handoffs (
+  id uuid primary key,
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  box text check (box is null or private.vault_sealed(box)),
+  created_at timestamptz not null default now()
+);
+alter table public.vault_handoffs enable row level security;
+revoke all on public.vault_handoffs from public, anon;
+grant select, insert, update, delete on public.vault_handoffs to authenticated;
+drop policy if exists "owner only" on public.vault_handoffs;
+create policy "owner only" on public.vault_handoffs for all to authenticated
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+drop policy if exists "strong session" on public.vault_handoffs;
+create policy "strong session" on public.vault_handoffs as restrictive for all to authenticated
+  using ((select private.session_ok())) with check ((select private.session_ok()));
+
+do $$
+declare
+  t text;
+  spec text[][] := array[['tasks', 'title, notes'], ['subtasks', 'title'], ['recurring_templates', 'title, notes'],
+    ['tags', 'name'], ['tag_goals', 'reason'], ['reminders', 'title, note'],
+    ['tv_settings', 'birth_date, place_name, place_lat, place_lon']];
+  i int;
+begin
+  for i in 1 .. array_length(spec, 1) loop
+    t := spec[i][1];
+    execute format('drop trigger if exists vault_guard on public.%I', t);
+    execute format('create trigger vault_guard before insert or update on public.%I for each row execute function private.vault_guard(%s)',
+      t, (select string_agg(quote_literal(trim(c)), ', ') from unnest(string_to_array(spec[i][2], ',')) c));
+  end loop;
+  foreach t in array array['tasks', 'subtasks', 'recurring_templates', 'tags', 'tag_goals', 'reminders', 'tv_settings',
+    'task_tags', 'recurring_template_tags', 'idea_tags', 'task_date_changes', 'ai_reports', 'vault_handoffs'] loop
+    execute format('drop policy if exists "ai only via mcp" on public.%I', t);
+    execute format('drop policy if exists "no ai" on public.%I', t);
+    execute format('create policy "no ai" on public.%I as restrictive for all to authenticated
+      using ((select private.not_ai())) with check ((select private.not_ai()))', t);
+  end loop;
+end $$;

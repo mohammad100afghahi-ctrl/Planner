@@ -81,8 +81,8 @@ border-indigo-500/20`. `indigo` = رنگ تأکید پوسته (زرشکی در 
 
 **یادآوری.** دو منبع داره و فقط همین دو تا: `tasks.reminder_at` (یه بار) و `recurring_templates.reminder_time` (هر هفته). کار تکراری
 **تا روز خودش (یا لحظهٔ زنگش) هیچ ردیفی توی `tasks` نداره**، پس هر جایی که «یادآوری‌ها» یا «کارهای بعدی» رو نشون می‌ده باید نوبت‌های
-نیومده رو از خود قالب هم بخونه: `upcomingTurns` / `remindersToday` در task-reminders.js، `reminders-today.ts` در send-push و
-`comingTurns` در `madar-mcp/reminders.ts`. ساعت بی‌منطقه = ساعت بغداد. عوض شدن روز تسک، یادآوریِ همون روز رو با خودش می‌بره
+نیومده رو از خود قالب هم بخونه: `upcomingTurns` / `remindersToday` در task-reminders.js و `reminders-today.ts` در send-push
+(هوش‌ها از ۲۰۲۶-۱۲-۲۰ به کارها دسترسی ندارن؛ `comingTurns` ِ madar-mcp توی v25 مونده). ساعت بی‌منطقه = ساعت بغداد. عوض شدن روز تسک، یادآوریِ همون روز رو با خودش می‌بره
 (trigger `follow_task_date_reminder`). بعد از هر تغییر توی این مسیرها: `node tests/reminders/check.mjs` (و اگه trigger عوض شد
 `tests/reminders/trigger.sql`).
 

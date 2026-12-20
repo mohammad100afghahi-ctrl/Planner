@@ -223,7 +223,7 @@ function renderSettingsDesktop(){
       </div>
       <section id="tags-goals" class="space-y-6">
         <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('tags', 'text-indigo-500')} تگ‌ها و اهداف هفتگی</h3>
-        <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6">
+        ${tasksLocked() ? vaultLockCard('کارها') : `<div class="bg-slate-950 border border-slate-800 rounded-3xl p-6">
           <div class="space-y-4">
             ${state.tags.map(tag => `
               <div class="p-4 bg-slate-900/40 rounded-2xl border border-slate-800 group">
@@ -238,7 +238,7 @@ function renderSettingsDesktop(){
               </div>`).join('') || `<p class="text-[11px] text-slate-500 text-center py-4">هنوز تگی نساختی</p>`}
           </div>
           ${state.newTagOpen ? newTagRow() : `<button type="button" onclick="state.newTagOpen=true; render(); focusEl('new-tag-name')" class="w-full mt-6 py-3 border-2 border-dashed border-slate-800 rounded-2xl text-[11px] font-black text-slate-600 hover:border-indigo-500/50 hover:text-indigo-400 transition-all">${fa('plus', 'mr-1')} افزودن تگ جدید</button>`}
-        </div>
+        </div>`}
       </section>
       <section id="notifications" class="space-y-6">
         <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('bell', 'text-rose-500')} تنظیمات اعلان‌ها</h3>
@@ -329,8 +329,8 @@ function renderSettingsMobile(){
         </div>
         <section id="tags-settings">
           <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">مدیریت تگ‌ها و اهداف</h3>
-          ${tagManagerSummary()}
-          ${state.tagManagerOpen ? `<div class="space-y-3 mt-3">
+          ${tasksLocked() ? vaultLockCard('کارها') : tagManagerSummary()}
+          ${state.tagManagerOpen && !tasksLocked() ? `<div class="space-y-3 mt-3">
             ${state.tags.map(tag => { const g = state.tagGoals.find(x => x.tagId === tag.id); return `
               <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
                 <div class="flex items-center justify-between ${g || state.tagEditOpen === tag.id ? 'mb-4' : ''}">
@@ -502,9 +502,9 @@ function renderArchiveDesktop(){
         <div class="flex bg-slate-900/50 p-1 rounded-2xl border border-slate-800 w-fit">${tabBtn('tasks', 'تسک‌های تکمیل شده')}${tabBtn('purchases', 'خریدهای انجام شده')}${tabBtn('shelved', 'کنار گذاشته‌ها')}</div>
         ${sec === 'purchases' ? `<div class="flex bg-slate-900 p-1 rounded-xl border border-slate-800">${sortBtn('default', 'جدیدترین')}${sortBtn('cheapest', 'ارزان‌ترین')}${sortBtn('priciest', 'گران‌ترین')}</div>` : ''}
       </div>
-      ${sec === 'tasks' ? archiveFilterPanel() : ''}
+      ${sec === 'tasks' && !tasksLocked() ? archiveFilterPanel() : ''}
       <div class="space-y-4">
-        ${sec === 'shelved' ? (state.shelvedTasks.length ? state.shelvedTasks.map(t => shelvedItem(t, false)).join('') : emptyNote('کاری کنار گذاشته نشده', 'box-archive'))
+        ${sec !== 'purchases' && tasksLocked() ? vaultLockCard('کارها') : sec === 'shelved' ? (state.shelvedTasks.length ? state.shelvedTasks.map(t => shelvedItem(t, false)).join('') : emptyNote('کاری کنار گذاشته نشده', 'box-archive'))
           : sec === 'tasks'
           ? (tasks.length ? groupsHtml(byJalaliMonth(tasks, t => t.completedAt), archiveTaskItem) : emptyNote('چیزی توی آرشیو با این فیلترها پیدا نشد', 'box-archive'))
           : vaultHides('purchases') ? vaultLockCard('خریدها')
@@ -543,7 +543,7 @@ function renderArchiveMobile(){
         <button type="button" onclick="setArchiveSection('shelved')" class="${sec === 'shelved' ? 'tab-active pb-2 text-xs font-black' : 'text-slate-500 pb-2 text-xs font-bold'}">کنار گذاشته‌ها</button>
       </div>
     </header>
-    ${sec === 'tasks' ? `
+    ${sec === 'tasks' && !tasksLocked() ? `
       <div class="bg-slate-900/50 border-b border-slate-800/50 px-4 py-3 flex items-center gap-3 overflow-x-auto no-scrollbar">
         <button type="button" onclick="state.archiveFilterOpen=!state.archiveFilterOpen; render()" class="bg-slate-800 px-3 py-1.5 rounded-lg text-[9px] font-black ${f.tagIds.length ? 'text-indigo-400' : 'text-slate-400'} border border-slate-700 whitespace-nowrap">${f.tagIds.length ? `${fd(f.tagIds.length)} تگ` : 'همه تگ‌ها'} ${fa('chevron-down', 'ml-1')}</button>
         <button type="button" onclick="state.archiveFilterOpen=!state.archiveFilterOpen; render()" class="bg-slate-800 px-3 py-1.5 rounded-lg text-[9px] font-black ${f.dateFrom || f.dateTo ? 'text-indigo-400' : 'text-slate-400'} border border-slate-700 whitespace-nowrap">تاریخ تکمیل ${fa('calendar', 'text-[8px] ml-1')}</button>
@@ -554,14 +554,14 @@ function renderArchiveMobile(){
       </div>` : ''}
     <main class="safe-area-bottom p-4">
       ${renderStatusBars()}
-      ${state.archiveSearchOpen && sec === 'tasks' ? `
+      ${state.archiveSearchOpen && sec === 'tasks' && !tasksLocked() ? `
         <div class="bg-slate-900 border border-slate-800 rounded-xl p-1.5 mb-4 flex items-center gap-2">
           ${fa('magnifying-glass', 'text-slate-600 text-xs px-3')}
           <input type="text" id="archive-search" placeholder="جست‌وجو در عنوان تسک‌ها…" value="${ea(f.search)}" oninput="setArchiveSearch(this.value)" class="flex-1 bg-transparent border-none text-[11px] text-slate-200 focus:outline-none placeholder:text-slate-600 h-9">
         </div>` : ''}
-      ${sec === 'tasks' && state.archiveFilterOpen ? `<div class="mb-4">${archiveFilterPanel()}</div>` : ''}
+      ${sec === 'tasks' && state.archiveFilterOpen && !tasksLocked() ? `<div class="mb-4">${archiveFilterPanel()}</div>` : ''}
       <div class="space-y-3">
-        ${sec === 'shelved' ? (state.shelvedTasks.length ? state.shelvedTasks.map(t => shelvedItem(t, true)).join('') : emptyNote('کاری کنار گذاشته نشده', 'box-archive')) : sec === 'tasks'
+        ${sec !== 'purchases' && tasksLocked() ? vaultLockCard('کارها') : sec === 'shelved' ? (state.shelvedTasks.length ? state.shelvedTasks.map(t => shelvedItem(t, true)).join('') : emptyNote('کاری کنار گذاشته نشده', 'box-archive')) : sec === 'tasks'
           ? (tasks.length ? tasks.map(t => item(esc(t.title), `تکمیل: ${t.completedAt ? jDate(dateKey(new Date(t.completedAt))) : '—'}`,
               t.tagIds.map(tagById).filter(Boolean).map(g => `<span class="text-[8px] font-black uppercase" style="color:${ea(g.color)}">${esc(g.name)}</span>`).join(''),
               `<button type="button" onclick="toggleTaskDone('${t.id}', event)" title="بازیابی" aria-label="بازیابی" class="w-8 h-8 flex items-center justify-center text-indigo-400 bg-indigo-500/5 rounded-lg border border-indigo-500/10">${fa('rotate-left', 'text-[10px]')}</button>

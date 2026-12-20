@@ -1,7 +1,7 @@
 /* App-shell cache for مدار.
    Bump CACHE_NAME (e.g. medar-shell-v2) whenever index.html/manifest/icons change,
    so returning visitors pick up the new version instead of a stale cached copy. */
-const CACHE_NAME = 'medar-shell-v183';
+const CACHE_NAME = 'medar-shell-v184';
 const APP_SHELL = [
   './',
   './index.html',
@@ -119,9 +119,10 @@ async function openSealed(data) {
   let keys = [];
   try { keys = self.MadarVault ? await self.MadarVault.deviceKeys() : []; } catch (_e) {}
   const texts = await Promise.all(list.map(async (s) => {
-    for (const k of keys) {
+    // a copy of a task's title the server made can be sealed for the row it came from: aad is then a list
+    for (const k of keys) for (const aad of [].concat(s.aad)) {
       try {
-        const t = await self.MadarVault.open(k, s.v, s.aad);
+        const t = await self.MadarVault.open(k, s.v, aad);
         const cut = t.length > s.max ? t.slice(0, s.max - 1) + '…' : t;
         return cut.replace(/[۰-۹]+/g, '\u200F$&'); // like send-push's bidi()
       } catch (_e) {}

@@ -3,7 +3,7 @@ import { createClient, SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
 import jalaali from "npm:jalaali-js@1.2.8";
 import { hooshavarNightRun } from "./hooshavar-night.ts"; // هوشاور › گزارش شبانه — remove with it
-import { ringingToday, turnRingingToday } from "./reminders-today.ts";
+import { ringingToday, taskTitleAads, turnRingingToday } from "./reminders-today.ts";
 
 /* ---------- اعلان روی گوشی ----------
    Three ways in:
@@ -104,12 +104,13 @@ function subLabel(n: number, once = false): string {
 
 /* sealed: text from a locked column (صندوق رمزدار, vault.js) the server can't read. It travels as it is,
    and {{sealed:N}} in the title or body is where the phone puts it once sw.js has opened it with the
-   key this device keeps (aad says which table:column:id it was sealed for). A phone without the key
-   shows `or`, cut to `max` characters like clip(). */
-type Sealed = { aad: string; v: string; max: number; or: string };
+   key this device keeps (aad says which table:column:id it was sealed for — or, for a copy the server made
+   of a task's title, the places it may be sealed for, tried in turn). A phone without the key shows `or`,
+   cut to `max` characters like clip(). */
+type Sealed = { aad: string | string[]; v: string; max: number; or: string };
 /* A locked column (صندوق رمزدار) goes in the push as it is on the server: a {{sealed:N}} the phone fills
    with the text opened by its own key (sw.js openSealed), or with `or` where it can't. Plain text is cut here. */
-function sealedText(list: Sealed[], text: string, aad: string, max: number, or: string): string {
+function sealedText(list: Sealed[], text: string, aad: string | string[], max: number, or: string): string {
   const t = String(text || "");
   if (!t.startsWith("v1:")) return clip(t, max);
   list.push({ aad, v: t, max, or });
@@ -416,7 +417,7 @@ async function timedFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
 async function remindersFor(sb: SupabaseClient, uid: string, today: string) {
   const start = Date.parse(today + "T00:00:00Z") - TZ_OFFSET_HOURS * 3600_000;
   const [tasks, templates] = await Promise.all([
-    sb.from("tasks").select("title, reminder_at, reminder_kind").eq("user_id", uid).eq("done", false).is("shelved_at", null)
+    sb.from("tasks").select("id, title, reminder_at, reminder_kind, recurring_template_id, annual_parent_id, legacy_reminder_id").eq("user_id", uid).eq("done", false).is("shelved_at", null)
       .gte("reminder_at", new Date(start).toISOString()).lt("reminder_at", new Date(start + 86400_000).toISOString()),
     sb.from("recurring_templates").select("id, title, weekdays, reminder_time, reminder_days_before").eq("user_id", uid).eq("active", true).not("reminder_time", "is", null),
   ]);
@@ -435,7 +436,7 @@ async function remindersFor(sb: SupabaseClient, uid: string, today: string) {
 async function digestFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
   const today = localToday();
   const [rem, subs, tasks, overdue, review, care, careItems, repairs, maint] = await Promise.all([
-    sb.from("reminders").select("title, kind, date, lead_days").eq("user_id", uid).eq("done", false).is("migrated_task_id", null).neq("kind", "always").not("date", "is", null),
+    sb.from("reminders").select("id, title, kind, date, lead_days").eq("user_id", uid).eq("done", false).is("migrated_task_id", null).neq("kind", "always").not("date", "is", null),
     sb.from("subscriptions").select("id, name, cycle, next_renewal, notify_days_before").eq("user_id", uid).eq("active", true).not("next_renewal", "is", null),
     sb.from("tasks").select("id", { count: "exact", head: true }).eq("user_id", uid).eq("date", today).eq("done", false).is("shelved_at", null),
     sb.from("tasks").select("id", { count: "exact", head: true }).eq("user_id", uid).lt("date", today).eq("done", false).is("shelved_at", null),
@@ -486,11 +487,12 @@ async function digestFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
   if (englishLine) rows.push({ line: englishLine, rank: 4 });
   // what rings today: named with its hour, so the morning already knows about it
   try {
-    for (const r of await remindersFor(sb, uid, today)) rows.push({ line: `${clip(r.title, 40)} — یادآوری ${fa(r.time)}`, rank: 0, n: 0 });
+    // «کارها» is locked (صندوق رمزدار): the title goes sealed, the phone names it
+    for (const r of await remindersFor(sb, uid, today)) rows.push({ line: `${sealedText(sealed, r.title, r.aad, 40, "یه یادآوری")} — یادآوری ${fa(r.time)}`, rank: 0, n: 0 });
   } catch (e) { console.error("reminders digest", e); }
   const dated = [
     ...(rem.data || []).map((r: any) => ({ r, n: daysUntil(r.date, today) })).filter(({ r, n }) => n <= (r.lead_days || 0))
-      .map(({ r, n }) => ({ n, line: `${clip(r.title, 40)} — ${reminderLabel(r, n)}` })),
+      .map(({ r, n }) => ({ n, line: `${sealedText(sealed, r.title, `reminders:title:${r.id}`, 40, "یه یادآوری")} — ${reminderLabel(r, n)}` })),
     ...renewals.filter((r) => !r.pushed).map(({ s, n, once }) => ({ n, line: `${sealedText(sealed, s.name, `subscriptions:name:${s.id}`, 40, "یه اشتراک")} — ${subLabel(n, once)}` })),
     ...renewals.filter((r) => r.pushed).map(({ n }) => ({ n, pushed: true, line: "" })),
     ...(maint.error ? [] : maint.data || []).map((m: any) => {
@@ -609,7 +611,10 @@ async function taskReminderRun(sb: SupabaseClient) {
         const {data: current,error: checkError}=await sb.from("tasks").select("done,reminder_at,reminder_claimed_at").eq("id",task.id).maybeSingle();
         if(checkError) throw checkError;
         if(!current || current.done || current.reminder_at!==task.reminder_at || current.reminder_claimed_at!==task.reminder_claimed_at) continue;
-        const delivered=await sendTo(sb,uid,{title:"یادآوری کار",body:clip(task.title,160),tag:"medar-task-"+task.id,at:Date.parse(task.reminder_at)});
+        // the title is locked (صندوق رمزدار): it goes sealed and the phone opens it with its own key
+        const sealed: Sealed[] = [];
+        const body=sealedText(sealed,task.title,taskTitleAads(task),160,"یه کار");
+        const delivered=await sendTo(sb,uid,{title:"یادآوری کار",body,tag:"medar-task-"+task.id,at:Date.parse(task.reminder_at),...(sealed.length ? { sealed } : {})});
         if(delivered.sent>0){
           const {error: markError}=await sb.from("tasks").update({reminder_sent_at:new Date().toISOString(),reminder_claimed_at:null})
             .eq("id",task.id).eq("reminder_at",task.reminder_at).eq("reminder_claimed_at",task.reminder_claimed_at).eq("done",false);

@@ -14,7 +14,13 @@
      site's own functions (toggleTaskDone, the TV's tvParseSpoken for «فردا ساعت ۵ …»), hands back a
      fresh snapshot and closes. Its session is its own (not the site's: a refresh token serves one
      refresh), minted by tv-pair {action:"device"} when the app says it has none and handed over
-     the same channel; the hidden page turns it into a session with verifyOtp. */
+     the same channel; the hidden page turns it into a session with verifyOtp.
+
+   صندوق رمزدار: the hidden page is a WebView of its own, so it doesn't have the key the site in the app keeps.
+   Settings → صندوق رمزدار there gives it once (widgetGiveKey): the رمز is typed, and the vault's key goes over
+   the same channel as a session, in the same slot (`vk1` + its 43 letters + a fresh token_hash; the app keeps it
+   only until the hidden page takes it, seconds later). Till then a widget says «یه کار», keeps the alarms the
+   site in the app last gave it, and a task added on the home screen waits for the key. */
 const IN_WIDGET_APP = /MadarWidget\//.test(navigator.userAgent);
 const WIDGET_TASK_ROWS = 15;
 const WIDGET_DUE_ROWS = 8;
@@ -40,9 +46,10 @@ function widgetSnapshot(){
   });
   const done = d.raw.filter(t => t.done);
   const late = d.raw.filter(t => !t.done && t.date < today);
+  const locked = tasksLocked(); // no key here yet: how many and when, not what
   const row = t => {
     const m = widgetTaskMinutes(t);
-    return { id:t.id, t:t.title, done:!!t.done, ...(m != null ? { at:m } : {}), ...(t.durationMin && !t.done ? { min:t.durationMin } : {}) };
+    return { id:t.id, t: locked ? 'یه کار' : t.title, done:!!t.done, ...(m != null ? { at:m } : {}), ...(t.durationMin && !t.done ? { min:t.durationMin } : {}) };
   };
   const sk = computeStreak();
   const due = ((briefSections().find(s => s.label === 'سررسیدها') || {}).rows || []).slice(0, WIDGET_DUE_ROWS)
@@ -53,7 +60,8 @@ function widgetSnapshot(){
     open:open.length, done:done.length, late:late.length,
     leftMin:open.reduce((s, t) => s + (t.durationMin || 0), 0),
     next:tvUpcoming(26).filter(x => x.at > now.getTime()).slice(0, 6).map(x => ({ t:x.title, at:x.at, icon:x.icon })),
-    alarms:[...reminderAlarms(), ...streakAlarms()].sort((a, b) => a.at - b.at),
+    // without the key the alarms aren't sent at all: the app keeps ringing by the last list that had their names
+    ...(locked ? {} : { alarms:[...reminderAlarms(), ...streakAlarms()].sort((a, b) => a.at - b.at) }),
     streak:{ days:sk.streak, atRisk:!!sk.atRisk },
     due,
   };
@@ -96,8 +104,74 @@ async function widgetGiveSession(){
 
 // signing out in the app takes the widgets' copy of the account with it (and the hidden page's session)
 async function widgetSignOut(){
+  try{ localStorage.removeItem(WIDGET_KEY_FLAG); }catch(_e){}
   if(!IN_ANDROID_APP || IN_WIDGET_APP || IN_TV_APP || widgetLink.off || !lockLink.port) return;
   try{ await lockAsk('widget.signout'); }catch(_e){}
+}
+
+/* ---------- the vault's key for the hidden page (settings → صندوق رمزدار, in the app) ---------- */
+const WIDGET_KEY_FLAG = 'madar-widget-key'; // the account whose key the widgets were given, on this phone
+const WIDGET_KEY_TOKEN = /^vk1([A-Za-z0-9_-]{43})([A-Za-z0-9_-]*)$/;
+const widgetKeyUi = { open:false, pass:'', busy:false, error:'' };
+const widgetKeyGiven = () => { try{ return !!vault.uid && localStorage.getItem(WIDGET_KEY_FLAG) === vault.uid; }catch(_e){ return false; } };
+function widgetKeyRow(mob){
+  if(!IN_ANDROID_APP || IN_WIDGET_APP || IN_TV_APP || widgetLink.off || !lockLink.port || vault.status !== 'open') return '';
+  const w = widgetKeyUi, has = widgetKeyGiven();
+  const head = `<div><p class="text-sm font-black text-slate-200">ویجت‌ها و زنگ</p><p class="text-[10px] text-slate-600">${has ? 'کلید دارن' : 'وقتی اپ بسته‌ست اسم کارها رو نمی‌بینن'}</p></div>`;
+  const line = `border-t border-slate-800/50 ${mob ? 'pt-4 mt-4' : 'pt-6 mt-6'}`;
+  if(has && !w.open) return `
+    <div class="${line} flex items-center justify-between gap-4">${head}
+      <button type="button" onclick="widgetKeyUi.open=true; render(); focusEl('widget-key-pass')" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl text-[10px] font-black shrink-0">دوباره بده</button>
+    </div>`;
+  return `
+    <div class="${line} space-y-3">${head}
+      <input type="password" id="widget-key-pass" dir="auto" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="رمز صندوق" placeholder="رمز صندوق" value="${ea(w.pass)}" oninput="widgetKeyUi.pass=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault(); widgetGiveKey();}" class="${inputCls}">
+      ${w.error ? `<p class="text-xs font-bold text-rose-400" role="alert">${esc(w.error)}</p>` : ''}
+      <div class="flex gap-3">${dlgPrimary(w.busy ? 'صبر کن…' : 'بده به ویجت‌ها', 'widgetGiveKey()', w.busy ? 'disabled' : '')}${has ? dlgSecondary('انصراف', "Object.assign(widgetKeyUi, { open:false, pass:'', error:'' }); render()") : ''}</div>
+    </div>`;
+}
+async function widgetGiveKey(){
+  const w = widgetKeyUi;
+  if(w.busy || !w.pass || !vault.row) return;
+  w.busy = true; w.error = ''; render();
+  let raw = null;
+  try{ raw = await vaultRawByPass(vault.row, w.pass); }
+  catch(_e){ Object.assign(w, { busy:false, error:'رمز صندوق درست نیست — حروف و فاصله‌ها رو یه بار دیگه نگاه کن.' }); return render(); }
+  try{
+    // a way in too, for a hidden page that has none yet (the slot holds one thing: both go together)
+    let hash = '';
+    try{
+      const { data:{ session } } = await sb.auth.getSession();
+      const r = session && await tvPairCall({ action:'device' }, session.access_token);
+      if(r && /^[A-Za-z0-9_-]{16,150}$/.test(r.token_hash || '')) hash = r.token_hash;
+    }catch(e){ console.error('widget key session', e); }
+    await lockAsk('widget.session', { token_hash:'vk1' + vaultB64url(raw) + hash });
+    try{ localStorage.setItem(WIDGET_KEY_FLAG, vault.uid); }catch(_e){}
+    Object.assign(w, { open:false, pass:'', busy:false, error:'' });
+    showInfoToast('کلید رفت برای ویجت‌ها — چند ثانیه دیگه اسم کارها روشون میاد.');
+  }catch(e){
+    console.error('widget key', e && e.message);
+    Object.assign(w, { busy:false, error:'نرفت — اپ رو یه بار ببند و باز کن و دوباره بزن.' });
+  }finally{ raw.fill(0); }
+  render();
+}
+// the hidden page: a key the app is holding for it (and the token that came with it, unused once signed in)
+async function widgetTakeKey(given){
+  let r = given;
+  if(r === undefined){ try{ r = await widgetCall('token'); }catch(_e){ return false; } }
+  const m = WIDGET_KEY_TOKEN.exec((r && r.token_hash) || '');
+  if(!m) return false;
+  await vaultLoaded();
+  if(!vault.row) return false;
+  let raw = null;
+  try{
+    raw = vaultUnB64url(m[1]);
+    await vaultKeep(vault.row, await vaultKeyFromRaw(vault.row, raw));
+  }catch(e){ console.error('widget key', e && e.message); return false; }
+  finally{ if(raw) raw.fill(0); }
+  vault.opening = true;
+  try{ await loadAll(); }finally{ vault.opening = false; }
+  return true;
 }
 
 /* ---------- the hidden page (IN_WIDGET_APP): the app's MadarWidget object ----------
@@ -131,9 +205,13 @@ async function widgetSignIn(){
   appBooted = false;
   try{
     const r = await widgetCall('token');
-    if(r && r.token_hash){
-      deviceClaimLater(r.token_hash); // ورود دومرحله‌ای: bootApp() hands it back for this session (ui-security.js)
-      const { error } = await sb.auth.verifyOtp({ token_hash:r.token_hash, type:'magiclink' });
+    // the vault's key may come with it (widgetGiveKey): kept for after the first load
+    const vk = WIDGET_KEY_TOKEN.exec((r && r.token_hash) || '');
+    if(vk) widgetApp.key = { token_hash:r.token_hash };
+    const hash = vk ? vk[2] : r && r.token_hash;
+    if(hash){
+      deviceClaimLater(hash); // ورود دومرحله‌ای: bootApp() hands it back for this session (ui-security.js)
+      const { error } = await sb.auth.verifyOtp({ token_hash:hash, type:'magiclink' });
       if(!error) return; // onAuthStateChange boots the app
       deviceClaimDrop();
       console.error('widget sign-in', error);
@@ -149,6 +227,11 @@ function widgetRender(){
 }
 async function widgetRunJob(){
   const handled = { ticks:[], adds:[] };
+  // صندوق رمزدار: the key the app is holding for this page, if «کارها» can't be read here yet
+  if(vault.status === 'locked'){
+    await widgetTakeKey(widgetApp.key);
+    widgetApp.key = undefined;
+  }
   try{
     const job = await widgetCall('job');
     for(const x of (job.ticks || [])){
@@ -156,7 +239,8 @@ async function widgetRunJob(){
       if(t && !!t.done !== !!x.done) await toggleTaskDone(t.id);
       handled.ticks.push(x.id);
     }
-    for(const a of (job.adds || [])){
+    // a new task's title is locked: without the key it waits on the phone (not handed back as done)
+    if(!tasksLocked()) for(const a of (job.adds || [])){
       if(!state.tasks.some(t => t.id === a.id)) await widgetAdd(a);
       handled.adds.push(a.id);
     }

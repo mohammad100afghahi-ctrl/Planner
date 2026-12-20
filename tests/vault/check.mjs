@@ -26,7 +26,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const ctx = { console, TextEncoder, TextDecoder, btoa, atob, crypto: globalThis.crypto, Uint8Array, Promise, Proxy, Error, Set };
 ctx.self = ctx;
 vm.createContext(ctx);
-vm.runInContext(readFileSync(root + 'vault.js', 'utf8') + '\n;Object.assign(self, { vault, vaultInstall, vaultSealPayload, vaultOpenRow, VaultRefused });', ctx, { filename:'vault.js' });
+vm.runInContext(readFileSync(root + 'vault.js', 'utf8') + '\n;Object.assign(self, { vault, vaultInstall, vaultSealPayload, vaultOpenRow, vaultSealSoon, VaultRefused });', ctx, { filename:'vault.js' });
 const V = ctx.MadarVault;
 let failed = 0;
 const ok = (name, fn) => Promise.resolve().then(fn).then(() => console.log('ok   ', name), e => { failed++; console.log('FAIL ', name, '—', e.message); });
@@ -212,6 +212,37 @@ await ok('door: reads — sealed opens, a stranger\'s or locked comes back empty
   assert.equal((await ctx.vaultOpenRow('__test', { id:'r3', body:moved })).body, '');
   door.status = 'locked'; door.key = null;
   assert.equal((await ctx.vaultOpenRow('__test', { id:'r1', body:good })).body, '');
+});
+
+V.FIELDS.__copy = { key:'id', cols:['title'], state:'test2', label:'آزمایش ۲', from:(r, c) => [['__src', c, r.src_id]] };
+await ok('door: a copy the server made (a weekly turn of its template) opens in the place it came from, and is written again for its own', async () => {
+  door.status = 'open'; door.key = key; door.movedSeen.clear(); door.plainSeen.clear();
+  const fromTpl = await V.seal(key, 'هر شنبه', '__src:title:s1');
+  const r = await ctx.vaultOpenRow('__copy', { id:'c1', src_id:'s1', title:fromTpl });
+  assert.equal(r.title, 'هر شنبه'); assert.ok(door.movedSeen.has('__copy'));
+  assert.equal((await ctx.vaultOpenRow('__copy', { id:'c2', src_id:'s9', title:fromTpl })).title, '', 'another template\'s place: no');
+  assert.equal((await ctx.vaultOpenRow('__copy', { id:'c3', title:fromTpl })).title, '', 'no link: no');
+  // the sweep: only the copy is written, sealed for c1, and only if it is still the copy it read
+  const own = await V.seal(key, 'مال خودش', '__copy:title:c4');
+  const realFrom = door.realFrom, sbFrom = ctx.sb.from;
+  door.realFrom = t => ({ select: async () => ({ data:[{ id:'c1', src_id:'s1', title:fromTpl }, { id:'c4', src_id:'s1', title:own }], error:null }),
+    update: (...a) => realFrom(t).update(...a) });
+  ctx.sb.from = fake.from;
+  sent.length = 0;
+  try{ await ctx.vaultSealSoon(); }finally{ door.realFrom = realFrom; ctx.sb.from = sbFrom; }
+  assert.equal(sent.length, 1);
+  assert.equal(await V.open(key, sent[0].payload.title, '__copy:title:c1'), 'هر شنبه');
+  assert.deepEqual(sent[0].calls.filter(([m]) => m === 'eq').map(([, a]) => a), [['id', 'c1'], ['title', fromTpl]]);
+  assert.equal(door.movedSeen.size, 0);
+});
+await ok('a key handed over (TV, widgets): sealed with a one-time key, opens only with it and in its place', async () => {
+  const raw = crypto.getRandomValues(new Uint8Array(32)), once = crypto.getRandomValues(new Uint8Array(32));
+  const box = await V.boxSeal(once, raw, 'vault_handoffs:box:h1');
+  assert.deepEqual([...await V.boxOpen(once, box, 'vault_handoffs:box:h1')], [...raw]);
+  await rejects(V.boxOpen(once, box, 'vault_handoffs:box:h2'), 'another place');
+  await rejects(V.boxOpen(crypto.getRandomValues(new Uint8Array(32)), box, 'vault_handoffs:box:h1'), 'another one-time key');
+  assert.deepEqual([...V.unB64url(V.b64url(raw))], [...raw]);
+  assert.match(V.b64url(raw), /^[A-Za-z0-9_-]{43}$/);
 });
 
 await ok('a note that only starts with «v1:» is not sealed text', async () => {
