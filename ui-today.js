@@ -804,13 +804,14 @@ function briefSections({ quiet = true } = {}){
     ...(state.subscriptions || []).filter(s => ['due', 'overdue'].includes(subState(s)))
       .map(s => ({ n:daysUntil(s.nextRenewal), icon:'credit-card', text: vaultHides('subscriptions') ? 'یه اشتراک' : esc(s.name), sub:subDueLabel(s).text, go:"navigateTo('subscriptions')" })),
     ...(state.homeMaint || []).filter(m => m.nextDue && daysUntil(m.nextDue) <= BRIEF_MAINT_DAYS)
-      .map(m => ({ n:daysUntil(m.nextDue), icon:'screwdriver-wrench', text:esc(m.title), sub:maintDueLabel(m), go:"navigateTo('repairs')" })),
+      .map(m => ({ n:daysUntil(m.nextDue), icon:'screwdriver-wrench', text: vaultHides('home_maintenance') ? 'یه کار دوره‌ای خونه' : esc(m.title), sub:maintDueLabel(m), go:"navigateTo('repairs')" })),
   ].sort((a, b) => a.n - b.n).map(x => ({ ...x, tone: x.n <= 0 ? 'text-rose-400' : 'text-indigo-400', subTone: x.n <= 0 ? 'text-rose-400' : '' }));
   const urgent = (state.homeRepairs || []).filter(r => r.urgency === 'urgent' && r.status !== 'done');
+  const repairsHidden = vaultHides('home_repairs'); // locked on this device: how many, not what
   if(urgent.length) dated.push({
     icon:'hammer', tone:'text-rose-400', go:"navigateTo('repairs')",
-    text: urgent.length === 1 ? `تعمیر فوری: ${esc(urgent[0].title)}` : `${fd(urgent.length)} تعمیر فوری مونده`,
-    sub: urgent.length === 1 ? '' : urgent.slice(0, 3).map(r => esc(r.title)).join('، ') + (urgent.length > 3 ? ' و…' : ''),
+    text: urgent.length === 1 && !repairsHidden ? `تعمیر فوری: ${esc(urgent[0].title)}` : urgent.length === 1 ? 'یه تعمیر فوری مونده' : `${fd(urgent.length)} تعمیر فوری مونده`,
+    sub: urgent.length === 1 || repairsHidden ? '' : urgent.slice(0, 3).map(r => esc(r.title)).join('، ') + (urgent.length > 3 ? ' و…' : ''),
   });
 
   const mind = [];

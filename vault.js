@@ -47,6 +47,12 @@ const VAULT_FIELDS = {
   english_homework:    { key:'id', cols:['title', 'unit'], state:'englishHomework', label:'انگلیسی' },
   english_chunks:      { key:'id', cols:['title'], state:'englishChunks', label:'انگلیسی' },
   english_misses:      { key:'day', cols:['note'], state:'englishMisses', label:'انگلیسی' },
+  // تعمیرات (2026-12-20). est_cost and actual_cost are text on the server now (they were numbers): the amounts travel
+  // sealed too. urgency, who, status, every_months and the days stay plain: send-push picks the morning's rows by them
+  // and names what it can't read sealed
+  home_repairs:        { key:'id', cols:['title', 'room', 'trade', 'note', 'est_cost', 'actual_cost'], state:'homeRepairs', label:'تعمیرات' },
+  home_repair_parts:   { key:'id', cols:['name'], state:'homeParts', label:'تعمیرات' },
+  home_maintenance:    { key:'id', cols:['title', 'room', 'trade', 'note'], state:'homeMaint', label:'تعمیرات' },
 };
 // text columns that stay readable on purpose: kinds, stages, colours, times — the server works with them
 const VAULT_PLAIN = {
@@ -62,11 +68,12 @@ const VAULT_PLAIN = {
   english_misses: ['reason'], // 'forgot' | 'tired' | 'time' | 'unsure' | 'other'
   english_sessions: ['source'], // 'timer' | 'manual': «اول انگلیسی» counts timers only
   english_settings: ['class_time', 'practice_time', 'pushed', 'class_times', 'habit_steps'], // times and days: send-push rings by them
+  home_repairs: ['urgency', 'who', 'status'], // the database checks them; send-push names the urgent open ones
+  home_maintenance: ['who'], // 'self' | 'pro'
 };
 // sections still readable on the server, waiting their turn (one at a time, after «مادر» is confirmed)
 const VAULT_LATER = [
-  'tasks', 'subtasks', 'tags', 'tag_goals', 'recurring_templates', 'reminders', 'ai_reports', 'home_repairs',
-  'home_repair_parts', 'home_maintenance', 'tv_settings',
+  'tasks', 'subtasks', 'tags', 'tag_goals', 'recurring_templates', 'reminders', 'ai_reports', 'tv_settings',
   'mcp_history', // copies of rows an AI changed (مرحلهٔ ۳)
 ];
 // not the user's words, or the server's own bookkeeping

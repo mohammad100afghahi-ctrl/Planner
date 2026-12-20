@@ -4442,7 +4442,7 @@ function repairFromRow(r){
   return {
     id:r.id, title:r.title || '', room:r.room || '', urgency:REPAIR_URGENCY[r.urgency] ? r.urgency : 'soon',
     who:r.who === 'pro' ? 'pro' : 'self', trade:r.trade || '', status:r.status || 'open',
-    estCost:r.est_cost == null ? null : Number(r.est_cost), actualCost:r.actual_cost == null ? null : Number(r.actual_cost),
+    estCost:purchasePrice(r.est_cost), actualCost:purchasePrice(r.actual_cost), // text on the server since the vault (صندوق رمزدار)
     note:r.note || '', taskId:r.task_id || null, createdAt:r.created_at, doneAt:r.done_at || null,
   };
 }

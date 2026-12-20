@@ -132,7 +132,8 @@ function motherItem(care: any, items: any[], today: string): any | null {
 }
 
 /* «تعمیرات خونه»: urgent repairs nag every morning until they're fixed; upkeep
-   shows up from MAINT_LEAD_DAYS before it's due, alongside the reminders. */
+   shows up from MAINT_LEAD_DAYS before it's due, alongside the reminders. Their
+   titles are locked (صندوق رمزدار): they go in the push sealed. */
 const MAINT_LEAD_DAYS = 7;
 // an unfinished مرور هفته is mentioned in the morning digest for this many days
 const REVIEW_NUDGE_DAYS = 3;
@@ -142,9 +143,10 @@ function maintLabel(n: number): string {
   if (n === 1) return "موعدش فرداست";
   return `${fa(n)} روز تا موعدش`;
 }
-function urgentRepairsLine(repairs: any[]): string {
+function urgentRepairsLine(repairs: any[], sealed: Sealed[]): string {
   if (!repairs.length) return "";
-  const names = repairs.slice(0, 2).map((r) => clip(r.title, 30)).join("، ");
+  const names = repairs.slice(0, 2)
+    .map((r) => sealedText(sealed, r.title, `home_repairs:title:${r.id}`, 30, repairs.length === 1 ? "یکی از تعمیرها" : "یکی")).join("، ");
   return repairs.length === 1
     ? `تعمیر فوری: ${names}`
     : `${fa(repairs.length)} تعمیر فوری مونده: ${names}${repairs.length > 2 ? " و…" : ""}`;
@@ -441,8 +443,8 @@ async function digestFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
       .gt("created_at", new Date(Date.now() - REVIEW_NUDGE_DAYS * 86400_000).toISOString()).limit(1),
     sb.from("mother_care").select("remind_days, push").eq("user_id", uid).maybeSingle(),
     sb.from("mother_care_items").select("id, kind, body").eq("user_id", uid).order("created_at", { ascending: true }).order("id", { ascending: true }),
-    sb.from("home_repairs").select("title").eq("user_id", uid).eq("urgency", "urgent").neq("status", "done").order("created_at", { ascending: true }),
-    sb.from("home_maintenance").select("title, next_due").eq("user_id", uid).lte("next_due", addDaysKey(today, MAINT_LEAD_DAYS)),
+    sb.from("home_repairs").select("id, title").eq("user_id", uid).eq("urgency", "urgent").neq("status", "done").order("created_at", { ascending: true }),
+    sb.from("home_maintenance").select("id, title, next_due").eq("user_id", uid).lte("next_due", addDaysKey(today, MAINT_LEAD_DAYS)),
   ]);
   for (const r of [rem, subs, tasks]) if (r.error) throw r.error;
 
@@ -493,12 +495,12 @@ async function digestFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
     ...renewals.filter((r) => r.pushed).map(({ n }) => ({ n, pushed: true, line: "" })),
     ...(maint.error ? [] : maint.data || []).map((m: any) => {
       const n = daysUntil(m.next_due, today);
-      return { n, line: `${clip(m.title, 40)} — ${maintLabel(n)}` };
+      return { n, line: `${sealedText(sealed, m.title, `home_maintenance:title:${m.id}`, 40, "یه کار دوره‌ای خونه")} — ${maintLabel(n)}` };
     }),
   ];
   // due today or late goes first; what's still coming waits behind the day's own rows
   for (const d of dated) rows.push({ ...d, rank: d.n <= 0 ? 0 : 5 });
-  const repairLine = repairs.error ? "" : urgentRepairsLine(repairs.data || []);
+  const repairLine = repairs.error ? "" : urgentRepairsLine(repairs.data || [], sealed);
   if (repairLine) rows.push({ line: repairLine, rank: 1 });
   const item = care.error || careItems.error ? null : motherItem(care.data, careItems.data || [], today);
   const motherText = (body: string, id: string) => sealedText(sealed, body, `mother_care_items:body:${id}`, 70, "نکتهٔ امروز توی مدار");

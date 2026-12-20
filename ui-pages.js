@@ -727,6 +727,9 @@ function maintPresetsBlock(){
     </div>`;
 }
 function renderRepairsDesktop(){
+  if(vaultHides('home_repairs')) return deskMain({
+    header: deskHeader({ icon:'hammer', title:'تعمیرات و نگهداری منزل', sub:'مدیریت پروژه‌های فنی و سرویس‌های دوره‌ای' }),
+    body: `<div class="pt-8">${vaultLockCard('تعمیرات')}</div>` });
   const tab = state.repairsTab;
   const { all, list } = filteredOpenRepairs();
   const maint = [...(state.homeMaint || [])].sort((a, b) => a.nextDue.localeCompare(b.nextDue));
@@ -845,6 +848,9 @@ function maintCardMob(m){
     </div>`;
 }
 function renderRepairsMobile(){
+  if(vaultHides('home_repairs')) return `
+    ${mobHeader(mobTitle('تعمیرات'))}
+    <div class="p-4">${vaultLockCard('تعمیرات')}</div>`;
   const { all, list } = filteredOpenRepairs();
   const urgent = all.filter(r => r.urgency === 'urgent').length;
   const est = all.reduce((s, r) => s + (r.estCost || 0), 0);
