@@ -35,7 +35,7 @@ export function ringingToday(tasks: any[], templates: any[], made: any[], today:
     const at = local(t.reminder_at);
     if (at.slice(0, 10) === today) out.push({ title: t.title, time: at.slice(11, 16), aad: taskTitleAads(t) });
   }
-  for (const tpl of templates) {
+  for (const tpl of templates || []) {
     const day = turnRingingToday(tpl, today);
     if (!day || made.some((x) => x.recurring_template_id === tpl.id && x.date === day)) continue;
     out.push({ title: tpl.title, time: String(tpl.reminder_time).slice(0, 5), aad: [`recurring_templates:title:${tpl.id}`] });
