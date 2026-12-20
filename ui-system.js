@@ -5,22 +5,6 @@
 
 /* ================= تنظیمات ================= */
 function toggleTagEdit(id){ state.tagEditOpen = state.tagEditOpen === id ? null : id; render(); }
-function tagGoalLine(tag){
-  const g = state.tagGoals.find(x => x.tagId === tag.id);
-  if(!g) return 'بدون هدف هفتگی';
-  return `هدف: ${fd(g.weeklyMinutes)} دقیقه${g.reason ? ` (${esc(g.reason)})` : ''}`;
-}
-function tagEditBox(tag){
-  const g = state.tagGoals.find(x => x.tagId === tag.id);
-  const hours = g ? Math.round(g.weeklyMinutes / 60) : '';
-  return `
-    <div class="mt-4 pt-4 border-t border-slate-800/50 grid grid-cols-12 gap-3 items-end">
-      <div class="col-span-2 space-y-2">${fieldLabel('رنگ')}<input type="color" value="${ea(tag.color)}" onchange="updateTagColor('${tag.id}', this.value)" class="w-full h-11 bg-slate-900 border border-slate-800 rounded-xl p-1 cursor-pointer"></div>
-      <div class="col-span-3 space-y-2">${fieldLabel('هدف هفتگی (ساعت)')}<input type="text" inputmode="numeric" placeholder="بدون هدف" value="${hours}" oninput="normalizeNumericInput(this)" onchange="setTagGoal('${tag.id}', (parseInt(toEnDigits(this.value))||0)*60)" class="w-full bg-slate-900 border border-slate-800 rounded-xl p-3 text-sm font-black text-white focus:outline-none focus:border-indigo-500/50"></div>
-      <div class="col-span-5 space-y-2">${fieldLabel('چرا این هدف مهمه؟')}<input type="text" ${g ? '' : 'disabled'} placeholder="${g ? 'مثلاً: برای GED' : 'اول هدف رو بنویس'}" value="${ea(g ? g.reason : '')}" onchange="setTagGoalReason('${tag.id}', this.value)" class="w-full bg-slate-900 border border-slate-800 rounded-xl p-3 text-xs text-slate-200 focus:outline-none focus:border-indigo-500/50 disabled:opacity-40"></div>
-      <div class="col-span-2"><button type="button" onclick="state.tagEditOpen=null; deleteTag('${tag.id}')" class="w-full h-11 rounded-xl border border-slate-800 text-[10px] font-black text-slate-500 hover:text-rose-500 hover:border-rose-500/50 transition-all">${fa('trash-can', 'ml-1')}حذف</button></div>
-    </div>`;
-}
 function newTagRow(){
   return `
     <div class="mt-6 grid grid-cols-12 gap-3">
@@ -211,115 +195,236 @@ function streakSettingsSection(mob){
       <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6 space-y-6">${rows.join('')}</div>
     </section>`;
 }
-function renderSettingsDesktop(){
+/* Settings come in groups. The desktop shows one group at a time under tabs in the header (segTabs, as انگلیسی
+   and تعمیرات do); the phone lists the groups and opens each as its own page — «back» (the arrow or the phone's
+   back, index.html popstate) returns to the list. state.settingsGroup: null = the phone's list / the desktop's first tab. */
+const SETTINGS_GROUPS = [
+  ['tags', 'تگ‌ها و اهداف', 'tags'],
+  ['notify', 'اعلان و زنگ', 'bell'],
+  ['tv', 'تلویزیون', 'tv'],
+  ['security', 'امنیت', 'shield-halved'],
+  ['ai', 'هوش مصنوعی', 'robot'],
+  ['data', 'پشتیبان', 'database'],
+];
+function setSettingsGroup(g){
+  state.settingsGroup = g;
+  resetScrollOnRender = true;
+  if(!isDesk()) window.scrollTo(0, 0);
+  render();
+}
+function openSettings(g){ navigateTo('settings'); setSettingsGroup(g); }
+const settingsGroupNow = () => SETTINGS_GROUPS.some(([id]) => id === state.settingsGroup) ? state.settingsGroup : null;
+// the line under each group on the phone's list: what's worth knowing without opening it
+function settingsGroupNote(id){
+  if(id === 'tags'){
+    if(tasksLocked()) return 'قفله';
+    const goals = state.tags.filter(t => state.tagGoals.some(g => g.tagId === t.id)).length;
+    return `${fd(state.tags.length)} تگ${goals ? ` · ${fd(goals)} با هدف هفتگی` : ''}`;
+  }
+  if(id === 'notify') return `اعلان ${pushInfo().status} · زنجیره ${fd(streakSettings().warnTime)}`;
+  if(id === 'security') return vault.status === 'open' ? 'صندوق روی این دستگاه بازه' : vault.status === 'locked' ? 'صندوق روی این دستگاه بسته‌ست' : '';
+  if(id === 'data') return backupStatusText();
+  return '';
+}
+
+/* ---------- تگ‌ها ---------- */
+// desktop: one thin row a tag, every field edited in place (no «ویرایش» to open)
+function tagTableDesktop(){
+  if(tasksLocked()) return vaultLockCard('کارها');
+  const cell = 'w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:border-indigo-500/50';
+  const rows = state.tags.map(tag => {
+    const g = state.tagGoals.find(x => x.tagId === tag.id);
+    return `
+      <div class="grid grid-cols-12 gap-3 items-center px-5 py-2.5 border-t border-slate-800/50">
+        <div class="col-span-3 flex items-center gap-3 min-w-0">
+          <input type="color" value="${ea(tag.color)}" aria-label="رنگ ${ea(tag.name)}" onchange="updateTagColor('${tag.id}', this.value)" class="tag-swatch w-6 h-6 shrink-0 rounded-md cursor-pointer">
+          <span class="text-sm font-bold text-slate-200 truncate">${esc(tag.name)}</span>
+        </div>
+        <div class="col-span-2"><input type="text" inputmode="numeric" aria-label="هدف هفتگی ${ea(tag.name)} (ساعت)" placeholder="—" value="${g ? Math.round(g.weeklyMinutes / 60) : ''}" oninput="normalizeNumericInput(this)" onchange="setTagGoal('${tag.id}', (parseInt(toEnDigits(this.value))||0)*60)" class="${cell} font-black text-white"></div>
+        <div class="col-span-6"><input type="text" aria-label="چرا هدف ${ea(tag.name)} مهمه؟" ${g ? '' : 'disabled'} placeholder="${g ? 'چرا مهمه؟' : ''}" value="${ea(g ? g.reason : '')}" onchange="setTagGoalReason('${tag.id}', this.value)" class="${cell} text-slate-200 disabled:opacity-30"></div>
+        <div class="col-span-1 flex justify-end"><button type="button" onclick="deleteTag('${tag.id}')" aria-label="حذف ${ea(tag.name)}" class="w-8 h-8 rounded-lg text-slate-600 hover:text-rose-500 hover:bg-rose-500/10 transition-colors">${fa('trash-can', 'text-xs')}</button></div>
+      </div>`;
+  }).join('');
+  return `
+    <div class="bg-slate-950 border border-slate-800 rounded-3xl overflow-hidden">
+      ${state.tags.length ? `
+        <div class="grid grid-cols-12 gap-3 px-5 pt-4 pb-2 text-[10px] font-black text-slate-500">
+          <span class="col-span-3">تگ</span><span class="col-span-2">ساعت در هفته</span><span class="col-span-7">چرا این هدف مهمه؟</span>
+        </div>${rows}` : `<p class="text-[11px] text-slate-500 text-center py-6">هنوز تگی نساختی</p>`}
+      <div class="px-5 pb-5 ${state.tags.length ? 'pt-1' : ''}">
+        ${state.newTagOpen ? newTagRow().replace('mt-6 ', 'mt-3 ') : `<button type="button" onclick="state.newTagOpen=true; render(); focusEl('new-tag-name')" class="w-full mt-3 py-2.5 border-2 border-dashed border-slate-800 rounded-2xl text-[11px] font-black text-slate-600 hover:border-indigo-500/50 hover:text-indigo-400 transition-all">${fa('plus', 'mr-1')} افزودن تگ جدید</button>`}
+      </div>
+    </div>`;
+}
+// phone: a card a tag; the pen opens colour, goal and delete
+function tagListMobile(){
+  if(tasksLocked()) return vaultLockCard('کارها');
+  return `<div class="space-y-3">
+    ${state.tags.map(tag => { const g = state.tagGoals.find(x => x.tagId === tag.id); return `
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+        <div class="flex items-center justify-between ${g || state.tagEditOpen === tag.id ? 'mb-4' : ''}">
+          <div class="flex items-center gap-3"><div class="w-3 h-3 rounded-full" style="background-color:${ea(tag.color)}"></div><h4 class="text-xs font-bold text-slate-200">${esc(tag.name)}</h4></div>
+          <button type="button" onclick="toggleTagEdit('${tag.id}')" aria-label="ویرایش" class="${state.tagEditOpen === tag.id ? 'text-indigo-400' : 'text-slate-600'}">${fa(state.tagEditOpen === tag.id ? 'xmark' : 'pen', 'text-[10px]')}</button>
+        </div>
+        ${g && state.tagEditOpen !== tag.id ? `<div class="space-y-3"><div class="flex items-center justify-between"><span class="text-[10px] text-slate-500">هدف هفتگی:</span><span class="text-[10px] font-black text-indigo-400">${fd(g.weeklyMinutes)} دقیقه (${formatDuration(g.weeklyMinutes)})</span></div>${g.reason ? `<p class="text-[9px] text-slate-600 italic">"دلیل: ${esc(g.reason)}"</p>` : ''}</div>` : ''}
+        ${state.tagEditOpen === tag.id ? `
+          <div class="space-y-3">
+            <div class="grid grid-cols-3 gap-3">
+              <div class="space-y-1.5">${fieldLabel('رنگ')}<input type="color" value="${ea(tag.color)}" onchange="updateTagColor('${tag.id}', this.value)" class="w-full h-11 bg-slate-950 border border-slate-800 rounded-xl p-1"></div>
+              <div class="col-span-2 space-y-1.5">${fieldLabel('هدف هفتگی (ساعت)')}<input type="text" inputmode="numeric" placeholder="بدون هدف" value="${g ? Math.round(g.weeklyMinutes / 60) : ''}" oninput="normalizeNumericInput(this)" onchange="setTagGoal('${tag.id}', (parseInt(toEnDigits(this.value))||0)*60)" class="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs font-black text-white focus:outline-none"></div>
+            </div>
+            ${g ? `<div class="space-y-1.5">${fieldLabel('چرا این هدف مهمه؟')}<input type="text" value="${ea(g.reason)}" onchange="setTagGoalReason('${tag.id}', this.value)" class="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs text-slate-200 focus:outline-none"></div>` : ''}
+            <button type="button" onclick="state.tagEditOpen=null; deleteTag('${tag.id}')" class="w-full py-2.5 rounded-xl border border-slate-800 text-[10px] font-black text-rose-400">${fa('trash-can', 'ml-1')}حذف تگ</button>
+          </div>` : ''}
+      </div>`; }).join('')}
+    ${state.newTagOpen ? `<div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">${newTagRow().replace('mt-6 ', '')}</div>` : `<button type="button" onclick="state.newTagOpen=true; render(); focusEl('new-tag-name')" class="w-full py-3 bg-slate-950 border border-slate-800 rounded-xl text-[10px] font-black text-slate-500 border-dashed">+ افزودن تگ جدید</button>`}
+  </div>`;
+}
+
+/* ---------- اعلان‌ها ---------- */
+function notifySection(mob){
   const p = pushInfo();
+  if(mob) return `
+    <section id="notifications-settings">
+      <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">اطلاع‌رسانی</h3>
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+        <div class="p-4 flex items-center justify-between gap-4 border-b border-slate-800/50">
+          <div><p class="text-xs font-bold text-slate-200">اعلان‌های سیستم</p><p class="text-[9px] text-slate-500 leading-relaxed">${p.text}</p></div>
+          ${p.canToggle ? switchBtn(p.on, p.on ? 'disablePush()' : 'enablePush()', 'اعلان‌های سیستم') : ''}
+        </div>
+        <div class="p-4 flex items-center justify-between">
+          <p class="text-xs font-bold text-slate-200">وضعیت دسترسی</p>
+          <div class="flex items-center gap-3">${p.on ? `<button type="button" onclick="sendTestPush()" class="text-[9px] font-black text-indigo-400">اعلان آزمایشی</button>` : ''}<span class="text-[9px] font-black ${p.tone}">${p.status}</span></div>
+        </div>
+      </div>
+    </section>`;
+  return `
+    <section id="notifications" class="space-y-6">
+      <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('bell', 'text-rose-500')} تنظیمات اعلان‌ها</h3>
+      <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6 space-y-6">
+        <div class="flex items-center justify-between gap-6">
+          <div><p class="text-sm font-black text-slate-200">اعلان‌های مرورگر</p><p class="text-[10px] text-slate-600 leading-relaxed">${p.text}</p></div>
+          ${p.canToggle ? switchBtn(p.on, p.on ? 'disablePush()' : 'enablePush()', 'اعلان‌های مرورگر') : `<span class="w-10 h-5 switch-off rounded-full relative opacity-40 shrink-0"><span class="absolute right-1 top-1 w-3 h-3 bg-slate-400 rounded-full"></span></span>`}
+        </div>
+        <div class="flex items-center justify-between border-t border-slate-800/50 pt-6 gap-6">
+          <div><p class="text-sm font-black text-slate-200">وضعیت اعلان‌های گوشی</p><p class="text-[10px] text-slate-600">برای دریافت هشدار تسک‌ها، دسترسی اعلان مرورگر لازم است. وضعیت روی این دستگاه: <b class="${p.tone}">${p.status}</b></p></div>
+          ${p.on ? `<button type="button" ${state.pushStatus === 'busy' ? 'disabled' : ''} onclick="sendTestPush()" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl text-[10px] font-black shrink-0 disabled:opacity-50">ارسال اعلان آزمایشی</button>` : ''}
+        </div>
+      </div>
+    </section>`;
+}
+
+/* ---------- هوش مصنوعی‌های وصل (the group is this one section, so no heading of its own) ---------- */
+function aiSection(mob){
+  if(mob) return `
+    <section id="ai-settings">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 mb-3">${aiAccessBody()}</div>
+      <a href="./oauth-consent.html" class="w-full bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-10 h-10 shrink-0 bg-indigo-600/10 text-indigo-400 rounded-xl flex items-center justify-center">${fa('robot', 'text-sm')}</div>
+          <div class="text-right min-w-0">
+            <p class="text-xs font-black text-slate-200">وصل‌ها و تغییرها</p>
+            <p class="text-[10px] text-slate-500 mt-0.5">چی خونده و چی عوض کرده</p>
+          </div>
+        </div>
+        ${fa('chevron-left', 'text-[10px] text-slate-500 shrink-0')}
+      </a>
+    </section>`;
+  return `
+    <section id="ai-connections">
+      <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6">
+        ${aiAccessBody()}
+        <div class="flex items-center justify-between gap-6 border-t border-slate-800/50 pt-6 mt-4">
+          <div><p class="text-sm font-black text-slate-200">وصل‌ها و تغییرها</p><p class="text-[10px] text-slate-600 leading-relaxed">چی خونده و چی عوض کرده؛ هر تغییر با یه دکمه برمی‌گرده.</p></div>
+          <a href="./oauth-consent.html" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl text-[10px] font-black shrink-0">باز کن</a>
+        </div>
+      </div>
+    </section>`;
+}
+
+/* ---------- پشتیبان ---------- */
+function backupSection(mob){
   const busy = state.backupBusy ? 'disabled' : '';
-  const header = deskHeader({ icon:'gear', iconBox:'bg-slate-900 text-slate-400', title:'تنظیمات سیستم', sub:'شخصی‌سازی، مدیریت تگ‌ها و پشتیبان‌گیری' });
+  if(mob) return `
+    <section id="backup-settings">
+      <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">پشتیبان‌گیری و بازیابی</h3>
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-5">
+        <div class="flex items-center justify-between gap-3">
+          <div><p class="text-xs font-bold text-slate-200">آخرین نسخه پشتیبان</p><p class="text-[9px] ${backupOverdue() ? 'text-rose-400' : 'text-slate-500'}">${backupStatusText()}</p></div>
+          <button type="button" ${busy} onclick="downloadBackup()" class="bg-indigo-600/10 text-indigo-400 px-4 py-2 rounded-xl text-[9px] font-black border border-indigo-500/20 shrink-0 disabled:opacity-50">${state.backupBusy ? 'صبر کن…' : 'تهیهٔ پشتیبان'}</button>
+        </div>
+        <div class="pt-5 border-t border-slate-800/50 space-y-3">
+          <p class="text-[10px] font-black text-slate-600 uppercase tracking-widest">بازیابی داده‌ها</p>
+          ${state.restorePreview ? restorePanel() : `<button type="button" ${busy} onclick="pickRestoreFile()" class="w-full bg-slate-950 border border-slate-800 p-3 rounded-xl text-center"><p class="text-[10px] font-black text-white mb-1">${fa('upload', 'ml-1 text-emerald-400')}انتخاب فایل پشتیبان</p><p class="text-[8px] text-slate-600 leading-tight">بعد از انتخاب، بین ادغام و جایگزینی کامل انتخاب می‌کنی</p></button>`}
+          <p class="text-[8px] text-slate-500 italic px-1">نکته: قبل از بازیابی، یک نسخه پشتیبان خودکار برای بازگشت (واگرد) ایجاد می‌شود.</p>
+          ${backupList()}
+        </div>
+      </div>
+    </section>`;
+  return `
+    <section id="backup" class="space-y-6">
+      <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('shield-halved', 'text-emerald-500')} پشتیبان‌گیری و حساب کاربری</h3>
+      <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6 space-y-8">
+        <div class="grid grid-cols-2 gap-4">
+          <button type="button" ${busy} onclick="downloadBackup()" class="p-4 bg-slate-900 border border-slate-800 rounded-2xl hover:border-indigo-500/50 transition-all flex flex-col items-center gap-2 group disabled:opacity-50">
+            ${fa('download', 'text-indigo-400 text-lg group-hover:scale-110 transition-transform')}<span class="text-[11px] font-black text-white uppercase">${state.backupBusy ? 'صبر کن…' : 'خروجی کامل داده‌ها'}</span>
+          </button>
+          <button type="button" ${busy} onclick="pickRestoreFile()" class="p-4 bg-slate-900 border border-slate-800 rounded-2xl hover:border-emerald-500/50 transition-all flex flex-col items-center gap-2 group disabled:opacity-50">
+            ${fa('upload', 'text-emerald-400 text-lg group-hover:scale-110 transition-transform')}<span class="text-[11px] font-black text-white uppercase">وارد کردن نسخه پشتیبان</span>
+          </button>
+        </div>
+        <p class="text-[10px] text-slate-500 leading-relaxed">فایل پشتیبان همهٔ کارها، ایده‌ها (با عکس)، دستاوردها، پرامپت‌ها، اشتراک‌ها، خریدها و گزارش‌هاست. نسخهٔ دانلودشده رو جایی غیر از همین دستگاه نگه دار — اگه خود سرور از دست بره، فقط همین فایل می‌مونه.</p>
+        ${restorePanel()}
+        ${backupList()}
+        <div class="pt-8 border-t border-slate-800/50 flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <div class="w-2 h-2 ${backupOverdue() ? 'bg-rose-500' : 'bg-emerald-500'} rounded-full animate-pulse"></div>
+            <p class="text-[10px] text-slate-500 font-bold uppercase tracking-wider">وضعیت: ${backupStatusText()}${backupOverdue() ? ' — <span class="text-rose-400">وقتشه یه نسخهٔ تازه دانلود کنی</span>' : ''}</p>
+          </div>
+          <button type="button" onclick="signOut()" class="text-[10px] font-black text-rose-500 hover:text-rose-400 transition-colors uppercase tracking-widest">خروج از حساب کاربری</button>
+        </div>
+      </div>
+    </section>`;
+}
+
+// one group's sections; a group of one section hides that section's own heading (the tab or page names it)
+function settingsGroupBody(id, mob){
+  if(id === 'tags') return mob ? tagListMobile() : tagTableDesktop();
+  if(id === 'notify') return notifySection(mob) + streakSettingsSection(mob);
+  if(id === 'tv') return `<div class="settings-solo">${tvSettingsSection(mob)}</div>`;
+  if(id === 'security') return mfaSection(mob) + vaultSection(mob) + sessSection(mob);
+  if(id === 'ai') return aiSection(mob);
+  if(id === 'data') return reportSection(mob) + backupSection(mob);
+  return '';
+}
+const settingsTabLabel = (id, label) => id === 'data' && backupOverdue()
+  ? `${label}<span class="inline-block w-1.5 h-1.5 bg-rose-500 rounded-full mr-1.5 align-middle" title="مدتیه پشتیبان دانلود نکردی"></span>` : label;
+
+function renderSettingsDesktop(){
+  const group = settingsGroupNow() || 'tags';
+  const header = deskHeader({ icon:'gear', iconBox:'bg-slate-900 text-slate-400', title:'تنظیمات', sub:`<span dir="ltr">${esc(state.userEmail || '')}</span>`,
+    right: segTabs(SETTINGS_GROUPS.map(([id, label]) => [id, settingsTabLabel(id, label)]), group, id => `setSettingsGroup('${id}')`) });
   const body = `
     <div class="max-w-4xl mx-auto space-y-10">
-      <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6 flex items-center gap-4">
-        <div class="w-10 h-10 rounded-xl ring-2 ring-slate-800 bg-indigo-600/20 text-indigo-300 flex items-center justify-center text-sm font-black shrink-0" aria-hidden="true">${initialOf(state.userEmail)}</div>
-        <div class="min-w-0"><h3 class="text-sm font-black text-white mb-1 truncate" dir="ltr">${esc(state.userEmail || 'حساب شما')}</h3><p class="text-[10px] text-slate-500">حساب شخصی</p></div>
-      </div>
-      <section id="tags-goals" class="space-y-6">
-        <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('tags', 'text-indigo-500')} تگ‌ها و اهداف هفتگی</h3>
-        ${tasksLocked() ? vaultLockCard('کارها') : `<div class="bg-slate-950 border border-slate-800 rounded-3xl p-6">
-          <div class="space-y-4">
-            ${state.tags.map(tag => `
-              <div class="p-4 bg-slate-900/40 rounded-2xl border border-slate-800 group">
-                <div class="flex items-center justify-between">
-                  <div class="flex items-center gap-4">
-                    <div class="w-6 h-6 rounded-lg" style="background-color:${ea(tag.color)};box-shadow:0 0 10px ${ea(tag.color)}4d"></div>
-                    <div><p class="text-sm font-bold text-slate-200">${esc(tag.name)}</p><p class="text-[10px] text-slate-600">${tagGoalLine(tag)}</p></div>
-                  </div>
-                  <button type="button" onclick="toggleTagEdit('${tag.id}')" class="text-[10px] font-black ${state.tagEditOpen === tag.id ? 'text-indigo-400' : 'text-slate-500'} hover:text-white transition-colors">${state.tagEditOpen === tag.id ? 'بستن' : 'ویرایش'}</button>
-                </div>
-                ${state.tagEditOpen === tag.id ? tagEditBox(tag) : ''}
-              </div>`).join('') || `<p class="text-[11px] text-slate-500 text-center py-4">هنوز تگی نساختی</p>`}
-          </div>
-          ${state.newTagOpen ? newTagRow() : `<button type="button" onclick="state.newTagOpen=true; render(); focusEl('new-tag-name')" class="w-full mt-6 py-3 border-2 border-dashed border-slate-800 rounded-2xl text-[11px] font-black text-slate-600 hover:border-indigo-500/50 hover:text-indigo-400 transition-all">${fa('plus', 'mr-1')} افزودن تگ جدید</button>`}
-        </div>`}
-      </section>
-      <section id="notifications" class="space-y-6">
-        <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('bell', 'text-rose-500')} تنظیمات اعلان‌ها</h3>
-        <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6 space-y-6">
-          <div class="flex items-center justify-between gap-6">
-            <div><p class="text-sm font-black text-slate-200">اعلان‌های مرورگر</p><p class="text-[10px] text-slate-600 leading-relaxed">${p.text}</p></div>
-            ${p.canToggle ? switchBtn(p.on, p.on ? 'disablePush()' : 'enablePush()', 'اعلان‌های مرورگر') : `<span class="w-10 h-5 switch-off rounded-full relative opacity-40 shrink-0"><span class="absolute right-1 top-1 w-3 h-3 bg-slate-400 rounded-full"></span></span>`}
-          </div>
-          <div class="flex items-center justify-between border-t border-slate-800/50 pt-6 gap-6">
-            <div><p class="text-sm font-black text-slate-200">وضعیت اعلان‌های گوشی</p><p class="text-[10px] text-slate-600">برای دریافت هشدار تسک‌ها، دسترسی اعلان مرورگر لازم است. وضعیت روی این دستگاه: <b class="${p.tone}">${p.status}</b></p></div>
-            ${p.on ? `<button type="button" ${state.pushStatus === 'busy' ? 'disabled' : ''} onclick="sendTestPush()" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl text-[10px] font-black shrink-0 disabled:opacity-50">ارسال اعلان آزمایشی</button>` : ''}
-          </div>
-        </div>
-      </section>
-      ${streakSettingsSection(false)}
-      ${tvSettingsSection(false)}
-      ${mfaSection(false)}
-      ${vaultSection(false)}
-      ${sessSection(false)}
-      <section id="ai-connections" class="space-y-6">
-        <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('robot', 'text-indigo-500')} هوش مصنوعی‌های وصل</h3>
-        <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6">
-          ${aiAccessBody()}
-          <div class="flex items-center justify-between gap-6 border-t border-slate-800/50 pt-6 mt-4">
-            <div><p class="text-sm font-black text-slate-200">وصل‌ها و تغییرها</p><p class="text-[10px] text-slate-600 leading-relaxed">چی خونده و چی عوض کرده؛ هر تغییر با یه دکمه برمی‌گرده.</p></div>
-            <a href="./oauth-consent.html" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl text-[10px] font-black shrink-0">باز کن</a>
-          </div>
-        </div>
-      </section>
-      ${reportSection(false)}
-      <section id="backup" class="space-y-6">
-        <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('shield-halved', 'text-emerald-500')} پشتیبان‌گیری و حساب کاربری</h3>
-        <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6 space-y-8">
-          <div class="grid grid-cols-2 gap-4">
-            <button type="button" ${busy} onclick="downloadBackup()" class="p-4 bg-slate-900 border border-slate-800 rounded-2xl hover:border-indigo-500/50 transition-all flex flex-col items-center gap-2 group disabled:opacity-50">
-              ${fa('download', 'text-indigo-400 text-lg group-hover:scale-110 transition-transform')}<span class="text-[11px] font-black text-white uppercase">${state.backupBusy ? 'صبر کن…' : 'خروجی کامل داده‌ها'}</span>
-            </button>
-            <button type="button" ${busy} onclick="pickRestoreFile()" class="p-4 bg-slate-900 border border-slate-800 rounded-2xl hover:border-emerald-500/50 transition-all flex flex-col items-center gap-2 group disabled:opacity-50">
-              ${fa('upload', 'text-emerald-400 text-lg group-hover:scale-110 transition-transform')}<span class="text-[11px] font-black text-white uppercase">وارد کردن نسخه پشتیبان</span>
-            </button>
-          </div>
-          <p class="text-[10px] text-slate-500 leading-relaxed">فایل پشتیبان همهٔ کارها، ایده‌ها (با عکس)، دستاوردها، پرامپت‌ها، اشتراک‌ها، خریدها و گزارش‌هاست. نسخهٔ دانلودشده رو جایی غیر از همین دستگاه نگه دار — اگه خود سرور از دست بره، فقط همین فایل می‌مونه.</p>
-          ${restorePanel()}
-          ${backupList()}
-          <div class="pt-8 border-t border-slate-800/50 flex items-center justify-between">
-            <div class="flex items-center gap-3">
-              <div class="w-2 h-2 ${backupOverdue() ? 'bg-rose-500' : 'bg-emerald-500'} rounded-full animate-pulse"></div>
-              <p class="text-[10px] text-slate-500 font-bold uppercase tracking-wider">وضعیت: ${backupStatusText()}${backupOverdue() ? ' — <span class="text-rose-400">وقتشه یه نسخهٔ تازه دانلود کنی</span>' : ''}</p>
-            </div>
-            <button type="button" onclick="signOut()" class="text-[10px] font-black text-rose-500 hover:text-rose-400 transition-colors uppercase tracking-widest">خروج از حساب کاربری</button>
-          </div>
-        </div>
-      </section>
+      ${settingsGroupBody(group, false)}
       ${versionLine()}
     </div>`;
   return deskMain({ header, body });
 }
-/* phone: the tag list is long, so it folds into one card — the tags' colours,
-   how many there are and how many carry a weekly goal — and opens on tap */
-function tagManagerSummary(){
-  const open = state.tagManagerOpen;
-  const goals = state.tags.filter(t => state.tagGoals.some(g => g.tagId === t.id)).length;
-  const dots = state.tags.slice(0, 6).map(t => `<span class="w-3 h-3 rounded-full ring-2 ring-slate-900 -ml-1" style="background-color:${ea(t.color)}"></span>`).join('');
-  return `
-    <button type="button" onclick="toggleTagManager()" aria-expanded="${open}" class="w-full bg-slate-900 border ${open ? 'border-indigo-500/20' : 'border-slate-800'} rounded-2xl p-4 flex items-center justify-between gap-3 transition-colors">
-      <div class="flex items-center gap-3 min-w-0">
-        <div class="w-10 h-10 shrink-0 bg-indigo-600/10 text-indigo-400 rounded-xl flex items-center justify-center">${fa('tags', 'text-sm')}</div>
-        <div class="text-right min-w-0">
-          <p class="text-xs font-black text-slate-200">${fd(state.tags.length)} تگ</p>
-          <p class="text-[10px] text-slate-500 mt-0.5">${goals ? `${fd(goals)} تگ با هدف هفتگی` : 'هنوز هدف هفتگی نذاشتی'}</p>
-        </div>
-      </div>
-      <div class="flex items-center gap-3 shrink-0">
-        ${open ? '' : `<div class="flex items-center pl-1" aria-hidden="true">${dots}</div>`}
-        ${fa(open ? 'chevron-up' : 'chevron-down', 'text-[10px] text-slate-500')}
-      </div>
-    </button>`;
-}
+
 function renderSettingsMobile(){
-  const p = pushInfo();
-  const busy = state.backupBusy ? 'disabled' : '';
+  const group = settingsGroupNow();
+  if(group){
+    const [, label] = SETTINGS_GROUPS.find(([id]) => id === group);
+    return `
+      ${mobHeader(`<div class="flex items-center gap-3">${mobIconBtn('arrow-right', 'setSettingsGroup(null)', 'بازگشت')}<h1 class="text-lg font-black text-white">${label}</h1></div>`)}
+      <main class="safe-area-bottom p-4">
+        <div class="space-y-6 pb-10">
+          ${renderStatusBars()}
+          ${settingsGroupBody(group, true)}
+        </div>
+      </main>`;
+  }
   return `
     ${mobHeader(mobTitle('تنظیمات'), `<div class="w-9 h-9 rounded-xl ring-2 ring-slate-800 bg-indigo-600/20 text-indigo-300 flex items-center justify-center text-sm font-black" aria-hidden="true">${initialOf(state.userEmail)}</div>`)}
     <main class="safe-area-bottom p-4">
@@ -328,78 +433,18 @@ function renderSettingsMobile(){
         <div class="bg-slate-900 border border-slate-800 rounded-3xl p-5 flex items-center justify-between">
           <div class="min-w-0"><h3 class="text-sm font-black text-white mb-1 truncate" dir="ltr">${esc(state.userEmail || 'حساب شما')}</h3><p class="text-[10px] text-slate-500">حساب شخصی</p></div>
         </div>
-        <section id="tags-settings">
-          <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">مدیریت تگ‌ها و اهداف</h3>
-          ${tasksLocked() ? vaultLockCard('کارها') : tagManagerSummary()}
-          ${state.tagManagerOpen && !tasksLocked() ? `<div class="space-y-3 mt-3">
-            ${state.tags.map(tag => { const g = state.tagGoals.find(x => x.tagId === tag.id); return `
-              <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-                <div class="flex items-center justify-between ${g || state.tagEditOpen === tag.id ? 'mb-4' : ''}">
-                  <div class="flex items-center gap-3"><div class="w-3 h-3 rounded-full" style="background-color:${ea(tag.color)}"></div><h4 class="text-xs font-bold text-slate-200">${esc(tag.name)}</h4></div>
-                  <button type="button" onclick="toggleTagEdit('${tag.id}')" aria-label="ویرایش" class="${state.tagEditOpen === tag.id ? 'text-indigo-400' : 'text-slate-600'}">${fa(state.tagEditOpen === tag.id ? 'xmark' : 'pen', 'text-[10px]')}</button>
-                </div>
-                ${g && state.tagEditOpen !== tag.id ? `<div class="space-y-3"><div class="flex items-center justify-between"><span class="text-[10px] text-slate-500">هدف هفتگی:</span><span class="text-[10px] font-black text-indigo-400">${fd(g.weeklyMinutes)} دقیقه (${formatDuration(g.weeklyMinutes)})</span></div>${g.reason ? `<p class="text-[9px] text-slate-600 italic">"دلیل: ${esc(g.reason)}"</p>` : ''}</div>` : ''}
-                ${state.tagEditOpen === tag.id ? `
-                  <div class="space-y-3">
-                    <div class="grid grid-cols-3 gap-3">
-                      <div class="space-y-1.5">${fieldLabel('رنگ')}<input type="color" value="${ea(tag.color)}" onchange="updateTagColor('${tag.id}', this.value)" class="w-full h-11 bg-slate-950 border border-slate-800 rounded-xl p-1"></div>
-                      <div class="col-span-2 space-y-1.5">${fieldLabel('هدف هفتگی (ساعت)')}<input type="text" inputmode="numeric" placeholder="بدون هدف" value="${g ? Math.round(g.weeklyMinutes / 60) : ''}" oninput="normalizeNumericInput(this)" onchange="setTagGoal('${tag.id}', (parseInt(toEnDigits(this.value))||0)*60)" class="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs font-black text-white focus:outline-none"></div>
-                    </div>
-                    ${g ? `<div class="space-y-1.5">${fieldLabel('چرا این هدف مهمه؟')}<input type="text" value="${ea(g.reason)}" onchange="setTagGoalReason('${tag.id}', this.value)" class="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs text-slate-200 focus:outline-none"></div>` : ''}
-                    <button type="button" onclick="state.tagEditOpen=null; deleteTag('${tag.id}')" class="w-full py-2.5 rounded-xl border border-slate-800 text-[10px] font-black text-rose-400">${fa('trash-can', 'ml-1')}حذف تگ</button>
-                  </div>` : ''}
-              </div>`; }).join('')}
-            ${state.newTagOpen ? `<div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">${newTagRow().replace('mt-6 ', '')}</div>` : `<button type="button" onclick="state.newTagOpen=true; render(); focusEl('new-tag-name')" class="w-full py-3 bg-slate-950 border border-slate-800 rounded-xl text-[10px] font-black text-slate-500 border-dashed">+ افزودن تگ جدید</button>`}
-          </div>` : ''}
-        </section>
-        <section id="notifications-settings">
-          <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">اطلاع‌رسانی</h3>
-          <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-            <div class="p-4 flex items-center justify-between gap-4 border-b border-slate-800/50">
-              <div><p class="text-xs font-bold text-slate-200">اعلان‌های سیستم</p><p class="text-[9px] text-slate-500 leading-relaxed">${p.text}</p></div>
-              ${p.canToggle ? switchBtn(p.on, p.on ? 'disablePush()' : 'enablePush()', 'اعلان‌های سیستم') : ''}
-            </div>
-            <div class="p-4 flex items-center justify-between">
-              <p class="text-xs font-bold text-slate-200">وضعیت دسترسی</p>
-              <div class="flex items-center gap-3">${p.on ? `<button type="button" onclick="sendTestPush()" class="text-[9px] font-black text-indigo-400">اعلان آزمایشی</button>` : ''}<span class="text-[9px] font-black ${p.tone}">${p.status}</span></div>
-            </div>
-          </div>
-        </section>
-        ${streakSettingsSection(true)}
-        ${tvSettingsSection(true)}
-        ${mfaSection(true)}
-        ${vaultSection(true)}
-        ${sessSection(true)}
-        <section id="ai-settings">
-          <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">هوش مصنوعی‌های وصل</h3>
-          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 mb-3">${aiAccessBody()}</div>
-          <a href="./oauth-consent.html" class="w-full bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center justify-between gap-3">
-            <div class="flex items-center gap-3 min-w-0">
-              <div class="w-10 h-10 shrink-0 bg-indigo-600/10 text-indigo-400 rounded-xl flex items-center justify-center">${fa('robot', 'text-sm')}</div>
-              <div class="text-right min-w-0">
-                <p class="text-xs font-black text-slate-200">وصل‌ها و تغییرها</p>
-                <p class="text-[10px] text-slate-500 mt-0.5">چی خونده و چی عوض کرده</p>
+        <nav class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+          ${SETTINGS_GROUPS.map(([id, label, icon], i) => { const note = settingsGroupNote(id), warn = id === 'data' && backupOverdue(); return `
+            <button type="button" onclick="setSettingsGroup('${id}')" class="w-full p-4 flex items-center gap-3 text-right ${i ? 'border-t border-slate-800/50' : ''}">
+              <div class="w-10 h-10 shrink-0 bg-indigo-600/10 text-indigo-400 rounded-xl flex items-center justify-center">${fa(icon, 'text-sm')}</div>
+              <div class="min-w-0 flex-1">
+                <p class="text-xs font-black text-slate-200">${label}</p>
+                ${note ? `<p class="text-[10px] ${warn ? 'text-rose-400' : 'text-slate-500'} mt-0.5 truncate">${note}</p>` : ''}
               </div>
-            </div>
-            ${fa('chevron-left', 'text-[10px] text-slate-500 shrink-0')}
-          </a>
-        </section>
-        ${reportSection(true)}
-        <section id="backup-settings">
-          <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">پشتیبان‌گیری و بازیابی</h3>
-          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-5">
-            <div class="flex items-center justify-between gap-3">
-              <div><p class="text-xs font-bold text-slate-200">آخرین نسخه پشتیبان</p><p class="text-[9px] ${backupOverdue() ? 'text-rose-400' : 'text-slate-500'}">${backupStatusText()}</p></div>
-              <button type="button" ${busy} onclick="downloadBackup()" class="bg-indigo-600/10 text-indigo-400 px-4 py-2 rounded-xl text-[9px] font-black border border-indigo-500/20 shrink-0 disabled:opacity-50">${state.backupBusy ? 'صبر کن…' : 'تهیهٔ پشتیبان'}</button>
-            </div>
-            <div class="pt-5 border-t border-slate-800/50 space-y-3">
-              <p class="text-[10px] font-black text-slate-600 uppercase tracking-widest">بازیابی داده‌ها</p>
-              ${state.restorePreview ? restorePanel() : `<button type="button" ${busy} onclick="pickRestoreFile()" class="w-full bg-slate-950 border border-slate-800 p-3 rounded-xl text-center"><p class="text-[10px] font-black text-white mb-1">${fa('upload', 'ml-1 text-emerald-400')}انتخاب فایل پشتیبان</p><p class="text-[8px] text-slate-600 leading-tight">بعد از انتخاب، بین ادغام و جایگزینی کامل انتخاب می‌کنی</p></button>`}
-              <p class="text-[8px] text-slate-500 italic px-1">نکته: قبل از بازیابی، یک نسخه پشتیبان خودکار برای بازگشت (واگرد) ایجاد می‌شود.</p>
-              ${backupList()}
-            </div>
-          </div>
-        </section>
+              ${warn ? `<span class="w-2 h-2 bg-rose-500 rounded-full shrink-0" aria-hidden="true"></span>` : ''}
+              ${fa('chevron-left', 'text-[10px] text-slate-500 shrink-0')}
+            </button>`; }).join('')}
+        </nav>
         <div class="pt-4 pb-10 space-y-3">
           <button type="button" onclick="signOut()" class="w-full py-4 bg-slate-900 border border-slate-800 rounded-2xl text-xs font-black text-slate-400">خروج از حساب کاربری</button>
           ${versionLine()}

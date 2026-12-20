@@ -795,7 +795,7 @@ function briefSections({ quiet = true } = {}){
     if(sk.streak) mind.push({ icon:'fire', tone:'text-amber-500', text:`زنجیره ${fd(sk.streak)} روزه`, sub: sk.atRisk ? 'امروز هنوز کاری تموم نکردی' : 'امروز ثبت شد', subTone: sk.atRisk ? 'text-amber-400' : '', go:'openStreakPanel()' });
     if(backupOverdue()){
       const last = lastBackupDownload();
-      mind.push({ icon:'cloud-arrow-down', tone:'text-rose-400', text: last ? `${fd(backupDaysAgo(last.createdAt))} روزه پشتیبان دانلود نکردی` : 'هنوز پشتیبان دانلود نکردی', sub:'تنظیمات ← پشتیبان', go:"navigateTo('settings')" });
+      mind.push({ icon:'cloud-arrow-down', tone:'text-rose-400', text: last ? `${fd(backupDaysAgo(last.createdAt))} روزه پشتیبان دانلود نکردی` : 'هنوز پشتیبان دانلود نکردی', sub:'تنظیمات ← پشتیبان', go:"openSettings('data')" });
     }
   }
   return [['امروز', day], ['سررسیدها', dated], ['یادت باشه', mind]].filter(([, rows]) => rows.length).map(([label, rows]) => ({ label, rows }));

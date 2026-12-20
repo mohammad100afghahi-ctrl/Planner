@@ -224,3 +224,11 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 /* «پروژه‌ها»: the «کپی برای AI» bar floats over the cards, so it stays solid
    (no bg-slate class, so the skin's card rule leaves it alone) */
 .project-bar { background-color: rgb(var(--c-slate-900)); border-color: rgb(var(--c-indigo-500) / .35); }
+
+/* settings: a group of one section — the tab or the phone page already names it */
+.settings-solo > section > h3:first-child { display: none; }
+/* settings' tag table: the colour input as a plain swatch */
+.tag-swatch { padding: 0; border: 0; background: none; -webkit-appearance: none; appearance: none; }
+.tag-swatch::-webkit-color-swatch-wrapper { padding: 0; }
+.tag-swatch::-webkit-color-swatch { border: 0; border-radius: 6px; }
+.tag-swatch::-moz-color-swatch { border: 0; border-radius: 6px; }
