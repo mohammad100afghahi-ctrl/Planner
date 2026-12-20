@@ -321,3 +321,31 @@ begin
       using ((select private.not_ai())) with check ((select private.not_ai()))', t);
   end loop;
 end $$;
+
+-- ============================================================
+--  Part 5 (2026-12-20, migration vault_finance): مالی — خریدها و اشتراک‌ها.
+--  Locked: purchases title/price, subscriptions name/note. price becomes
+--  text so the amount travels sealed too (the page turns it back into a
+--  number). Plain: priority, bought, cycle, next_renewal, notify_days_before,
+--  active — send-push picks the renewal day from them and puts the name it
+--  can't read in the push sealed (the phone opens it, sw.js).
+-- ============================================================
+alter table public.purchases alter column price type text using price::text;
+
+do $$
+declare
+  t text;
+  spec text[][] := array[['purchases', 'title, price'], ['subscriptions', 'name, note']];
+  i int;
+begin
+  for i in 1 .. array_length(spec, 1) loop
+    t := spec[i][1];
+    execute format('drop trigger if exists vault_guard on public.%I', t);
+    execute format('create trigger vault_guard before insert or update on public.%I for each row execute function private.vault_guard(%s)',
+      t, (select string_agg(quote_literal(trim(c)), ', ') from unnest(string_to_array(spec[i][2], ',')) c));
+    execute format('drop policy if exists "ai only via mcp" on public.%I', t);
+    execute format('drop policy if exists "no ai" on public.%I', t);
+    execute format('create policy "no ai" on public.%I as restrictive for all to authenticated
+      using ((select private.not_ai())) with check ((select private.not_ai()))', t);
+  end loop;
+end $$;

@@ -27,7 +27,7 @@
   "project_items": ["kind", "stage", "body", "note"],
   "projects": ["name", "color"],
   "prompts": ["title", "body", "category", "note"],
-  "purchases": ["title", "priority"],
+  "purchases": ["title", "priority", "price"],
   "push_subscriptions": ["endpoint", "p256dh", "auth", "user_agent"],
   "recurring_templates": ["title", "priority", "notes"],
   "reminders": ["title", "kind", "note"],

@@ -129,17 +129,7 @@ const SECTIONS: Record<string, Section> = {
     children: [{ table: "recurring_template_tags", fk: "template_id" }],
     refs: [{ table: "tasks", fk: "recurring_template_id" }],
   },
-  purchases: {
-    table: "purchases", label: "خریدها", key: "id", order: ["created_at", false], search: ["title"],
-    about: "Shopping list.",
-    fields: { title: "text, required", priority: PRIORITY, price: "number (toman)", bought: "boolean", bought_at: "timestamp (auto when bought changes)" },
-  },
-  subscriptions: {
-    table: "subscriptions", label: "اشتراک‌ها", key: "id", order: ["next_renewal", true], search: ["name", "note"],
-    about: "Paid subscriptions and their renewal dates.",
-    fields: { name: "text, required", cycle: "'monthly' | 'bimonthly' | 'quarterly' | 'semiannual' | 'yearly' | 'once' (ends on next_renewal, no renewal) | 'lifetime' (paid once, never ends; next_renewal is always null)", next_renewal: "YYYY-MM-DD", active: "boolean", notify_days_before: "integer", note: "text" },
-  },
-  // locked (صندوق رمزدار, docs/security.md): «مادر», «تونستم» (wins), ideas, prompts, projects — no AI reads or writes them;
+  // locked (صندوق رمزدار, docs/security.md): «مادر», «تونستم» (wins), ideas, prompts, projects, purchases, subscriptions — no AI reads or writes them;
   // the tables say «no ai» too
   home_repairs: {
     table: "home_repairs", label: "تعمیرات خونه", key: "id", order: ["created_at", false], search: ["title", "room", "note", "trade"],
@@ -398,7 +388,6 @@ async function updateRows(j: Journal, name: string, ids: string[], changesIn: Re
   const tagNames = (changesIn as any)?.tags;
   const now = new Date().toISOString();
   if (name === "tasks" && "done" in changes && !("completed_at" in changes)) changes.completed_at = changes.done ? now : null;
-  if (name === "purchases" && "bought" in changes && !("bought_at" in changes)) changes.bought_at = changes.bought ? now : null;
   if (name === "english_chunks" && "done" in changes && !("done_at" in changes)) changes.done_at = changes.done ? now : null;
   if (name === "home_repairs" && "status" in changes && !("done_at" in changes)) changes.done_at = changes.status === "done" ? now : null;
 
@@ -616,16 +605,14 @@ async function undoChanges(sb: SupabaseClient, changeIds: unknown, client: strin
 async function today(sb: SupabaseClient, day?: string) {
   const d = day || todayKey();
   const soon = addDays(d, 14);
-  const [tasksDay, overdue, unscheduled, reminders, subs, repairs, upkeep, chunks, purchases, weekly] = await Promise.all([
+  const [tasksDay, overdue, unscheduled, reminders, repairs, upkeep, chunks, weekly] = await Promise.all([
     sb.from("tasks").select("*").eq("date", d).is("shelved_at", null).order("done").order("priority"),
     sb.from("tasks").select("id,title,date,priority,duration_min").lt("date", d).eq("done", false).is("shelved_at", null).order("date"),
     sb.from("tasks").select("id,title,priority,duration_min", { count: "exact" }).is("date", null).eq("done", false).is("shelved_at", null).order("priority").limit(15),
     sb.from("tasks").select("id,title,reminder_at,reminder_kind,date").eq("done", false).is("shelved_at", null).gte("reminder_at", startOfLocalDayUTC(d)).lt("reminder_at", startOfLocalDayUTC(addDays(d, 8))).order("reminder_at"),
-    sb.from("subscriptions").select("id,name,cycle,next_renewal").eq("active", true).lte("next_renewal", soon).order("next_renewal"),
     sb.from("home_repairs").select("id,title,room,urgency,status").neq("status", "done").order("created_at"),
     sb.from("home_maintenance").select("id,title,room,next_due").lte("next_due", soon).order("next_due"),
     sb.from("english_chunks").select("id,title,minutes,done,homework_id").eq("day", d).order("position"),
-    sb.from("purchases").select("id,title,priority,price").eq("bought", false).eq("priority", "high"),
     sb.from("recurring_templates").select("id,title,weekdays,active,reminder_time,reminder_days_before").eq("active", true),
   ]);
   const templates = must(weekly, "weekly tasks") as any[];
@@ -649,11 +636,9 @@ async function today(sb: SupabaseClient, day?: string) {
     unscheduled: { count: unscheduled.count, top: must(unscheduled, "unscheduled") },
     reminders_next_7_days: (must(reminders, "reminders") as any[]).map((r) => ({ ...r, reminder_local: localLabel(r.reminder_at) })),
     weekly_next_7_days: comingTurns(templates, made, d, 8),
-    subscriptions_renewing_14_days: must(subs, "subscriptions"),
     open_home_repairs: must(repairs, "repairs"),
     home_upkeep_due_14_days: must(upkeep, "upkeep"),
     english_today: must(chunks, "english"),
-    high_priority_purchases: must(purchases, "purchases"),
   };
 }
 
@@ -721,7 +706,7 @@ const sectionEnum = { type: "string", enum: SECTION_NAMES };
 const TOOLS = [
   {
     name: "get_today",
-    description: "Snapshot of a day in مدار (default: today in the user's timezone): that day's tasks with subtasks/tags, overdue tasks, unscheduled backlog, reminders in the next week, weekly tasks coming up (they have no task row until their day), renewals, open home repairs, upkeep due, English homework pieces, top purchases. Start here for «what's on my plate».",
+    description: "Snapshot of a day in مدار (default: today in the user's timezone): that day's tasks with subtasks/tags, overdue tasks, unscheduled backlog, reminders in the next week, weekly tasks coming up (they have no task row until their day), open home repairs, upkeep due, English homework pieces. Start here for «what's on my plate».",
     inputSchema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD, default today" } } },
     annotations: { readOnlyHint: true },
   },
@@ -752,12 +737,12 @@ const TOOLS = [
   },
   {
     name: "create",
-    description: "Add rows to a section, e.g. new tasks (with tags by name and subtasks), purchases, repairs. For one-row settings sections it saves the settings. Returns the created rows with their ids. A reminder is a task with date and reminder_at, e.g. {title, date: '2026-12-19', reminder_at: '2026-12-19T19:30:00+03:00'}; a recurring_template is only for something that repeats every week.",
+    description: "Add rows to a section, e.g. new tasks (with tags by name and subtasks), repairs. For one-row settings sections it saves the settings. Returns the created rows with their ids. A reminder is a task with date and reminder_at, e.g. {title, date: '2026-12-19', reminder_at: '2026-12-19T19:30:00+03:00'}; a recurring_template is only for something that repeats every week.",
     inputSchema: { type: "object", required: ["section", "records"], properties: { section: sectionEnum, records: { type: "array", items: { type: "object" } } } },
   },
   {
     name: "update",
-    description: "Change rows. ids: the rows' ids (for english_practice and english_misses the day, for tag_goals the tag_id; omit for one-row settings sections). changes: the fields to set. Side effects match the app: tasks done → completed_at, subtasks and linked repair/upkeep; tasks date → logged as postponement; purchases bought → bought_at; repairs status done → linked task; tags: [names] replaces tags.",
+    description: "Change rows. ids: the rows' ids (for english_practice and english_misses the day, for tag_goals the tag_id; omit for one-row settings sections). changes: the fields to set. Side effects match the app: tasks done → completed_at, subtasks and linked repair/upkeep; tasks date → logged as postponement; repairs status done → linked task; tags: [names] replaces tags.",
     inputSchema: {
       type: "object", required: ["section", "changes"],
       properties: { section: sectionEnum, ids: { type: "array", items: { type: "string" } }, changes: { type: "object" } },

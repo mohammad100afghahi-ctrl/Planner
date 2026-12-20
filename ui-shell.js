@@ -767,8 +767,8 @@ function renderOverlays(){
     // on the tasks page the desktop editor is part of the page, not a drawer
     state.taskEditor && (!desk || state.view !== 'tasks') ? renderTaskEditor() : '',
     state.recurringEditor ? renderRecurringEditorModal() : '',
-    state.subscriptionEditor ? renderSubscriptionEditorModal() : '',
-    state.purchaseEditor ? renderPurchaseEditorModal() : '',
+    state.subscriptionEditor && !vaultHides('subscriptions') ? renderSubscriptionEditorModal() : '',
+    state.purchaseEditor && !vaultHides('purchases') ? renderPurchaseEditorModal() : '',
     state.newPurchaseOpen ? renderNewPurchaseModal() : '',
     state.ideaEditor && !vaultHides('ideas') ? renderIdeaEditorModal() : '',
     projectOverlays(),

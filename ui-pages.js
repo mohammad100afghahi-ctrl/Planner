@@ -993,6 +993,9 @@ function boughtItemDesk(p){
     </div>`;
 }
 function renderPurchasesDesktop(){
+  if(vaultHides('purchases')) return deskMain({
+    header: deskHeader({ icon:'cart-shopping', title:'لیست خریدها', sub:'مدیریت کالاهای مورد نیاز و خریداری شده' }),
+    body: `<div class="pt-8">${vaultLockCard('خریدها')}</div>` });
   const pending = sortPurchases(state.purchases.filter(p => !p.bought));
   const bought = sortPurchases(state.purchases.filter(p => p.bought));
   const recent = state.purchases.filter(p => p.bought && p.boughtAt && Date.now() - new Date(p.boughtAt).getTime() < 30 * 86400000).sort((a, b) => b.boughtAt.localeCompare(a.boughtAt));
@@ -1057,6 +1060,9 @@ function renderPurchasesDesktop(){
 const PURCHASE_SORT_CYCLE = { priority:'cheapest', cheapest:'priciest', priciest:'default', default:'priority' };
 const PURCHASE_SORT_LABEL = { priority:'اولویت‌بندی شده', cheapest:'ارزان‌ترین اول', priciest:'گران‌ترین اول', default:'جدیدترین اول' };
 function renderPurchasesMobile(){
+  if(vaultHides('purchases')) return `
+    ${mobHeader(mobTitle('خریدها'))}
+    <div class="p-4">${vaultLockCard('خریدها')}</div>`;
   const pending = sortPurchases(state.purchases.filter(p => !p.bought));
   const bought = state.purchases.filter(p => p.bought).sort((a, b) => (b.boughtAt || '').localeCompare(a.boughtAt || ''));
   const total = pending.reduce((s, p) => s + (p.price || 0), 0);
@@ -1182,6 +1188,9 @@ function subCardDesk(sub){
     </div>`;
 }
 function renderSubscriptionsDesktop(){
+  if(vaultHides('subscriptions')) return deskMain({
+    header: deskHeader({ icon:'credit-card', title:'اشتراک‌ها', sub:'پیگیری و مدیریت تمدید سرویس‌ها' }),
+    body: `<div class="pt-8">${vaultLockCard('اشتراک‌ها')}</div>` });
   const subs = state.subscriptions || [];
   const active = subs.filter(s => s.active), inactive = subs.filter(s => !s.active);
   const alerts = active.filter(s => ['due', 'overdue'].includes(subState(s)));
@@ -1209,6 +1218,9 @@ function renderSubscriptionsDesktop(){
   return deskMain({ header, body, fab: deskFab('openSubscriptionEditor(null)', 'indigo', 'اشتراک تازه') });
 }
 function renderSubscriptionsMobile(){
+  if(vaultHides('subscriptions')) return `
+    ${mobHeader(mobTitle('اشتراک‌ها'))}
+    <div class="p-4">${vaultLockCard('اشتراک‌ها')}</div>`;
   const subs = state.subscriptions || [];
   const alerts = subs.filter(s => s.active && ['due', 'overdue'].includes(subState(s)));
   const order = s => !s.active ? 3 : ({ overdue:0, due:1 }[subState(s)] ?? 2);

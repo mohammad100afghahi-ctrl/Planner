@@ -107,6 +107,14 @@ function subLabel(n: number, once = false): string {
    key this device keeps (aad says which table:column:id it was sealed for). A phone without the key
    shows `or`, cut to `max` characters like clip(). */
 type Sealed = { aad: string; v: string; max: number; or: string };
+/* A locked column (صندوق رمزدار) goes in the push as it is on the server: a {{sealed:N}} the phone fills
+   with the text opened by its own key (sw.js openSealed), or with `or` where it can't. Plain text is cut here. */
+function sealedText(list: Sealed[], text: string, aad: string, max: number, or: string): string {
+  const t = String(text || "");
+  if (!t.startsWith("v1:")) return clip(t, max);
+  list.push({ aad, v: t, max, or });
+  return `{{sealed:${list.length - 1}}}`;
+}
 type Payload = { title: string; body: string; tag: string; silent?: boolean; view?: string; at?: number; sealed?: Sealed[] }; // view: the page a tap opens; at: a task reminder's time
 
 /* «مادر»: on the chosen weekdays, one consideration for Mom. Same count
@@ -439,6 +447,7 @@ async function digestFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
      unrenewed recurring one, it is a row of «بریف». A one-time (cycle "once")
      subscription that has ended is never mentioned again. */
   const subNotes: Payload[] = [];
+  const sealed: Sealed[] = []; // the morning digest's
   const renewals = (subs.data || [])
     .map((s: any) => ({ s, n: daysUntil(s.next_renewal, today), lead: s.notify_days_before ?? 3, once: s.cycle === "once" }))
     .filter(({ n, lead, once }) => n <= lead && !(once && n < 0))
@@ -446,13 +455,15 @@ async function digestFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
       const { s, n, lead, once } = x;
       if (n !== lead) return { ...x, pushed: false };
       const when = n === 0 ? "" : ` (${gregFa(s.next_renewal)})`;
+      const own: Sealed[] = [];
       subNotes.push({
-        title: `${once ? "پایان" : "تمدید"} ${clip(s.name, 40)}`,
+        title: `${once ? "پایان" : "تمدید"} ${sealedText(own, s.name, `subscriptions:name:${s.id}`, 40, "یه اشتراک")}`,
         body: once
           ? `${subLabel(n, true)}${when}.${n === 0 ? " اگه ادامه نمی‌دی، کنارش بذار." : ""}`
           : `${subLabel(n)}${when}.`,
         tag: `medar-sub-${s.id}`,
         view: "subscriptions",
+        ...(own.length ? { sealed: own } : {}),
       });
       return { ...x, pushed: true };
     });
@@ -474,7 +485,8 @@ async function digestFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
   const dated = [
     ...(rem.data || []).map((r: any) => ({ r, n: daysUntil(r.date, today) })).filter(({ r, n }) => n <= (r.lead_days || 0))
       .map(({ r, n }) => ({ n, line: `${clip(r.title, 40)} — ${reminderLabel(r, n)}` })),
-    ...renewals.map(({ s, n, once, pushed }) => ({ n, pushed, line: `${clip(s.name, 40)} — ${subLabel(n, once)}` })),
+    ...renewals.filter((r) => !r.pushed).map(({ s, n, once }) => ({ n, line: `${sealedText(sealed, s.name, `subscriptions:name:${s.id}`, 40, "یه اشتراک")} — ${subLabel(n, once)}` })),
+    ...renewals.filter((r) => r.pushed).map(({ n }) => ({ n, pushed: true, line: "" })),
     ...(maint.error ? [] : maint.data || []).map((m: any) => {
       const n = daysUntil(m.next_due, today);
       return { n, line: `${clip(m.title, 40)} — ${maintLabel(n)}` };
@@ -485,12 +497,7 @@ async function digestFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
   const repairLine = repairs.error ? "" : urgentRepairsLine(repairs.data || []);
   if (repairLine) rows.push({ line: repairLine, rank: 1 });
   const item = care.error || careItems.error ? null : motherItem(care.data, careItems.data || [], today);
-  const sealed: Sealed[] = [];
-  const motherText = (body: string, id: string) => {
-    if (!String(body || "").startsWith("v1:")) return clip(String(body || ""), 70);
-    sealed.push({ aad: `mother_care_items:body:${id}`, v: body, max: 70, or: "نکتهٔ امروز توی مدار" });
-    return `{{sealed:${sealed.length - 1}}}`;
-  };
+  const motherText = (body: string, id: string) => sealedText(sealed, body, `mother_care_items:body:${id}`, 70, "نکتهٔ امروز توی مدار");
   const motherLine = item && care.data?.push
     ? `مادر — ${item.kind === "dont" ? "نکن: " : ""}${motherText(item.body, item.id)}`
     : "";

@@ -507,6 +507,7 @@ function renderArchiveDesktop(){
         ${sec === 'shelved' ? (state.shelvedTasks.length ? state.shelvedTasks.map(t => shelvedItem(t, false)).join('') : emptyNote('کاری کنار گذاشته نشده', 'box-archive'))
           : sec === 'tasks'
           ? (tasks.length ? groupsHtml(byJalaliMonth(tasks, t => t.completedAt), archiveTaskItem) : emptyNote('چیزی توی آرشیو با این فیلترها پیدا نشد', 'box-archive'))
+          : vaultHides('purchases') ? vaultLockCard('خریدها')
           : (bought.length ? (state.purchaseSort === 'default' ? groupsHtml(byJalaliMonth([...bought].sort((a, b) => (b.boughtAt || '').localeCompare(a.boughtAt || '')), p => p.boughtAt), boughtItemDesk) : bought.map(boughtItemDesk).join('')) : emptyNote('هنوز خریدی انجام نشده', 'bag-shopping'))}
       </div>
       <div class="p-6 bg-slate-900/20 border border-dashed border-slate-800 rounded-3xl text-center">
@@ -565,10 +566,11 @@ function renderArchiveMobile(){
               t.tagIds.map(tagById).filter(Boolean).map(g => `<span class="text-[8px] font-black uppercase" style="color:${ea(g.color)}">${esc(g.name)}</span>`).join(''),
               `<button type="button" onclick="toggleTaskDone('${t.id}', event)" title="بازیابی" aria-label="بازیابی" class="w-8 h-8 flex items-center justify-center text-indigo-400 bg-indigo-500/5 rounded-lg border border-indigo-500/10">${fa('rotate-left', 'text-[10px]')}</button>
                <button type="button" onclick="openTaskEditorEdit('${t.id}')" aria-label="ویرایش" class="w-8 h-8 flex items-center justify-center text-slate-600">${fa('pen', 'text-[10px]')}</button>`)).join('') : '')
+          : vaultHides('purchases') ? vaultLockCard('خریدها')
           : bought.map(p => item(esc(p.title), `${p.boughtAt ? `خرید: ${jDate(dateKey(new Date(p.boughtAt)))}` : 'خریداری شده'}${p.price != null ? ` · ${fmtPrice(p.price)}` : ''}`, '',
               `<button type="button" onclick="togglePurchaseBought('${p.id}')" title="برگرداندن به لیست" aria-label="برگرداندن به لیست" class="w-8 h-8 flex items-center justify-center text-indigo-400 bg-indigo-500/5 rounded-lg border border-indigo-500/10">${fa('rotate-left', 'text-[10px]')}</button>
                <button type="button" onclick="deletePurchase('${p.id}')" aria-label="حذف" class="w-8 h-8 flex items-center justify-center text-slate-600">${fa('trash-can', 'text-[10px]')}</button>`)).join('')}
-        ${sec !== 'shelved' && (sec === 'tasks' ? tasks : bought).length < 3 ? `
+        ${sec !== 'shelved' && !(sec === 'purchases' && vaultHides('purchases')) && (sec === 'tasks' ? tasks : bought).length < 3 ? `
           <div class="py-10 flex flex-col items-center justify-center opacity-10">
             ${fa('box-archive', 'text-6xl mb-4')}
             <p class="text-[10px] font-black uppercase tracking-widest italic text-center">تسک‌های تکمیل‌شده و خریدهای انجام‌شده</p>

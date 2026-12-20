@@ -992,7 +992,7 @@ async function loadAll(attempt){
 
     state.aiReports = aiReports.map(mapAIReport);
 
-    state.purchases = purchases.map(p => ({ id:p.id, title:p.title, priority:p.priority, price:p.price, bought:!!p.bought, boughtAt:p.bought_at, createdAt:p.created_at }));
+    state.purchases = purchases.map(purchaseFromRow);
 
     state.ideas = ideas.map(i => ({
       id:i.id, body:i.body,
@@ -1388,13 +1388,13 @@ function startRealtimeSync(){
   registerRealtimeSync(channel, 'purchases', {
     onInsert(row){
       if(state.purchases.some(p => p.id === row.id)) return;
-      state.purchases.unshift({ id:row.id, title:row.title, priority:row.priority, price:row.price, bought:!!row.bought, boughtAt:row.bought_at, createdAt:row.created_at });
+      state.purchases.unshift(purchaseFromRow(row));
       render();
     },
     onUpdate(row){
       const p = state.purchases.find(p => p.id === row.id);
       if(!p) return;
-      p.title = row.title; p.priority = row.priority; p.price = row.price;
+      p.title = row.title; p.priority = row.priority; p.price = purchasePrice(row.price);
       p.bought = !!row.bought; p.boughtAt = row.bought_at;
       render();
     },
@@ -3569,6 +3569,13 @@ function dismissAIHealth(){
 function setArchiveSection(section){ state.archiveSection = section; render(); }
 
 /* ---------- rendering: purchases ---------- */
+/* price is text on the server (it travels sealed, vault.js): back to a number here, '' = none */
+function purchasePrice(v){
+  if(v == null || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+const purchaseFromRow = p => ({ id:p.id, title:p.title, priority:p.priority, price:purchasePrice(p.price), bought:!!p.bought, boughtAt:p.bought_at, createdAt:p.created_at });
 function fmtPrice(n){
   if(n == null) return '';
   return toFaDigits(String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','));

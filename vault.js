@@ -35,6 +35,10 @@ const VAULT_FIELDS = {
   projects:            { key:'id', cols:['name'], state:'projects', label:'پروژه‌ها' },
   project_items:       { key:'id', cols:['body', 'note'], state:'projectItems', label:'پروژه‌ها' },
   project_item_images: { key:'id', cols:['data_url'], state:'projectItems', label:'پروژه‌ها' },
+  // مالی (2026-12-20). price is text on the server since (it was numeric): the amount travels sealed too.
+  // next_renewal, notify_days_before and cycle stay plain: send-push picks the day; the name it can't read goes in the push sealed
+  purchases:           { key:'id', cols:['title', 'price'], state:'purchases', label:'خریدها' },
+  subscriptions:       { key:'id', cols:['name', 'note'], state:'subscriptions', label:'اشتراک‌ها' },
 };
 // text columns that stay readable on purpose: kinds, stages, colours, times — the server works with them
 const VAULT_PLAIN = {
@@ -42,10 +46,12 @@ const VAULT_PLAIN = {
   streak_settings: ['warn_time', 'ring_time', 'ring2_time'], // HH:MM: send-push and the phone's alarm work with them
   projects: ['color'],
   project_items: ['kind', 'stage'], // 'bug' | 'idea' | 'question', 'new' | 'ai' | 'done': the database checks them
+  purchases: ['priority'], // 'high' | 'medium' | 'low'
+  subscriptions: ['cycle'], // 'monthly' … 'once' | 'lifetime': send-push says «تمدید» or «پایان»
 };
 // sections still readable on the server, waiting their turn (one at a time, after «مادر» is confirmed)
 const VAULT_LATER = [
-  'tasks', 'subtasks', 'tags', 'tag_goals', 'recurring_templates', 'purchases', 'subscriptions', 'reminders', 'ai_reports', 'home_repairs',
+  'tasks', 'subtasks', 'tags', 'tag_goals', 'recurring_templates', 'reminders', 'ai_reports', 'home_repairs',
   'home_repair_parts', 'home_maintenance', 'english_settings', 'english_homework', 'english_chunks', 'english_sessions',
   'english_misses', 'hooshavar_night', 'hooshavar_night_prefs', 'hooshavar_english_logs', 'hooshavar_english_prefs',
   'hooshavar_english_sessions', 'hooshavar_morning', 'tv_settings',

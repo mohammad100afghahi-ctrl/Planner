@@ -799,7 +799,7 @@ function briefSections({ quiet = true } = {}){
     ...(state.reminders || []).filter(r => reminderVisible(r) && r.kind !== 'always' && r.date)
       .map(r => ({ n:daysUntil(r.date), icon:'bell', text:esc(r.title), sub:reminderDueLabel(r), go:"navigateTo('tasks')" })),
     ...(state.subscriptions || []).filter(s => ['due', 'overdue'].includes(subState(s)))
-      .map(s => ({ n:daysUntil(s.nextRenewal), icon:'credit-card', text:esc(s.name), sub:subDueLabel(s).text, go:"navigateTo('subscriptions')" })),
+      .map(s => ({ n:daysUntil(s.nextRenewal), icon:'credit-card', text: vaultHides('subscriptions') ? 'یه اشتراک' : esc(s.name), sub:subDueLabel(s).text, go:"navigateTo('subscriptions')" })),
     ...(state.homeMaint || []).filter(m => m.nextDue && daysUntil(m.nextDue) <= BRIEF_MAINT_DAYS)
       .map(m => ({ n:daysUntil(m.nextDue), icon:'screwdriver-wrench', text:esc(m.title), sub:maintDueLabel(m), go:"navigateTo('repairs')" })),
   ].sort((a, b) => a.n - b.n).map(x => ({ ...x, tone: x.n <= 0 ? 'text-rose-400' : 'text-indigo-400', subTone: x.n <= 0 ? 'text-rose-400' : '' }));
