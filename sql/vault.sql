@@ -242,3 +242,54 @@ begin
       using ((select private.not_ai())) with check ((select private.not_ai()))', t);
   end loop;
 end $$;
+
+-- ============================================================
+--  Part 3 (2026-12-20, migration vault_wins): «تونستم», and a stricter guard.
+--  * A locked value counts as sealed only if it looks like one the site makes
+--    (vault.js VAULT_SEALED: v1: + base64 of at least the iv and the tag), not
+--    anything that merely starts with «v1:».
+--  * An update may leave a locked column as it was, even in the open (the rows
+--    from before, until a device with the key seals them); only a new or changed
+--    value must arrive sealed.
+--  * wins: title, hardship and why travel sealed; happened_on and tag_ids stay
+--    plain (the page sorts and filters by them). The text they had in the open is
+--    copied aside when sealed, like «مادر»'s (private.vault_plain_copy).
+--  * AIs no longer reach wins («no ai»; madar-mcp v20 dropped the section and
+--    the wins of activity_report).
+-- ============================================================
+create or replace function private.vault_sealed(v text) returns boolean
+language sql immutable set search_path = '' as $$
+  select v ~ '^v1:[A-Za-z0-9+/]{37,}={0,2}$'
+$$;
+revoke all on function private.vault_sealed(text) from public, anon;
+grant execute on function private.vault_sealed(text) to authenticated;
+
+create or replace function private.vault_guard() returns trigger
+language plpgsql set search_path = '' as $$
+declare
+  c text;
+  v text;
+  o text;
+begin
+  if current_user <> 'authenticated' or not private.vault_exists(new.user_id) then return new; end if;
+  foreach c in array tg_argv loop
+    v := to_jsonb(new) ->> c;
+    o := case when tg_op = 'UPDATE' then to_jsonb(old) ->> c end;
+    if v is not null and v <> '' and not private.vault_sealed(v) and (tg_op = 'INSERT' or v is distinct from o) then
+      raise exception 'vault: %.% must arrive sealed', tg_table_name, c using errcode = '22023';
+    end if;
+    if tg_op = 'UPDATE' and o is not null and o <> '' and not private.vault_sealed(o) and v is distinct from o then
+      perform private.vault_keep_plain(new.user_id, tg_table_name, coalesce(to_jsonb(new) ->> 'id', 'self'), c, o);
+    end if;
+  end loop;
+  return new;
+end $$;
+
+drop trigger if exists vault_guard on public.wins;
+create trigger vault_guard before insert or update on public.wins
+  for each row execute function private.vault_guard('title', 'hardship', 'why');
+
+drop policy if exists "ai only via mcp" on public.wins;
+drop policy if exists "no ai" on public.wins;
+create policy "no ai" on public.wins as restrictive for all to authenticated
+  using ((select private.not_ai())) with check ((select private.not_ai()));

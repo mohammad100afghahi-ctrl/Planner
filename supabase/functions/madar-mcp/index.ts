@@ -166,12 +166,7 @@ const SECTIONS: Record<string, Section> = {
     about: "Paid subscriptions and their renewal dates.",
     fields: { name: "text, required", cycle: "'monthly' | 'bimonthly' | 'quarterly' | 'semiannual' | 'yearly' | 'once' (ends on next_renewal, no renewal) | 'lifetime' (paid once, never ends; next_renewal is always null)", next_renewal: "YYYY-MM-DD", active: "boolean", notify_days_before: "integer", note: "text" },
   },
-  wins: {
-    table: "wins", label: "بردها", key: "id", order: ["happened_on", false], search: ["title", "hardship", "why"],
-    about: "Wins journal: things the user pulled off.",
-    fields: { title: "text, required", hardship: "what made it hard", why: "why it matters", tag_ids: "uuid array", happened_on: "YYYY-MM-DD" },
-  },
-  // «مادر» is locked (صندوق رمزدار, docs/security.md): no AI reads or writes it — the tables say «no ai» too
+  // «مادر» and «تونستم» (wins) are locked (صندوق رمزدار, docs/security.md): no AI reads or writes them — the tables say «no ai» too
   home_repairs: {
     table: "home_repairs", label: "تعمیرات خونه", key: "id", order: ["created_at", false], search: ["title", "room", "note", "trade"],
     about: "Home repairs. Setting status='done' also finishes the linked task (task_id) like the app does.",
@@ -732,14 +727,13 @@ async function activity(sb: SupabaseClient, from?: string, to?: string) {
   const end = to || todayKey();
   const start = from || addDays(end, -6);
   const fromTs = startOfLocalDayUTC(start), toTs = startOfLocalDayUTC(addDays(end, 1));
-  const [doneR, createdR, movesR, tagsR, goalsR, chunksR, winsR, repairsR, practiceR, openR] = await Promise.all([
+  const [doneR, createdR, movesR, tagsR, goalsR, chunksR, repairsR, practiceR, openR] = await Promise.all([
     sb.from("tasks").select("id,title,completed_at,duration_min,actual_min,priority,difficulty,date").eq("done", true).gte("completed_at", fromTs).lt("completed_at", toTs),
     sb.from("tasks").select("id", { count: "exact", head: true }).gte("created_at", fromTs).lt("created_at", toTs),
     sb.from("task_date_changes").select("task_id,old_date,new_date,changed_at").gte("changed_at", fromTs).lt("changed_at", toTs),
     sb.from("tags").select("id,name"),
     sb.from("tag_goals").select("tag_id,weekly_minutes"),
     sb.from("english_chunks").select("id,minutes,actual_min,done,day").gte("day", start).lte("day", end),
-    sb.from("wins").select("title,happened_on").gte("happened_on", start).lte("happened_on", end),
     sb.from("home_repairs").select("title,actual_cost,done_at").eq("status", "done").gte("done_at", fromTs).lt("done_at", toTs),
     sb.from("english_practice").select("day,spoke,listened").gte("day", start).lte("day", end),
     sb.from("tasks").select("id,title,date,priority").eq("done", false).is("shelved_at", null).lt("date", todayKey()),
@@ -783,7 +777,6 @@ async function activity(sb: SupabaseClient, from?: string, to?: string) {
       session_minutes: sessions.reduce((a, x) => a + (x.minutes || 0), 0),
       session_minutes_by_day: sessions.reduce((o: Record<string, number>, x) => (o[x.day] = (o[x.day] || 0) + (x.minutes || 0), o), {}),
     },
-    wins: must(winsR, "wins"),
     repairs_done: must(repairsR, "repairs"),
     completed_tasks: done.map(({ id, title, completed_at, actual_min, duration_min }) => ({ id, title, completed_on: localDayOf(completed_at), minutes: actual_min || duration_min || null })),
   };
@@ -800,7 +793,7 @@ const TOOLS = [
   },
   {
     name: "activity_report",
-    description: "Review what the user actually did over a period (default: last 7 days): tasks done per day and minutes, time per tag vs weekly tag goals, difficulty, most-postponed tasks, overdue tasks, English practice, wins, finished repairs. Use for «review my week/activity».",
+    description: "Review what the user actually did over a period (default: last 7 days): tasks done per day and minutes, time per tag vs weekly tag goals, difficulty, most-postponed tasks, overdue tasks, English practice, finished repairs. Use for «review my week/activity».",
     inputSchema: { type: "object", properties: { from: { type: "string", description: "YYYY-MM-DD" }, to: { type: "string", description: "YYYY-MM-DD, default today" } } },
     annotations: { readOnlyHint: true },
   },

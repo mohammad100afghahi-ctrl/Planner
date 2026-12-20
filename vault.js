@@ -26,6 +26,8 @@ const VAULT_FIELDS = {
   // «مادر» — the pilot (2026-12-19). The server picks the day's item from plain columns only (send-push motherItem)
   mother_care:       { key:null, cols:['why'], state:'motherSettings', label:'مادر' },
   mother_care_items: { key:'id', cols:['category', 'body'], state:'motherItems', label:'مادر' },
+  // «تونستم» (2026-12-20). happened_on and tag_ids stay plain: the page sorts and filters by them
+  wins:              { key:'id', cols:['title', 'hardship', 'why'], state:'wins', label:'تونستم' },
 };
 // text columns that stay readable on purpose: kinds, stages, colours, times — the server works with them
 const VAULT_PLAIN = {
@@ -35,7 +37,7 @@ const VAULT_PLAIN = {
 // sections still readable on the server, waiting their turn (one at a time, after «مادر» is confirmed)
 const VAULT_LATER = [
   'tasks', 'subtasks', 'tags', 'tag_goals', 'recurring_templates', 'ideas', 'idea_images', 'projects', 'project_items',
-  'project_item_images', 'prompts', 'purchases', 'subscriptions', 'wins', 'reminders', 'ai_reports', 'home_repairs',
+  'project_item_images', 'prompts', 'purchases', 'subscriptions', 'reminders', 'ai_reports', 'home_repairs',
   'home_repair_parts', 'home_maintenance', 'english_settings', 'english_homework', 'english_chunks', 'english_sessions',
   'english_misses', 'hooshavar_night', 'hooshavar_night_prefs', 'hooshavar_english_logs', 'hooshavar_english_prefs',
   'hooshavar_english_sessions', 'hooshavar_morning', 'tv_settings',

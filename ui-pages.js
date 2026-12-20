@@ -1575,6 +1575,9 @@ function winsFilterChips(tags, ids){
   return `<div class="flex items-center gap-2 flex-wrap mb-6">${choiceChip('همه', !ids.length, 'clearWinsFilter()')}${tags.map(t => choiceChip(esc(t.name), ids.includes(t.id), `toggleWinsFilterTag('${t.id}')`)).join('')}</div>`;
 }
 function renderWinsDesktop(){
+  if(vaultHides('wins')) return deskMain({
+    header: deskHeader({ icon:'trophy', iconBox:'bg-amber-500/10 text-amber-500 shadow-lg shadow-amber-900/10', title:'تونستم! (Wins)', sub:'جشن گرفتن دستاوردهای کوچک و بزرگ' }),
+    body: `<div class="pt-8">${vaultLockCard('تونستم')}</div>` });
   const { all, thisMonth, tags, ids, shown } = winsData();
   const header = deskHeader({ icon:'trophy', iconBox:'bg-amber-500/10 text-amber-500 shadow-lg shadow-amber-900/10', title:'تونستم! (Wins)', sub:'جشن گرفتن دستاوردهای کوچک و بزرگ',
     right: `
@@ -1620,6 +1623,9 @@ function renderWinsDesktop(){
   return deskMain({ header, body, fab: deskFab('openWinEditor(null)', 'amber', 'یه چیزی که تونستم') });
 }
 function renderWinsMobile(){
+  if(vaultHides('wins')) return `
+    ${mobHeader(mobTitle('تونستم'))}
+    <div class="p-4">${vaultLockCard('تونستم')}</div>`;
   const { all, thisMonth, tags, ids, shown } = winsData();
   const card = (w, i) => `
     <div class="bg-slate-900 border border-slate-800 rounded-3xl p-5 relative overflow-hidden">
