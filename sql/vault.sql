@@ -358,8 +358,9 @@ end $$;
 --  loosened to fit sealed text. Plain: day, zero_day, tomorrow, complete
 --  and the prefs' notify_at (send-push rings then). No AI reads it any more.
 --  The plain copy of a replaced value is keyed by id, else by day.
---  The retired exercises (hooshavar_morning, hooshavar_english_*) are left
---  as they are: nothing reads or writes them, so nothing can seal them.
+--  The retired exercises' tables (hooshavar_morning, hooshavar_english_*):
+--  nothing read or wrote them, so nothing could seal them; with the user's
+--  yes they were dropped, data and all (migration hooshavar_drop_retired).
 -- ============================================================
 alter table public.hooshavar_night drop constraint if exists hooshavar_night_mood_check;
 alter table public.hooshavar_night alter column mood type text using mood::text;

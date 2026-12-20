@@ -59,9 +59,6 @@ const VAULT_LATER = [
   'tasks', 'subtasks', 'tags', 'tag_goals', 'recurring_templates', 'reminders', 'ai_reports', 'home_repairs',
   'home_repair_parts', 'home_maintenance', 'english_settings', 'english_homework', 'english_chunks', 'english_sessions',
   'english_misses', 'tv_settings',
-  // retired هوشاور exercises (لنگر صبح, ۱۰ دقیقه انگلیسی): no code reads or writes them, so nothing can seal them;
-  // their rows stay until the user decides to delete them
-  'hooshavar_english_logs', 'hooshavar_english_prefs', 'hooshavar_english_sessions', 'hooshavar_morning',
   'mcp_history', // copies of rows an AI changed (مرحلهٔ ۳)
 ];
 // not the user's words, or the server's own bookkeeping

@@ -77,8 +77,8 @@ begin
     execute format('create policy "ai only via mcp" on public.%I as restrictive for all to authenticated
       using ((select private.request_ok())) with check ((select private.request_ok()))', t);
   end loop;
-  foreach t in array array['backups','push_subscriptions','ai_health','reminders','hooshavar_english_prefs','hooshavar_english_sessions',
-    'hooshavar_morning','hooshavar_english_logs',  -- these two: exercises retired 2026-11-28 (migration hooshavar_retire_morning_english)
+  -- (the retired exercises' tables hooshavar_morning and hooshavar_english_* were here; dropped 2026-12-20)
+  foreach t in array array['backups','push_subscriptions','ai_health','reminders',
     'hooshavar_night_prefs']
   loop
     execute format('drop policy if exists "no ai" on public.%I', t);
