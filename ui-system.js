@@ -1,4 +1,4 @@
-/* ---------- مدار UI: تنظیمات، آرشیو، مرور هفته ----------
+/* ---------- مدار UI: تنظیمات، آرشیو ----------
    Settings qQaJvC8qAHaJaUT1wDhi / tAb0AcSzpRoSgSmpXE2t · Archive 4oNCwQG3fB2JffmSVxKJ / LlieWErsa2N3Y2Paci3M
    Reports JpgtE3aP90xJm2VQf5sv / v5rdZPNIGB44EChbuFsS.
    The old header menus (اعلان‌ها، پشتیبان، خروج) live on the settings page, where the reference puts them. */
@@ -123,11 +123,11 @@ function versionLine(){
    writes still waiting to be sent, and the last 50 errors (noteError, index.html).
    Without a ticked section only counts go. It is copied, never sent. */
 const REPORT_LABELS = {
-  tags:'تگ‌ها', tasks:'کارها', recurringTemplates:'کارهای تکراری', tagGoals:'اهداف هفتگی', aiReports:'مرورهای هفته', purchases:'خریدها',
+  tags:'تگ‌ها', tasks:'کارها', recurringTemplates:'کارهای تکراری', tagGoals:'اهداف هفتگی', purchases:'خریدها',
   ideas:'ایده‌ها', projects:'پروژه‌ها', projectItems:'موردهای پروژه‌ها', subscriptions:'اشتراک‌ها', reminders:'یادآورها', prompts:'پرامپت‌ها',
   wins:'تونستم', motherItems:'مادر — ملاحظه‌ها', motherSettings:'مادر — تنظیمات', homeRepairs:'تعمیرات', homeParts:'قطعه‌های تعمیر',
   homeMaint:'نگهداری خونه', englishSettings:'انگلیسی — تنظیمات', englishHomework:'تکلیف‌های انگلیسی', englishChunks:'ریزکارهای انگلیسی',
-  englishPractice:'نسخهٔ حداقل انگلیسی', englishSessions:'جلسه‌های انگلیسی', englishMisses:'«کجا گیر کرد؟»', aiHealth:'وضعیت هوش مصنوعی', tvSettings:'تلویزیون',
+  englishPractice:'نسخهٔ حداقل انگلیسی', englishSessions:'جلسه‌های انگلیسی', englishMisses:'«کجا گیر کرد؟»', tvSettings:'تلویزیون',
 };
 const reportState = { open:false, picked:new Set() };
 const reportLocked = () => new Set(Object.values(VAULT_FIELDS).map(s => s.state));
@@ -468,7 +468,7 @@ function archiveTaskItem(t){
       </div>
     </div>`;
 }
-/* «کنار گذاشته‌ها»: tasks shelved from مرور هفته, back to the lists with one tap */
+/* «کنار گذاشته‌ها»: shelved tasks (an AI can shelve one), back to the lists with one tap */
 function shelvedItem(t, mob){
   return `
     <div class="${mob ? 'bg-slate-900 rounded-2xl p-4' : 'bg-slate-950 rounded-2xl p-5'} border border-slate-800 flex items-center justify-between gap-4">
@@ -513,7 +513,7 @@ function renderArchiveDesktop(){
           : (bought.length ? (state.purchaseSort === 'default' ? groupsHtml(byJalaliMonth([...bought].sort((a, b) => (b.boughtAt || '').localeCompare(a.boughtAt || '')), p => p.boughtAt), boughtItemDesk) : bought.map(boughtItemDesk).join('')) : emptyNote('هنوز خریدی انجام نشده', 'bag-shopping'))}
       </div>
       <div class="p-6 bg-slate-900/20 border border-dashed border-slate-800 rounded-3xl text-center">
-        <p class="text-[10px] text-slate-600 font-bold leading-relaxed">${sec === 'shelved' ? 'کارهایی که توی مرور هفته کنار گذاشتی این‌جا می‌مونن؛ نه یادآور دارن نه توی لیست‌ها میان. با «بازگشت» سر جاشون برمی‌گردن.' : sec === 'tasks' ? `تسک‌های تکمیل‌شده‌ای که بیش از ${fd(ARCHIVE_THRESHOLD_DAYS)} روز از تکمیلشون گذشته، این‌جا نگه‌داری می‌شن تا لیست‌های فعلی خلوت بمونن. موارد آرشیو شده همچنان در گزارش‌های هوشمند تاثیرگذار هستند.` : 'خریدهایی که تیک خورده‌اند این‌جا می‌مانند؛ با «بازگشت» دوباره به لیست انتظار برمی‌گردند.'}</p>
+        <p class="text-[10px] text-slate-600 font-bold leading-relaxed">${sec === 'shelved' ? 'کارهای کنار گذاشته این‌جا می‌مونن؛ نه یادآور دارن نه توی لیست‌ها میان. با «بازگشت» سر جاشون برمی‌گردن.' : sec === 'tasks' ? `تسک‌های تکمیل‌شده‌ای که بیش از ${fd(ARCHIVE_THRESHOLD_DAYS)} روز از تکمیلشون گذشته، این‌جا نگه‌داری می‌شن تا لیست‌های فعلی خلوت بمونن. موارد آرشیو شده همچنان در گزارش‌های هوشمند تاثیرگذار هستند.` : 'خریدهایی که تیک خورده‌اند این‌جا می‌مانند؛ با «بازگشت» دوباره به لیست انتظار برمی‌گردند.'}</p>
       </div>
     </div>`;
   return deskMain({ header, body, fab: deskFab('openTaskEditorNew()', 'indigo', 'تسک جدید') });
@@ -579,176 +579,4 @@ function renderArchiveMobile(){
           </div>` : ''}
       </div>
     </main>`;
-}
-
-/* ================= مرور هفته ================= */
-const RITUAL_STEP_LABELS = ['هفته‌ی قبل', 'گیرکرده‌ها', 'چیدن هفته', 'تعهد'];
-const RITUAL_DAY_LETTER = ['ی', 'د', 'س', 'چ', 'پ', 'ج', 'ش']; // by getDay(), for the narrow capacity bars
-function reportErrorBox(){
-  return state.aiReportError && state.aiReportError !== (aiHealthProblem() || {}).errorMessage
-    ? `<div class="bg-rose-500/10 border border-rose-500/20 rounded-2xl px-4 py-3 text-[11px] font-bold text-rose-400" role="alert">${esc(state.aiReportError)}</div>` : '';
-}
-const ritualCard = (inner, mob) => `<div class="${mob ? 'bg-slate-900 border border-slate-800 rounded-3xl p-5' : 'bg-slate-950 border border-slate-800 rounded-3xl p-8'} space-y-5">${inner}</div>`;
-const ritualTitle = (text, sub, mob) => `<div><h3 class="${mob ? 'text-xs' : 'text-sm'} font-black text-white mb-1">${text}</h3>${sub ? `<p class="text-[10px] text-slate-500 leading-relaxed">${sub}</p>` : ''}</div>`;
-function ritualStepper(step, mob){
-  return `
-    <div class="grid grid-cols-4 gap-2">
-      ${RITUAL_STEP_LABELS.map((l, i) => `
-        <button type="button" onclick="ritualGo(${i})" class="text-right space-y-2">
-          <div class="h-1.5 rounded-full ${i < step ? 'bg-indigo-500' : i === step ? 'bg-indigo-400' : 'bg-slate-800'}"></div>
-          <span class="${mob ? 'text-[9px]' : 'text-[10px]'} font-black ${i === step ? 'text-indigo-400' : 'text-slate-600'}">${fd(i + 1)}. ${l}</span>
-        </button>`).join('')}
-    </div>`;
-}
-function ritualNav(step, mob){
-  const last = step === RITUAL_STEPS - 1;
-  return `
-    <div class="flex items-center gap-2">
-      ${step > 0 ? `<button type="button" onclick="ritualGo(${step - 1})" class="px-4 py-3 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-[10px] font-black border border-slate-700 transition-all">${fa('arrow-right', 'ml-1')}قبلی</button>`
-        : `<button type="button" onclick="cancelRitual()" class="px-4 py-3 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-[10px] font-black border border-slate-700 transition-all">${fa('xmark', 'ml-1')}انصراف</button>`}
-      ${last
-        ? `<button type="button" onclick="finishRitual()" ${state.ritualSaving ? 'disabled' : ''} class="flex-1 py-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-[10px] font-black shadow-lg shadow-indigo-900/20 transition-all disabled:opacity-60">${fa('check', 'ml-1')}${state.ritualSaving ? 'در حال ثبت…' : 'ثبت هفته'}</button>`
-        : `<button type="button" onclick="ritualGo(${step + 1})" class="flex-1 py-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-[10px] font-black shadow-lg shadow-indigo-900/20 transition-all">بعدی${fa('arrow-left', 'mr-1')}</button>`}
-    </div>`;
-}
-
-/* step 0: last week's commitment + what got in the way */
-function ritualStepLastWeek(r, mob){
-  const rt = r.ritual, pc = rt.prev_commitment;
-  const pcTask = pc && (state.tasks.find(t => t.id === pc.task_id) || state.shelvedTasks.find(t => t.id === pc.task_id));
-  const yesNo = (val, label) => `<button type="button" onclick="ritualPrevKept(${val})" class="flex-1 py-2.5 rounded-xl text-[10px] font-black border transition-all ${rt.prev_kept === val ? (val ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/20' : 'bg-rose-500/20 text-rose-400 border-rose-500/20') : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-white'}">${label}</button>`;
-  return ritualCard(`
-    ${pc ? `
-      <div class="p-4 bg-indigo-500/5 border border-indigo-500/10 rounded-2xl space-y-3">
-        <p class="text-[10px] font-black text-indigo-400">تعهد هفته‌ی قبل</p>
-        <p class="${mob ? 'text-xs' : 'text-sm'} font-bold text-slate-200" dir="auto">${esc(pc.title)}</p>
-        ${pcTask && pcTask.done ? `<p class="text-[10px] text-emerald-400 font-bold">${fa('circle-check', 'ml-1')}توی اپ تیکش زدی.</p>` : ''}
-        <div class="flex gap-2">${yesNo(true, 'انجامش دادم')}${yesNo(false, 'نشد')}</div>
-      </div>` : `<p class="text-[11px] text-slate-500 leading-relaxed">این اولین مروره؛ آخرش یه کار رو به‌عنوان تعهد هفته انتخاب می‌کنی و جمعه‌ی بعد همین‌جا ازش می‌پرسم.</p>`}
-    ${ritualTitle('این هفته چی بیشتر از همه جلوت رو گرفت؟', 'یکی رو بزن؛ لازم نیست دقیق باشه.', mob)}
-    <div class="flex flex-wrap gap-1.5">${RITUAL_BLOCKERS.map(([k, l]) => choiceChip(l, rt.blocker === k, `ritualBlocker('${k}')`)).join('')}</div>
-    ${rt.blocker === 'other' ? `<textarea data-preserve placeholder="چی شد؟" onchange="ritualBlockerNote(this.value)" class="${textareaCls()}">${esc(rt.blocker_note || '')}</textarea>` : ''}`, mob);
-}
-
-/* step 1: stuck tasks */
-function ritualStepStuck(r, mob){
-  const items = (r.ritual.stuck || []).filter(s => s.decision === 'shelve' || state.tasks.some(t => t.id === s.task_id && !t.done));
-  const why = s => [s.moved >= 3 ? `${fd(s.moved)} بار عقب افتاده` : '', s.idle_days >= 28 ? `${fd(s.idle_days)} روزه دست نخورده` : ''].filter(Boolean).join(' · ');
-  const btn = (s, decision, label, icon) => {
-    const on = s.decision === decision, busy = state.ritualBreaking === s.task_id && decision === 'break';
-    return `<button type="button" onclick="stuckDecide('${s.task_id}','${decision}')" ${state.ritualBreaking ? 'disabled' : ''} class="flex-1 py-2 rounded-lg text-[9px] font-black border transition-all disabled:opacity-60 ${on ? 'bg-indigo-600 text-white border-indigo-500' : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-white'}">${fa(busy ? 'spinner fa-spin' : icon, 'ml-1')}${busy ? 'در حال شکستن…' : label}</button>`;
-  };
-  const row = s => s.decision === 'shelve' ? `
-    <div class="p-4 bg-slate-900/30 border border-slate-800 rounded-2xl opacity-60 flex items-center justify-between gap-3">
-      <span class="text-[11px] text-slate-500 line-through" dir="auto">${esc(s.title)}</span>
-      <span class="text-[9px] font-black text-slate-500 shrink-0">کنار گذاشته شد</span>
-    </div>` : `
-    <div class="p-4 ${mob ? 'bg-slate-950' : 'bg-slate-900/50'} border border-slate-800 rounded-2xl space-y-3">
-      <div>
-        <h4 class="text-xs font-bold text-slate-200" dir="auto">${esc(s.title)}</h4>
-        <p class="text-[9px] font-bold text-amber-500/80 mt-1">${why(s)}</p>
-      </div>
-      ${s.decision === 'break' && s.step_title ? `<p class="text-[10px] text-indigo-300 bg-indigo-500/5 border border-indigo-500/10 rounded-xl px-3 py-2 leading-relaxed" dir="auto">${fa('shoe-prints', 'ml-1')}قدم اول اضافه شد: ${esc(s.step_title)}</p>` : ''}
-      <div class="flex gap-2">
-        ${s.decision === 'break' ? '' : btn(s, 'break', 'بشکنش', 'scissors')}
-        ${btn(s, 'shelve', 'کنار بذار', 'box-archive')}
-        ${btn(s, 'keep', 'نگهش دار', 'thumbtack')}
-      </div>
-    </div>`;
-  return ritualCard(`
-    ${ritualTitle('کارهای گیرکرده', 'بارها عقب افتادن یا مدت‌هاست دست نخوردن. «بشکنش» یه قدم ده‌دقیقه‌ای ازش می‌سازه، «کنار بذار» از لیست‌ها برش می‌داره (از آرشیو برمی‌گرده).', mob)}
-    ${items.length ? `<div class="space-y-3">${items.map(row).join('')}</div>` : emptyNote('کار گیرکرده‌ای نداری.', 'circle-check')}`, mob);
-}
-
-/* step 2: the week on days */
-function ritualStepWeek(r, mob){
-  const days = ritualDays(), cap = dailyCapacity();
-  const dateOf = t => ritualPlanDate(r, t);
-  const changes = (r.replan && r.replan.changes) || [];
-  const dayName = k => WEEKDAYS_FA[new Date(k + 'T00:00:00').getDay()];
-  const bars = days.map(k => {
-    const load = dayLoad(k, { dateOf }), over = load > cap;
-    return `
-      <div class="text-center space-y-1.5">
-        <p class="text-[9px] font-black ${over ? 'text-rose-400' : 'text-slate-500'}">${RITUAL_DAY_LETTER[new Date(k + 'T00:00:00').getDay()]}</p>
-        <div class="h-16 bg-slate-900 border border-slate-800 rounded-lg overflow-hidden flex flex-col justify-end"><div class="${over ? 'bg-rose-500' : 'bg-indigo-500'} w-full" style="height:${Math.min(100, Math.round(load / cap * 100))}%"></div></div>
-        <p class="text-[8px] font-bold ${over ? 'text-rose-400' : 'text-slate-600'}">${fd(Math.round(load / 6) / 10)} س</p>
-      </div>`;
-  }).join('');
-  const tasks = ritualPlanTasks(r);
-  const chip = (t, k, label) => `<button type="button" onclick="ritualPlace('${t.id}','${k}')" class="px-2 py-1 rounded-lg text-[10px] font-bold border transition-colors ${dateOf(t) === k ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/10' : 'bg-slate-800 text-slate-500 border-slate-700 hover:text-white'}">${label}</button>`;
-  const row = t => {
-    const k = dateOf(t), open = state.ritualOpenTask === t.id;
-    const c = changes.find(c => c.task_id === t.id && changeStatus(c) === 'pending');
-    const fromAI = c && (c.after.date || '') === k;
-    return `
-      <div class="${mob ? 'bg-slate-950' : 'bg-slate-900/50'} border ${open ? 'border-indigo-500/40' : 'border-slate-800'} rounded-2xl">
-        <button type="button" onclick="ritualToggleTask('${t.id}')" class="w-full p-3 flex items-center gap-3 text-right">
-          <div class="min-w-0 flex-1">
-            <p class="text-xs font-bold text-slate-200" dir="auto">${esc(t.title)}</p>
-            <p class="text-[9px] text-slate-500 mt-0.5">${formatDuration(t.durationMin || DEFAULT_TASK_MIN)}${t.date && t.date < days[0] ? ` · <span class="text-rose-400">عقب‌افتاده از ${jDate(t.date)}</span>` : ''}${fromAI ? ` · <span class="text-indigo-400">${fa('wand-magic-sparkles', 'text-[8px]')} پیشنهاد هوشواره</span>` : ''}</p>
-          </div>
-          <span class="text-[10px] font-black px-2 py-1 rounded-lg shrink-0 ${!k ? 'bg-slate-800 text-slate-500' : k < days[0] ? 'bg-rose-500/10 text-rose-400' : 'bg-indigo-500/10 text-indigo-400'}">${!k ? 'بعداً' : k < days[0] ? 'روز بده' : `${dayName(k)} ${jDate(k)}`}</span>
-        </button>
-        ${open ? `
-          <div class="px-3 pb-3 space-y-2">
-            ${fromAI && c.why ? `<p class="text-[10px] text-slate-500 leading-relaxed" dir="auto">${esc(c.why)}</p>` : ''}
-            <div class="flex flex-wrap gap-1.5">${days.map(d => chip(t, d, `${dayName(d)} ${jDate(d)}`)).join('')}${chip(t, '', 'بعداً')}</div>
-          </div>` : ''}
-      </div>`;
-  };
-  const late = tasks.filter(t => dateOf(t) && dateOf(t) < days[0]).sort((a, b) => dateOf(a).localeCompare(dateOf(b)));
-  const onDays = tasks.filter(t => dateOf(t) >= days[0]).sort((a, b) => dateOf(a).localeCompare(dateOf(b)));
-  const later = tasks.filter(t => !dateOf(t)).sort((a, b) => (PRIORITY_RANK[a.priority] ?? 3) - (PRIORITY_RANK[b.priority] ?? 3));
-  return ritualCard(`
-    ${ritualTitle('هفته رو بچین', `روی هر کار بزن و روزش رو انتخاب کن. ظرفیت معمولت حدود ${formatDuration(cap)} در روزه؛ ستون قرمز یعنی اون روز زیادی پره.`, mob)}
-    <div class="grid grid-cols-7 gap-1.5">${bars}</div>
-    ${late.length ? `<div class="space-y-2"><p class="text-[10px] font-black text-rose-400 px-1">عقب‌افتاده؛ یه روز تازه بهشون بده (${fd(late.length)})</p>${late.map(row).join('')}</div>` : ''}
-    ${onDays.length ? `<div class="space-y-2"><p class="text-[10px] font-black text-slate-600 px-1">روی روزها (${fd(onDays.length)})</p>${onDays.map(row).join('')}</div>` : ''}
-    ${later.length ? `<div class="space-y-2"><p class="text-[10px] font-black text-slate-600 px-1">بعداً (${fd(later.length)})</p>${later.map(row).join('')}</div>` : ''}
-    ${!tasks.length ? emptyNote('کار بازی برای چیدن نیست.', 'calendar-check') : ''}`, mob);
-}
-
-/* step 3: one commitment */
-function ritualStepCommit(r, mob){
-  const days = ritualDays();
-  const picks = ritualPlanTasks(r).filter(t => days.includes(ritualPlanDate(r, t)));
-  const chosen = r.ritual.commitment && r.ritual.commitment.task_id;
-  return ritualCard(`
-    ${ritualTitle('یه تعهد برای این هفته', 'فقط یکی. کل هفته بالای «امروز» می‌مونه و جمعه‌ی بعد ازش می‌پرسم.', mob)}
-    ${picks.length ? `<div class="space-y-2">${picks.map(t => { const on = chosen === t.id; return `
-      <button type="button" onclick="ritualCommit('${t.id}')" role="radio" aria-checked="${on}" class="w-full ${mob ? 'bg-slate-950' : 'bg-slate-900/50'} border ${on ? 'border-indigo-500/40' : 'border-slate-800'} rounded-2xl p-3 flex items-center gap-3 text-right">
-        <div class="w-8 h-8 ${on ? 'bg-indigo-600 text-white' : 'bg-slate-900 text-slate-600'} rounded-xl flex items-center justify-center border border-slate-800 shrink-0">${fa(on ? 'star' : 'bullseye', 'text-xs')}</div>
-        <span class="flex-1 text-xs font-bold text-slate-200" dir="auto">${esc(t.title)}</span>
-        <span class="text-[9px] text-slate-500 shrink-0">${jDate(ritualPlanDate(r, t))}</span>
-      </button>`; }).join('')}</div>`
-      : emptyNote('هنوز کاری روی روزهای این هفته نذاشتی؛ از قدم قبل یکی رو روی یه روز بذار.', 'bullseye')}`, mob);
-}
-const RITUAL_STEP_RENDER = [ritualStepLastWeek, ritualStepStuck, ritualStepWeek, ritualStepCommit];
-
-/* nothing to do: the last finished ritual, and a way to start one now */
-function ritualIdle(mob){
-  const last = lastDoneRitual(), c = weeklyCommitment();
-  const start = `<button type="button" onclick="startReviewNow()" ${state.aiReportGenerating ? 'disabled' : ''} class="w-full py-3 bg-slate-900 border border-slate-800 rounded-xl text-[10px] font-black text-indigo-400 disabled:opacity-60">${fa(state.aiReportGenerating ? 'spinner fa-spin' : 'clipboard-check', 'ml-1')}${state.aiReportGenerating ? 'در حال آماده کردن…' : 'شروع مرور الان'}</button>`;
-  return `
-    ${ritualCard(last ? `
-      ${ritualTitle('مرور این هفته انجام شد', `${jDate(dateKey(new Date(last.completedAt)))}؛ مرور بعدی جمعه عصر آماده می‌شه.`, mob)}
-      ${c ? `<div class="p-4 bg-indigo-500/5 border border-indigo-500/10 rounded-2xl space-y-1"><p class="text-[10px] font-black text-indigo-400">تعهد این هفته</p><p class="text-xs font-bold ${c.task.done ? 'text-slate-500 line-through' : 'text-slate-200'}" dir="auto">${esc(c.task.title)}</p></div>` : ''}`
-      : ritualTitle('مرور هفته', 'هر جمعه عصر یه مرور پنج‌دقیقه‌ای آماده می‌شه: تعهد هفته‌ی قبل، تکلیف کارهای گیرکرده، چیدن هفته‌ی بعد و یه تعهد تازه.', mob), mob)}
-    ${start}`;
-}
-function ritualBody(mob){
-  const r = currentRitual();
-  const top = `${renderAIHealthBanner({ dismissible:false })}${reportErrorBox()}`;
-  if(!r) return `${top}${ritualIdle(mob)}`;
-  const step = Math.min(r.ritual.step || 0, RITUAL_STEPS - 1);
-  return `${top}${ritualStepper(step, mob)}${RITUAL_STEP_RENDER[step](r, mob)}${ritualNav(step, mob)}`;
-}
-function renderAIReportsDesktop(){
-  const header = deskHeader({ icon:'clipboard-check', iconBox:'bg-indigo-600 text-white shadow-lg shadow-indigo-900/20', title:'مرور هفته', sub:'پنج دقیقه برای چیدن هفته‌ی بعد' });
-  return deskMain({ header, body:`<div class="max-w-3xl mx-auto space-y-6">${ritualBody(false)}</div>` });
-}
-function renderAIReportsMobile(){
-  const header = mobHeader(`<div class="flex items-center gap-3"><div class="w-9 h-9 bg-indigo-600 rounded-xl flex items-center justify-center text-white">${fa('clipboard-check', 'text-sm')}</div><h1 class="text-lg font-black text-white">مرور هفته</h1></div>`);
-  return `${header}<main class="safe-area-bottom p-4"><div class="space-y-6">${renderStatusBars()}${ritualBody(true)}</div></main>`;
 }

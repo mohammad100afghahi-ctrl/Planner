@@ -30,12 +30,12 @@ grant select on public.backups to authenticated;
 grant select, insert, update, delete on public.backups to service_role;
 
 -- Parents before children: the order inserts must run in (deletes run reversed).
--- ai_health and push_subscriptions are left out on purpose — they're
+-- push_subscriptions is left out on purpose — it's
 -- per-device / transient and restoring them would do harm.
 create or replace function private.backup_tables()
 returns text[] language sql immutable as $$
   select array['tags','recurring_templates','tasks','subtasks','task_tags','task_date_changes',
-    'tag_goals','recurring_template_tags','ideas','idea_tags','idea_images','ai_reports',
+    'tag_goals','recurring_template_tags','ideas','idea_tags','idea_images',
     'purchases','subscriptions','reminders','prompts','wins',
     'mother_care','mother_care_items',
     'home_repairs','home_repair_parts','home_maintenance',

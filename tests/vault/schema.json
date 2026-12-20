@@ -1,7 +1,5 @@
 {
   "_about": "Text-like columns (text, varchar, json, jsonb, text[]) of every table in the public schema, from the real database. Refresh with the query at the top of tests/vault/check.mjs whenever a table or column is added; the check also reads sql/*.sql, so a section added the documented way is caught even before this is refreshed.",
-  "ai_health": ["error_kind", "error_message"],
-  "ai_reports": ["report_text", "replan", "focus", "ritual"],
   "backups": ["kind", "counts", "data"],
   "device_sessions": ["token_hash", "kind"],
   "english_chunks": ["title", "skips", "difficulty"],

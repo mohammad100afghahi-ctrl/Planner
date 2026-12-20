@@ -94,12 +94,11 @@ const VAULT_PLAIN = {
 };
 // still readable on the server, waiting for the user's word (docs/security.md). No AI reads either of them now («no ai»)
 const VAULT_LATER = [
-  'ai_reports', // the parked مرور هفته's reports (the old ones deleted 2026-12-20 at the user's request)
   'mcp_history', // copies of rows an AI changed (مرحلهٔ ۳); gone after 30 days
 ];
 // not the user's words, or the server's own bookkeeping. vault_handoffs: the key on its way to the TV, sealed with a key
 // only the TV's QR carries (ui-tv.js)
-const VAULT_SYSTEM = ['vault_keys', 'backups', 'push_subscriptions', 'device_sessions', 'tv_pairings', 'ai_health', 'vault_handoffs',
+const VAULT_SYSTEM = ['vault_keys', 'backups', 'push_subscriptions', 'device_sessions', 'tv_pairings', 'vault_handoffs',
   'ai_access', 'ai_reads']; // which areas are open to AI and what an AI read: names of areas and tools, not the user's words
 
 /* مرحلهٔ ۳ (docs/security.md, sql/ai_access.sql): the areas the user can open to AI — one choice for every AI, and

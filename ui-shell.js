@@ -67,8 +67,6 @@ function gDate(key, withYear = true){
 const fmtMin = m => `${fd(m || 0)} دقیقه`;
 
 /* ---------- navigation ---------- */
-// مرور هفته is parked, not removed: its page, data and functions all stay. Set true to bring it back.
-const WEEKLY_REVIEW_VISIBLE = false;
 /* Inside the Android app (the site in Chrome, full-screen): «قفل» is a section only there (ui-lock.js). */
 const IN_ANDROID_APP = /android/i.test(navigator.userAgent) && (window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true);
 const NAV_GROUPS = [
@@ -76,7 +74,7 @@ const NAV_GROUPS = [
   { label:'محتوا', items:[['ideas','ایده‌ها','lightbulb'], ['projects','پروژه‌ها','folder-open'], ['prompts','پرامپت‌ها','terminal']] },
   { label:'مالی', items:[['purchases','خریدها','cart-shopping'], ['subscriptions','اشتراک‌ها','credit-card']] },
   { label:'شخصی', items:[['wins','تونستم','trophy'], ['mother','مادر','heart'], ['repairs','تعمیرات','hammer'], ['hooshavar','هوشاور','seedling'], ...(IN_ANDROID_APP ? [['lock','قفل','lock']] : [])] },
-  { label:'سیستم', items:[['settings','تنظیمات','gear'], ['archive','آرشیو','box-archive'], ...(WEEKLY_REVIEW_VISIBLE ? [['ai-reports','مرور هفته','clipboard-check']] : [])] },
+  { label:'سیستم', items:[['settings','تنظیمات','gear'], ['archive','آرشیو','box-archive']] },
 ];
 // the active item's colours and icon tint, exactly as each reference page draws its own entry
 const NAV_ACTIVE = {
@@ -84,7 +82,7 @@ const NAV_ACTIVE = {
   mother:['bg-rose-500/10 text-rose-400 border-rose-500/20', 'text-rose-500'],
   hooshavar:['bg-emerald-500/10 text-emerald-400 border-emerald-500/20', 'text-emerald-500'],
 };
-const NAV_ICON_TINT = new Set(['brief','tasks','calendar','ideas','projects','prompts','subscriptions','wins','archive','ai-reports']);
+const NAV_ICON_TINT = new Set(['brief','tasks','calendar','ideas','projects','prompts','subscriptions','wins','archive']);
 let resetScrollOnRender = false;
 function navigateTo(view){
   if(state.view === 'lock' && view !== 'lock') lockLeave();
@@ -97,9 +95,6 @@ function navigateTo(view){
   setView(view);
 }
 function navBadge(id){
-  if(id === 'ai-reports'){
-    if(currentRitual()) return `<span class="mr-auto w-2 h-2 bg-indigo-500 rounded-full" title="مرور هفته منتظرته"></span>`;
-  }
   if(id === 'brief' && state.view !== 'brief' && briefHasNews()) return `<span class="mr-auto w-2 h-2 bg-indigo-500 rounded-full" title="بریف امروز رو هنوز ندیدی"></span>`;
   if(id === 'settings' && backupOverdue()) return `<span class="mr-auto w-2 h-2 bg-rose-500 rounded-full" title="مدتیه پشتیبان دانلود نکردی"></span>`;
   return '';
@@ -140,10 +135,10 @@ function renderSidebar(){
    fill the sheet; holding a tile and dragging it rearranges them (tabPress, below).
    It is a per-phone layout preference, so it lives in localStorage like the today folds. */
 const ALL_TABS = NAV_GROUPS.flatMap(g => g.items);
-const TAB_SHORT = { calendar:'تقویم', 'ai-reports':'مرور' }; // the bar is narrower than the sidebar
+const TAB_SHORT = { calendar:'تقویم' }; // the bar is narrower than the sidebar
 const tabLabel = (id, label) => TAB_SHORT[id] || label;
 const BAR_SIZE = 4;
-const DEFAULT_BAR = ['today','tasks','calendar', WEEKLY_REVIEW_VISIBLE ? 'ai-reports' : 'english'];
+const DEFAULT_BAR = ['today','tasks','calendar','english'];
 const DEFAULT_TAB_ORDER = [...DEFAULT_BAR, ...ALL_TABS.map(t => t[0]).filter(id => !DEFAULT_BAR.includes(id))];
 const TAB_ORDER_KEY = 'medar-tab-order-v1';
 function tabOrder(){
@@ -508,28 +503,6 @@ function renderStatusBars(){
   if(loadError) out += `<div class="mb-6 bg-rose-500/10 border border-rose-500/20 rounded-2xl px-4 py-3 text-[11px] font-bold text-rose-400" role="alert">اتصال به دیتابیس برقرار نشد — اینترنتت رو چک کن و صفحه رو رفرش کن.</div>`;
   return out;
 }
-function renderAIHealthBanner({ dismissible = true } = {}){
-  const h = aiHealthProblem();
-  if(!h) return '';
-  if(dismissible){
-    let dismissed = null;
-    try{ dismissed = localStorage.getItem(AI_HEALTH_DISMISS_KEY); }catch(_e){}
-    if(dismissed === h.errorAt) return '';
-  }
-  return `
-    <div class="bg-rose-500/10 border border-rose-500/20 rounded-3xl p-6 relative overflow-hidden" role="alert">
-      <div class="flex items-start gap-4">
-        <div class="w-12 h-12 bg-rose-600 rounded-2xl flex items-center justify-center text-white shrink-0">${fa('triangle-exclamation', 'text-xl')}</div>
-        <div class="flex-1 min-w-0">
-          <h3 class="text-sm font-black text-white mb-1">هوشواره متوقف شده</h3>
-          <p class="text-xs text-slate-400 leading-relaxed">${esc(h.errorMessage || '')}</p>
-          <p class="text-[10px] text-slate-500 mt-2">${WEEKLY_REVIEW_VISIBLE ? 'پیش‌نویس مرور هفته و برنامه‌ی انگلیسی' : 'برنامه‌ی انگلیسی'} تا اون موقع ${WEEKLY_REVIEW_VISIBLE ? 'متوقفن' : 'متوقفه'}.</p>
-        </div>
-        ${dismissible ? `<button type="button" onclick="dismissAIHealth()" aria-label="بستن" class="text-slate-500 hover:text-white transition-colors">${fa('xmark')}</button>` : ''}
-      </div>
-    </div>`;
-}
-
 /* ---------- forms: shared atoms from the task editor reference ---------- */
 const fieldLabel = text => `<label class="text-[10px] font-black text-slate-600 uppercase tracking-widest px-1">${text}</label>`;
 const inputCls = 'w-full bg-slate-900 border border-slate-800 rounded-2xl p-4 text-sm text-slate-200 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500/50 focus:outline-none transition-all placeholder:text-slate-600';
@@ -756,7 +729,7 @@ const DESKTOP_VIEWS = {
   english:() => renderEnglishDesktop(), ideas:() => renderIdeasDesktop(), projects:() => renderProjectsDesktop(), prompts:() => renderPromptsDesktop(),
   purchases:() => renderPurchasesDesktop(), subscriptions:() => renderSubscriptionsDesktop(), wins:() => renderWinsDesktop(),
   mother:() => renderMotherDesktop(), repairs:() => renderRepairsDesktop(), settings:() => renderSettingsDesktop(),
-  archive:() => renderArchiveDesktop(), 'ai-reports':() => renderAIReportsDesktop(), hooshavar:() => renderHooshavarDesktop(),
+  archive:() => renderArchiveDesktop(), hooshavar:() => renderHooshavarDesktop(),
   lock:() => renderLockDesktop(),
 };
 const MOBILE_VIEWS = {
@@ -764,7 +737,7 @@ const MOBILE_VIEWS = {
   english:() => renderEnglishMobile(), ideas:() => renderIdeasMobile(), projects:() => renderProjectsMobile(), prompts:() => renderPromptsMobile(),
   purchases:() => renderPurchasesMobile(), subscriptions:() => renderSubscriptionsMobile(), wins:() => renderWinsMobile(),
   mother:() => renderMotherMobile(), repairs:() => renderRepairsMobile(), settings:() => renderSettingsMobile(),
-  archive:() => renderArchiveMobile(), 'ai-reports':() => renderAIReportsMobile(), hooshavar:() => renderHooshavarMobile(),
+  archive:() => renderArchiveMobile(), hooshavar:() => renderHooshavarMobile(),
   lock:() => renderLockMobile(),
 };
 function renderOverlays(){

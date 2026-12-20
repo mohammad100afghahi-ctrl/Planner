@@ -243,7 +243,7 @@ function editorToggleTagPicker(){ state.taskEditor.tagPickerOpen = !state.taskEd
 /* Picking a day keeps the calendar open and lists that day's tasks right under
    it, so you can look through days before settling; «تأیید تاریخ» closes it. */
 /* «هشدار شلوغی»: what the picked day already holds plus this task, against
-   the user's daily capacity (dailyCapacity — the same number مرور هفته uses). */
+   the user's daily capacity (dailyCapacity, index.html). */
 function editorDayLoadLine(){
   const ed = state.taskEditor, d = ed.draft;
   if(!d.date || ed.mode === 'edit' && state.tasks.some(t => t.id === ed.taskId && t.done)) return '';

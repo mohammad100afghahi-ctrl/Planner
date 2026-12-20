@@ -46,27 +46,6 @@
   const recurring_templates = [
     { id:'tpl-review', title:'جلسه هفتگی مرور اهداف', notes:null, priority:'medium', duration_min:45, weekdays:[(new Date().getDay() + 2) % 7], active:true, reminder_time:null, reminder_days_before:0, created_at:at(-30, 9), recurring_template_tags:tt(T.personal) },
   ];
-  // an old narrative report (no ritual: hidden now) and this Friday's مرور هفته, halfway through
-  const ai_reports = [{
-    id:'rep-old', period_start:day(-14), period_end:day(-8), created_at:at(-8, 17), seen_at:at(-8, 18), completed_at:null,
-    report_text:'هفته گذشته با تمرکز بالایی روی پروژه‌های دیزاین همراه بود.', replan:null, ritual:null,
-  }, {
-    id:'rep-prev', period_start:day(-14), period_end:day(-7), created_at:at(-7, 17), seen_at:at(-7, 18), completed_at:at(-7, 18),
-    report_text:'', replan:null,
-    ritual:{ step:4, prev_commitment:null, prev_kept:null, blocker:'time', blocker_note:'', stuck:[], commitment:{ task_id:'task-doc', title:'تکمیل داکیومنت دیزاین سیستم' } },
-  }, {
-    id:'rep-1', period_start:day(-6), period_end:day(0), created_at:at(0, 17), seen_at:null, completed_at:null,
-    report_text:'',
-    replan:{ capacity_min:180, changes:[
-      { task_id:'task-contracts', title:'مطالعه قراردادها', status:'pending', why:'دو روزه عقب افتاده؛ فردا سبک‌تره.', before:{ date:day(-2), priority:'medium', duration_min:30 }, after:{ date:day(1), priority:'medium', duration_min:30 } },
-      { task_id:'task-intro', title:'نوشتن متن معرفی پروژه', status:'pending', why:'مهمه و پنجشنبه جا داره.', before:{ date:null, priority:null, duration_min:30 }, after:{ date:day(3), priority:null, duration_min:45 } },
-    ]},
-    ritual:{ step:0, prev_commitment:{ task_id:'task-doc', title:'تکمیل داکیومنت دیزاین سیستم' }, prev_kept:null, blocker:null, blocker_note:'',
-      stuck:[
-        { task_id:'task-insurance', title:'تمدید بیمه ماشین', moved:4, idle_days:12, decision:null, step_task_id:null },
-        { task_id:'task-files', title:'مرتب کردن فایل‌های طراحی', moved:0, idle_days:41, decision:null, step_task_id:null },
-      ], commitment:null },
-  }];
   const purchases = [
     { id:'p1', title:'مانیتور ۲۷ اینچ 4K', priority:'high', price:120000, bought:false, bought_at:null, created_at:at(-1, 10) },
     { id:'p2', title:'کتاب «Clean Code» نسخه فیزیکی', priority:'medium', price:25000, bought:false, bought_at:null, created_at:at(-5, 10) },
@@ -179,7 +158,7 @@
   window.FIXTURE = {
     encouragement:'هر گام کوچک، بخشی از یک مسیر بزرگ است. تو از دیروزت بهتری.',
     tables:{ tags, tasks, recurring_templates, tag_goals:[{ tag_id:T.design, weekly_minutes:600, reason:'به دلیل ددلاین پروژه مدار' }, { tag_id:T.en, weekly_minutes:300, reason:'برای حفظ زنجیره یادگیری' }],
-      ai_reports, purchases, ideas, projects, project_items, subscriptions, reminders, prompts, wins, mother_care_items, mother_care:[mother_care],
-      home_repairs, home_repair_parts, home_maintenance, ai_health:[], english_settings:[english_settings], tv_settings:[{ birth_date:'1995-03-21', place_name:'تهران', place_lat:35.6944, place_lon:51.4215, sleep_from:null, sleep_to:null }], english_homework, english_chunks, english_practice, english_sessions, english_misses, backups, hooshavar_night, streak_settings:[] },
+      purchases, ideas, projects, project_items, subscriptions, reminders, prompts, wins, mother_care_items, mother_care:[mother_care],
+      home_repairs, home_repair_parts, home_maintenance, english_settings:[english_settings], tv_settings:[{ birth_date:'1995-03-21', place_name:'تهران', place_lat:35.6944, place_lon:51.4215, sleep_from:null, sleep_to:null }], english_homework, english_chunks, english_practice, english_sessions, english_misses, backups, hooshavar_night, streak_settings:[] },
   };
 })();

@@ -413,7 +413,6 @@
           : new Response(JSON.stringify({ text }), { status:200, headers:{ 'Content-Type':'application/json' } });
         return new Promise(ok => setTimeout(() => ok(reply), Number(opts.transcribems) || 900));
       }
-      if(url.includes('generate-ai-report')) body = /"break"/.test((init && init.body) || '') ? { step:'شماره‌ی بیمه‌گذار رو از کارت بیمه پیدا کن و ذخیره کن' } : { ok:true };
       return Promise.resolve(new Response(JSON.stringify(body), { status, headers:{ 'Content-Type':'application/json' } }));
     }
     if(/supabase\.co/.test(url)) return Promise.resolve(new Response('{}', { status:503 }));
@@ -422,7 +421,7 @@
   // ?view=…&edit=taskId&js=… open a given screen once the app has booted
   window.addEventListener('load', () => setTimeout(() => {
     if(!signedIn) return;
-    if(opts.view){ state.view = opts.view; if(opts.view === 'ai-reports') markAIReportsSeen(); }
+    if(opts.view) state.view = opts.view;
     if(opts.edit) openTaskEditorEdit(opts.edit);
     if(opts.js) (0, eval)(opts.js);
     render();

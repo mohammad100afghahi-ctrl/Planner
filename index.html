@@ -609,7 +609,7 @@ window.addEventListener('offline', () => { lastSyncNetworkFailed = true; renderS
 setInterval(() => { if(outbox.length && navigator.onLine) goOnline(); }, 30000);
 
 /* ---------- offline snapshot of loaded data ---------- */
-const SNAPSHOT_KEYS = ['tags','tasks','recurringTemplates','tagGoals','aiReports','purchases','ideas','projects','projectItems','subscriptions','reminders','prompts','wins','motherItems','motherSettings','homeRepairs','homeParts','homeMaint','englishSettings','englishHomework','englishChunks','englishPractice','englishSessions','englishMisses','aiHealth','tvSettings'];
+const SNAPSHOT_KEYS = ['tags','tasks','recurringTemplates','tagGoals','purchases','ideas','projects','projectItems','subscriptions','reminders','prompts','wins','motherItems','motherSettings','homeRepairs','homeParts','homeMaint','englishSettings','englishHomework','englishChunks','englishPractice','englishSessions','englishMisses','tvSettings'];
 let dataLoaded = false; // state holds real data (server or snapshot), safe to snapshot
 let snapshotTimer = null;
 function scheduleSnapshot(){
@@ -758,12 +758,6 @@ let state = {
   backupBusy: false,
   restorePreview: null, // { payload, backupId, label, counts, mode:'merge'|'replace' } while confirming a restore
   taskCompletionModal: null, // { taskId | chunkId, minutes } shown right after checking a task (or an English chunk) done
-  aiReports: [], // [{ id, periodStart, periodEnd, createdAt, seenAt, replan, ritual, completedAt }] — مرور هفته
-  aiReportGenerating: false,
-  aiReportError: null,
-  ritualOpenTask: null, // step 2: the task whose day chips are open
-  ritualBreaking: null, // step 1: the task هوشواره is breaking down right now
-  ritualSaving: false,
   shelvedTasks: [], // «کنار گذاشته‌ها»: tasks with shelved_at, kept out of state.tasks
   purchases: [], // [{ id, title, priority, price, bought, boughtAt }]
   purchaseSort: 'priority', // 'default' | 'priority' | 'cheapest' | 'priciest'
@@ -825,7 +819,6 @@ let state = {
   englishTab: 'hw', // 'hw' | 'done' | 'stats' | 'settings'
   newHomework: { title:'', unit:'', dueOn:'', minutes:'', subs:[] }, // subs: the ریز کارها typed into the form ({title, minutes}), not saved yet; minutes: the homework's own time while it has none
   enHwEditor: null, // { hwId, title, unit, dueOn, chunks:[{ id, title, minutes, done }] } while editing a homework
-  aiHealth: null, // { errorKind, errorMessage, errorAt, okAt } — did هوشواره's last AI call work?
   userEmail: '', // the signed-in account, shown in the header
   moreMenuOpen: false, // phone: the «بخش‌ها» sheet with every tab not on the bar
   lockDlg: null, // «قفل»: the open dialog (ui-lock.js)
@@ -858,7 +851,6 @@ let promptsTableReady = false; // same reason as remindersTableReady
 let winsTableReady = false; // same reason as remindersTableReady
 let motherTableReady = false; // same reason as remindersTableReady
 let homeTableReady = false; // same reason as remindersTableReady
-let aiHealthTableReady = false; // same reason as remindersTableReady
 let englishTableReady = false; // same reason as remindersTableReady
 let projectsTableReady = false; // same reason as remindersTableReady
 let tvSettingsTableReady = false; // same reason as remindersTableReady
@@ -880,7 +872,6 @@ function applyEmptyDefaults(){
   if(!state.tasks) state.tasks = [];
   if(!state.recurringTemplates) state.recurringTemplates = [];
   if(!state.tagGoals) state.tagGoals = [];
-  if(!state.aiReports) state.aiReports = [];
   if(!state.purchases) state.purchases = [];
   if(!state.ideas) state.ideas = [];
   if(!state.projects) state.projects = [];
@@ -915,7 +906,7 @@ async function loadAll(attempt){
   const writesBefore = restWriteSeq;
   // a query that throws instead of answering counts as a failed one, not a crash
   const ask = q => Promise.resolve(q).catch(error => ({ data:null, error }));
-  const [core, remindersRes, promptsRes, winsRes, motherRes, homeRes, healthRes, englishRes, projectsRes, tvRes, streakRes, strong] = await Promise.all([
+  const [core, remindersRes, promptsRes, winsRes, motherRes, homeRes, englishRes, projectsRes, tvRes, streakRes, strong] = await Promise.all([
     Promise.all([
       sb.from('tags').select('*').order('created_at'),
       selectAllRows(() => sb.from('tasks')
@@ -924,7 +915,6 @@ async function loadAll(attempt){
         .order('position', { foreignTable:'subtasks', ascending:true })),
       sb.from('recurring_templates').select('*, recurring_template_tags(tag_id)').order('created_at'),
       sb.from('tag_goals').select('*'),
-      sb.from('ai_reports').select('*').order('period_end', { ascending:false }),
       sb.from('purchases').select('*').order('created_at', { ascending:false }),
       sb.from('ideas')
         .select('*, idea_tags(tag_id), idea_images(id, data_url, position)')
@@ -944,7 +934,6 @@ async function loadAll(attempt){
       sb.from('home_repair_parts').select('*').order('created_at', { ascending:true }),
       sb.from('home_maintenance').select('*').order('next_due', { ascending:true }),
     ].map(ask)),
-    ask(sb.from('ai_health').select('*').maybeSingle()),
     Promise.all([
       sb.from('english_settings').select('*').maybeSingle(),
       sb.from('english_homework').select('*').order('created_at', { ascending:true }),
@@ -965,7 +954,7 @@ async function loadAll(attempt){
   let fromServer = true;
   try{
     for(const r of core) if(r.error) throw r.error;
-    const [tags, tasks, recurring, goals, aiReports, purchases, ideas, subs] = core.map(r => r.data);
+    const [tags, tasks, recurring, goals, purchases, ideas, subs] = core.map(r => r.data);
     state.tags = tags.map(t => ({ id:t.id, name:t.name, color:t.color }));
     const allTasks = tasks.map(t => ({
       id: t.id, title: t.title, notes: t.notes || '', done: !!t.done, completedAt: t.completed_at, shelvedAt: t.shelved_at || null,
@@ -989,8 +978,6 @@ async function loadAll(attempt){
     }));
 
     state.tagGoals = goals.map(g => ({ tagId: g.tag_id, weeklyMinutes: g.weekly_minutes, reason: g.reason || '' }));
-
-    state.aiReports = aiReports.map(mapAIReport);
 
     state.purchases = purchases.map(purchaseFromRow);
 
@@ -1068,13 +1055,6 @@ async function loadAll(attempt){
     if(!state.homeRepairs) state.homeRepairs = [];
     if(!state.homeParts) state.homeParts = [];
     if(!state.homeMaint) state.homeMaint = [];
-  }
-  try{
-    if(healthRes.error) throw healthRes.error;
-    state.aiHealth = healthRes.data ? aiHealthFromRow(healthRes.data) : null;
-    aiHealthTableReady = true;
-  } catch(e){
-    console.error('load ai_health failed', e);
   }
   applyProjectRows(projectsRes);
   try{
@@ -1161,7 +1141,7 @@ function registerRealtimeSync(channel, table, handlers){
   return channel;
 }
 function realtimeFlags(){
-  return [remindersTableReady, promptsTableReady, winsTableReady, motherTableReady, homeTableReady, aiHealthTableReady, englishTableReady, projectsTableReady, tvSettingsTableReady, streakSettingsTableReady].join();
+  return [remindersTableReady, promptsTableReady, winsTableReady, motherTableReady, homeTableReady, englishTableReady, projectsTableReady, tvSettingsTableReady, streakSettingsTableReady].join();
 }
 function ensureRealtimeSync(){
   if(syncChannel && syncChannelFlags === realtimeFlags()) return;
@@ -1376,29 +1356,6 @@ function startRealtimeSync(){
     },
   });
 
-  registerRealtimeSync(channel, 'ai_reports', {
-    onInsert(row){
-      if(state.aiReports.some(r => r.id === row.id)) return;
-      state.aiReports.unshift(mapAIReport(row));
-      state.aiReports.sort((a,b) => b.periodEnd.localeCompare(a.periodEnd));
-      if(state.view === 'ai-reports') markAIReportsSeen();
-      render();
-    },
-    onUpdate(row){
-      const r = state.aiReports.find(r => r.id === row.id);
-      if(!r) return;
-      r.seenAt = row.seen_at;
-      r.replan = row.replan || null;
-      r.ritual = row.ritual || null;
-      r.completedAt = row.completed_at || null;
-      render();
-    },
-    onDelete(old){
-      state.aiReports = state.aiReports.filter(r => r.id !== old.id);
-      render();
-    },
-  });
-
   registerRealtimeSync(channel, 'purchases', {
     onInsert(row){
       if(state.purchases.some(p => p.id === row.id)) return;
@@ -1538,11 +1495,6 @@ function startRealtimeSync(){
       state.prompts = state.prompts.filter(p => p.id !== old.id);
       render();
     },
-  });
-
-  if(aiHealthTableReady) registerRealtimeSync(channel, 'ai_health', {
-    onInsert(row){ state.aiHealth = aiHealthFromRow(row); render(); },
-    onUpdate(row){ state.aiHealth = aiHealthFromRow(row); render(); },
   });
 
   if(winsTableReady) registerRealtimeSync(channel, 'wins', {
@@ -3232,197 +3184,9 @@ function recurringEditorSetDuration(min){
 /* ---------- rendering: task card (Tasks page) ---------- */
 
 
-/* ---------- مرور هفته ----------
-   Each Friday generate-ai-report prepares one ai_reports row with a `ritual`
-   (see weekly_ritual.sql); this page walks it in four steps and nothing about
-   the user's tasks changes until they act:
-     0 last week's commitment + «چی جلوت رو گرفت؟»
-     1 stuck tasks: بشکنش (a ten-minute first step as a new task) / کنار بذار / نگهش دار
-     2 place the week on days, against the daily capacity
-     3 one commitment, pinned on امروز until the next ritual
-   Progress is saved on every tap, so the ritual resumes on another device.
-   Step 2's choices live in ritual.plan { task_id: date | '' } and are written
-   to the tasks only on «ثبت هفته»; هوشواره's day proposals (replan.changes)
-   are the starting point and get their status from what the user kept. */
-const RITUAL_STEPS = 4;
-const RITUAL_BLOCKERS = [
-  ['time','وقت نداشتم'], ['energy','انرژی نداشتم'], ['too_big','کار زیادی بزرگ بود'],
-  ['urgent','کار فوری پیش اومد'], ['forgot','یادم رفت'], ['other','چیز دیگه'],
-];
-const DEFAULT_TASK_MIN = 30;
-const DEFAULT_CAPACITY_MIN = 180;
-const changeStatus = c => c.status || 'auto';
-
-async function startReviewNow(){
-  state.aiReportGenerating = true;
-  state.aiReportError = null;
-  render();
-  try{
-    // the function only answers a signed-in user's token, never the public anon key
-    const { data:{ session } } = await sb.auth.getSession();
-    const res = await fetch(`${SUPABASE_URL}/functions/v1/generate-ai-report`, {
-      method:'POST',
-      headers:{ 'Content-Type':'application/json', 'Authorization':`Bearer ${session?.access_token}` },
-      body: JSON.stringify({ force:true }),
-    });
-    const data = await res.json();
-    if(!res.ok) throw new Error(data.error || 'خطای ناشناخته');
-    const { data: rows, error } = await sb.from('ai_reports').select('*').order('period_end', { ascending:false });
-    if(error) throw error;
-    state.aiReports = rows.map(mapAIReport);
-    state.ritualOpenTask = null;
-    markAIReportsSeen();
-  } catch(e){
-    console.error('startReviewNow failed', e);
-    state.aiReportError = e.message || 'مرور هفته ساخته نشد؛ کمی بعد دوباره امتحان کن.';
-  }
-  state.aiReportGenerating = false;
-  render();
-}
-function mapAIReport(r){
-  return {
-    id:r.id, periodStart:r.period_start, periodEnd:r.period_end, createdAt:r.created_at, seenAt:r.seen_at,
-    replan:r.replan || null, ritual:r.ritual || null, completedAt:r.completed_at || null,
-  };
-}
-// newest first; old narrative reports (no ritual) aren't shown any more
-const rituals = () => state.aiReports.filter(r => r.ritual).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-function currentRitual(){
-  const r = rituals()[0];
-  return r && !r.completedAt ? r : null;
-}
-function lastDoneRitual(){ return rituals().find(r => r.completedAt) || null; }
-/* «انصراف» on step 0: backs out of a ritual started by mistake, so the last
-   finished one shows again. Deferred like every other delete, for واگرد. */
-const pendingRitualDeleteTimers = {};
-function cancelRitual(){
-  const r = currentRitual();
-  if(!r) return;
-  const idx = state.aiReports.indexOf(r);
-  state.aiReports.splice(idx, 1);
-  state.ritualOpenTask = null;
-  showUndoToast('مرور کنار گذاشته شد', () => {
-    clearTimeout(pendingRitualDeleteTimers[r.id]);
-    delete pendingRitualDeleteTimers[r.id];
-    state.aiReports.splice(idx, 0, r);
-    render();
-  });
-  render();
-  deferDelete(pendingRitualDeleteTimers, r.id, async () => {
-    delete pendingRitualDeleteTimers[r.id];
-    const { error } = await sb.from('ai_reports').delete().eq('id', r.id);
-    if(error) writeFailed('cancelRitual', error);
-  });
-}
-/* The commitment from the latest finished ritual, pinned on امروز until the
-   next one is done (or a week and a bit has passed). */
-function weeklyCommitment(){
-  const r = lastDoneRitual();
-  if(!r || !r.ritual.commitment || Date.now() - new Date(r.completedAt).getTime() > 9 * 86400000) return null;
-  const task = state.tasks.find(t => t.id === r.ritual.commitment.task_id);
-  return task ? { task, report:r } : null;
-}
-async function saveRitual(r, label){
-  const { error } = await sb.from('ai_reports').update({ ritual:r.ritual }).eq('id', r.id);
-  if(error) writeFailed(label || 'saveRitual', error);
-}
-function ritualGo(step){
-  const r = currentRitual();
-  if(!r) return;
-  r.ritual.step = Math.max(0, Math.min(RITUAL_STEPS - 1, step));
-  if(r.ritual.step === 2) ensureRitualPlan(r);
-  state.ritualOpenTask = null;
-  render();
-  window.scrollTo(0, 0);
-  saveRitual(r, 'ritual step');
-}
-function ritualPrevKept(kept){
-  const r = currentRitual();
-  if(!r) return;
-  r.ritual.prev_kept = r.ritual.prev_kept === kept ? null : kept;
-  render();
-  saveRitual(r, 'ritual prev kept');
-}
-function ritualBlocker(key){
-  const r = currentRitual();
-  if(!r) return;
-  r.ritual.blocker = r.ritual.blocker === key ? null : key;
-  render();
-  saveRitual(r, 'ritual blocker');
-}
-function ritualBlockerNote(value){
-  const r = currentRitual();
-  if(!r) return;
-  r.ritual.blocker_note = String(value || '').slice(0, 300);
-  saveRitual(r, 'ritual blocker note');
-}
-
-/* ---------- step 1: stuck tasks ---------- */
-function stuckEntry(r, taskId){ return (r.ritual.stuck || []).find(s => s.task_id === taskId); }
-async function stuckDecide(taskId, decision){
-  const r = currentRitual();
-  const s = r && stuckEntry(r, taskId);
-  if(!s || state.ritualBreaking) return;
-  if(decision === 'shelve') return shelveTask(taskId, () => { s.decision = 'shelve'; saveRitual(r, 'stuck shelve'); }, () => { s.decision = null; saveRitual(r, 'stuck shelve undo'); });
-  if(decision === 'keep'){
-    s.decision = s.decision === 'keep' ? null : 'keep';
-    render();
-    return saveRitual(r, 'stuck keep');
-  }
-  // بشکنش: هوشواره writes the first ten-minute step, added as a task of its own
-  state.ritualBreaking = taskId;
-  state.aiReportError = null;
-  render();
-  try{
-    const { data:{ session } } = await sb.auth.getSession();
-    const res = await fetch(`${SUPABASE_URL}/functions/v1/generate-ai-report`, {
-      method:'POST',
-      headers:{ 'Content-Type':'application/json', 'Authorization':`Bearer ${session?.access_token}` },
-      body: JSON.stringify({ action:'break', task_id:taskId }),
-    });
-    const data = await res.json();
-    if(!res.ok || data.error) throw new Error(data.error || 'خطای ناشناخته');
-    const parent = state.tasks.find(t => t.id === taskId);
-    const t = {
-      id: uid(), title:data.step, notes:parent ? `قدم اول «${parent.title}»` : '', done:false, completedAt:null,
-      tagIds:parent ? [...parent.tagIds] : [], priority:parent ? parent.priority : null, subtasks:[],
-      date:'', durationMin:10, actualMin:null, recurringTemplateId:null, ...taskReminderFromRow({}),
-    };
-    state.tasks.unshift(t);
-    s.decision = 'break';
-    s.step_task_id = t.id;
-    s.step_title = t.title;
-    state.ritualBreaking = null;
-    render();
-    const { error } = await sb.from('tasks').insert({ id:t.id, title:t.title, notes:t.notes || null, priority:t.priority, duration_min:10, done:false });
-    if(error) return writeFailed('break task insert', error);
-    if(t.tagIds.length){
-      const { error: tagErr } = await sb.from('task_tags').insert(t.tagIds.map(tag_id => ({ task_id:t.id, tag_id })));
-      if(tagErr) writeFailed('break task tags', tagErr);
-    }
-    saveRitual(r, 'stuck break');
-  } catch(e){
-    console.error('break task failed', e);
-    state.ritualBreaking = null;
-    state.aiReportError = e.message;
-    render();
-  }
-}
-
 /* ---------- کنار گذاشته‌ها ----------
-   A shelved task leaves every list (and gets no reminders) without being
+   A shelved task (shelved_at; an AI can set it) leaves every list and gets no reminders without being
    deleted; the archive page's «کنار گذاشته‌ها» brings it back. */
-async function shelveTask(taskId, after, onUndo){
-  const t = state.tasks.find(t => t.id === taskId);
-  if(!t) return;
-  t.shelvedAt = new Date().toISOString();
-  state.tasks = state.tasks.filter(x => x.id !== taskId);
-  state.shelvedTasks.unshift(t);
-  if(after) after();
-  showUndoToast(`«${t.title}» کنار گذاشته شد`, () => { unshelveTask(taskId); if(onUndo) onUndo(); });
-  const { error } = await sb.from('tasks').update({ shelved_at:t.shelvedAt }).eq('id', taskId);
-  if(error) writeFailed('shelveTask', error);
-}
 async function unshelveTask(taskId){
   const t = state.shelvedTasks.find(t => t.id === taskId);
   if(!t) return;
@@ -3434,44 +3198,11 @@ async function unshelveTask(taskId){
   if(error) writeFailed('unshelveTask', error);
 }
 
-/* ---------- step 2: the week on days ---------- */
-const ritualDays = () => Array.from({ length:7 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() + i); return dateKey(d); });
-/* What step 2 lists: overdue, this week's, and «بعداً» tasks (not recurring
-   instances, which roll on their own), plus whatever هوشواره proposed. Stuck
-   tasks the user just shelved are gone from state.tasks already. */
-function ritualPlanTasks(r){
-  const days = ritualDays(), last = days[days.length - 1];
-  const proposed = new Set(((r.replan && r.replan.changes) || []).map(c => c.task_id));
-  return state.tasks.filter(t => !t.done && !t.recurringTemplateId && (proposed.has(t.id) || !t.date || t.date <= last));
-}
-function ensureRitualPlan(r){
-  if(r.ritual.plan) return;
-  const plan = {};
-  const changes = (r.replan && r.replan.changes) || [];
-  ritualPlanTasks(r).forEach(t => {
-    const c = changes.find(c => c.task_id === t.id && changeStatus(c) === 'pending');
-    plan[t.id] = c ? (c.after.date || '') : (t.date || '');
-  });
-  r.ritual.plan = plan;
-}
-function ritualPlanDate(r, t){
-  const plan = r.ritual.plan || {};
-  return t.id in plan ? plan[t.id] : (t.date || '');
-}
-function ritualPlace(taskId, date){
-  const r = currentRitual();
-  if(!r) return;
-  ensureRitualPlan(r);
-  r.ritual.plan[taskId] = date;
-  state.ritualOpenTask = null;
-  render();
-  saveRitual(r, 'ritual place');
-}
-function ritualToggleTask(taskId){ state.ritualOpenTask = state.ritualOpenTask === taskId ? null : taskId; render(); }
-
-/* Daily capacity from the user's own good days — the same formula as
-   generate-ai-report's proposeWeek: 75th percentile of the minutes finished on
-   active days over the last four weeks, at 80%, between 1 and 8 hours. */
+/* ---------- daily capacity ----------
+   From the user's own good days: 75th percentile of the minutes finished on active days over the last
+   four weeks, at 80%, between 1 and 8 hours (the tasks page's day bars). */
+const DEFAULT_TASK_MIN = 30;
+const DEFAULT_CAPACITY_MIN = 180;
 function dailyCapacity(){
   const since = Date.now() - 28 * 86400000;
   const perDay = {};
@@ -3485,7 +3216,7 @@ function dailyCapacity(){
   return Math.min(480, Math.max(60, Math.round(mins[Math.floor((mins.length - 1) * 0.75)] * 0.8)));
 }
 /* Minutes already on a day: its tasks plus the habits that will be generated
-   on that weekday. `dateOf` lets step 2 count its draft instead of saved dates;
+   on that weekday. `dateOf` counts a draft instead of the saved dates;
    `skipId` leaves out the task being edited. */
 function dayLoad(key, { dateOf, skipId } = {}){
   const when = dateOf || (t => t.date);
@@ -3500,86 +3231,6 @@ function dayLoad(key, { dateOf, skipId } = {}){
   return mins;
 }
 
-/* ---------- step 3 + finish ---------- */
-function ritualCommit(taskId){
-  const r = currentRitual();
-  if(!r) return;
-  const t = state.tasks.find(t => t.id === taskId);
-  r.ritual.commitment = r.ritual.commitment && r.ritual.commitment.task_id === taskId ? null : t ? { task_id:t.id, title:t.title } : null;
-  render();
-  saveRitual(r, 'ritual commit');
-}
-/* «ثبت هفته»: write step 2's days to the tasks, mark هوشواره's proposals by
-   what the user kept, and close the ritual. */
-async function finishRitual(){
-  const r = currentRitual();
-  if(!r || state.ritualSaving) return;
-  ensureRitualPlan(r);
-  state.ritualSaving = true;
-  render();
-  const changes = (r.replan && r.replan.changes) || [];
-  const writes = [];
-  Object.entries(r.ritual.plan).forEach(([id, date]) => {
-    const t = state.tasks.find(t => t.id === id);
-    if(!t || t.done) return;
-    const c = changes.find(c => c.task_id === id && changeStatus(c) === 'pending');
-    const patch = {};
-    if((t.date || '') !== date) patch.date = date || null;
-    // هوشواره's realistic duration comes along when its day was kept
-    if(c && (c.after.date || '') === date && c.after.duration_min !== c.before.duration_min && t.durationMin === c.before.duration_min) patch.duration_min = c.after.duration_min;
-    if(c) c.status = (c.after.date || '') === date ? 'accepted' : (c.before.date || '') === date ? 'rejected' : 'edited';
-    if(!Object.keys(patch).length) return;
-    const oldDate = t.date;
-    if('date' in patch) t.date = date;
-    if('duration_min' in patch) t.durationMin = patch.duration_min;
-    writes.push(sb.from('tasks').update(patch).eq('id', id).then(res => {
-      if(!res.error && 'date' in patch) logTaskDateChange(id, oldDate, date);
-      return res;
-    }));
-  });
-  // proposals for tasks that left the list (done, shelved, deleted) are simply decided
-  changes.forEach(c => { if(changeStatus(c) === 'pending') c.status = 'skipped'; });
-  r.ritual.step = RITUAL_STEPS;
-  r.completedAt = new Date().toISOString();
-  const failed = (await Promise.all(writes)).find(res => res.error);
-  state.ritualSaving = false;
-  render();
-  if(failed) writeFailed('finishRitual', failed.error);
-  const { error } = await sb.from('ai_reports').update({ ritual:r.ritual, replan:r.replan, completed_at:r.completedAt }).eq('id', r.id);
-  if(error) return writeFailed('finishRitual save', error);
-  showInfoToast('هفته چیده شد');
-}
-/* Opening the review page reads it: the nav dot and the «تازه» notice go. */
-function markAIReportsSeen(){
-  const unseen = state.aiReports.filter(r => !r.seenAt);
-  if(!unseen.length) return;
-  const now = new Date().toISOString();
-  unseen.forEach(r => { r.seenAt = now; });
-  sb.from('ai_reports').update({ seen_at: now }).in('id', unseen.map(r => r.id))
-    .then(({ error }) => { if(error) writeFailed('mark ai reports seen', error); });
-}
-/* ---------- هوشواره health ----------
-   The edge functions record every AI call in ai_health. When the last one
-   failed for a reason only the user can fix (credit ran out, key missing or
-   invalid), say so up front — otherwise reports just silently stop coming.
-   Rate limits and outages aren't shown: the daily cron retries on its own.
-   Closing the banner hides that one failure; a newer failure brings it back. */
-const AI_HEALTH_DISMISS_KEY = 'medar-ai-health-dismissed';
-function aiHealthFromRow(r){
-  return { errorKind:r.error_kind, errorMessage:r.error_message, errorAt:r.error_at, okAt:r.ok_at };
-}
-function aiHealthProblem(){
-  const h = state.aiHealth;
-  if(!h || !h.errorAt || !['credit','key'].includes(h.errorKind)) return null;
-  if(h.okAt && h.okAt >= h.errorAt) return null;
-  return h;
-}
-function dismissAIHealth(){
-  const h = aiHealthProblem();
-  if(!h) return;
-  try{ localStorage.setItem(AI_HEALTH_DISMISS_KEY, h.errorAt); }catch(_e){}
-  render();
-}
 function setArchiveSection(section){ state.archiveSection = section; render(); }
 
 /* ---------- rendering: purchases ---------- */
@@ -5744,14 +5395,13 @@ function resetArchiveFilters(){ state.archiveFilters = { search:'', tagIds:[], d
 /* ---------- nav / render ---------- */
 function setView(v){
   if(v === 'reminders') v = 'tasks';
-  if(v === 'ai-reports' && !WEEKLY_REVIEW_VISIBLE) v = 'today'; // parked page: an old link or notification lands on امروز
+  if(v === 'ai-reports') v = 'today'; // مرور هفته is gone: an old link or notification lands on امروز
   if(v === 'settings' && state.view !== 'settings') state.tagManagerOpen = false; // the phone's tag list starts folded
   if(v !== state.view && !viewGoingBack){
     viewHistory.push(state.view);
     if(viewHistory.length > 30) viewHistory.shift();
   }
   state.view = v;
-  if(v === 'ai-reports') markAIReportsSeen();
   render();
 }
 
@@ -6025,7 +5675,7 @@ const BACKUP_TABLE_LABELS = {
   vault_keys:'صندوق رمزدار',
   tasks:'کارها', subtasks:'زیرکارها', tags:'تگ‌ها', recurring_templates:'کارهای تکراری',
   ideas:'ایده‌ها', idea_images:'عکس‌های ایده', projects:'پروژه‌ها', project_items:'ایراد و ایدهٔ پروژه‌ها', project_item_images:'عکس‌های پروژه', wins:'دستاوردها', prompts:'پرامپت‌ها',
-  reminders:'یادآورها', subscriptions:'اشتراک‌ها', purchases:'خریدها', ai_reports:'مرورهای هفته',
+  reminders:'یادآورها', subscriptions:'اشتراک‌ها', purchases:'خریدها',
   tag_goals:'اهداف هفتگی', mother_care:'تنظیمات مادر', mother_care_items:'ملاحظه‌های مادر',
   home_repairs:'تعمیرات خونه', home_repair_parts:'قطعه‌های تعمیر', home_maintenance:'نگهداری دوره‌ای خونه',
   english_settings:'تنظیمات انگلیسی', english_homework:'تکلیف‌های انگلیسی', english_chunks:'ریز کارهای تکلیف انگلیسی', english_practice:'نسخهٔ حداقل انگلیسی',
@@ -6156,7 +5806,7 @@ function currentBackupCounts(){
     tasks: n(state.tasks), subtasks, tags: n(state.tags), recurring_templates: n(state.recurringTemplates),
     ideas: n(state.ideas), idea_images: images, projects: n(state.projects), project_items: n(state.projectItems), project_item_images: projectImages, wins: n(state.wins), prompts: n(state.prompts),
     reminders: n(state.reminders), subscriptions: n(state.subscriptions), purchases: n(state.purchases),
-    ai_reports: n(state.aiReports), tag_goals: n(state.tagGoals),
+    tag_goals: n(state.tagGoals),
     mother_care: state.motherSettings ? 1 : 0, mother_care_items: n(state.motherItems),
     home_repairs: n(state.homeRepairs), home_repair_parts: n(state.homeParts), home_maintenance: n(state.homeMaint),
     english_settings: state.englishSettings ? 1 : 0, english_homework: n(state.englishHomework), english_chunks: n(state.englishChunks), english_practice: n(state.englishPractice), english_sessions: n(state.englishSessions), english_misses: n(state.englishMisses),
@@ -6233,7 +5883,7 @@ async function bootApp(){
   }
   const askedView = params.get('view');
   const byVoice = askedView === 'voice-task'; // the phone widget's microphone (ui-voice.js)
-  if(askedView){ state.view = byVoice || (askedView === 'ai-reports' && !WEEKLY_REVIEW_VISIBLE) ? 'today' : askedView; history.replaceState(null, '', location.pathname); }
+  if(askedView){ state.view = byVoice || askedView === 'ai-reports' ? 'today' : askedView; history.replaceState(null, '', location.pathname); }
   startApp();
   loadAll();
   refreshPushStatus();

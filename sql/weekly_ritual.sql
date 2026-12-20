@@ -1,29 +1,5 @@
--- مرور هفته (2026-10-21): the weekly AI report became a short Friday ritual.
--- No narrative, no focus picks, no auto-apply. Each Friday generate-ai-report
--- prepares one ai_reports row (report_text = '') whose `ritual` the app walks
--- through in four steps:
---   1. last week's commitment kept? + «چی جلوت رو گرفت؟»
---   2. stuck tasks (postponed 3+ times, or untouched 4+ weeks): break / shelve / keep
---   3. place this week's tasks on days, against the daily capacity
---   4. pick one commitment, pinned on امروز until the next ritual
---
--- ritual = {
---   step: 0-4,                                  -- where the user is (4 = done)
---   prev_commitment: { task_id, title } | null, -- from the previous finished ritual
---   prev_kept: bool | null,
---   blocker: 'time'|'energy'|'too_big'|'urgent'|'forgot'|'other' | null, blocker_note: text,
---   stuck: [{ task_id, title, moved, idle_days, decision: 'break'|'shelve'|'keep'|null, step_task_id }],
---   commitment: { task_id, title } | null
--- }
--- completed_at is set when step 4 is confirmed. replan keeps its shape and its
--- per-change status (accepted / edited / rejected), now decided in step 3.
--- Rows with ritual null are the old narrative reports: kept for the backup,
--- no longer shown.
---
--- ai_reports already has the owner-only policy, grants, realtime and backup.
-
-alter table public.ai_reports add column if not exists ritual jsonb;
-alter table public.ai_reports add column if not exists completed_at timestamptz;
+-- (2026-10-21) Columns of tasks that مرور هفته brought and that stayed after it was removed (2026-12-20,
+-- weekly_review_removed.sql): shelved_at and updated_at, with their trigger and the reminders claim.
 
 -- «کنار گذاشته‌ها»: a shelved task leaves every list (app, review, push,
 -- reminders) but isn't deleted; the archive page brings it back.

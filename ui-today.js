@@ -218,29 +218,6 @@ function todayFilterPanel(){
     </div>`;
 }
 
-/* ---------- top-of-page notices ---------- */
-function todayCallout(mob){
-  const health = renderAIHealthBanner();
-  const r = currentRitual();
-  let box = '';
-  // مرور هفته is ready and not done yet: one card that opens it
-  if(r && WEEKLY_REVIEW_VISIBLE){
-    const started = r.ritual.step > 0;
-    const text = started ? `از قدم ${fd(r.ritual.step + 1)} ادامه بده؛ چند دقیقه بیشتر نمونده.` : '۵ دقیقه: یه نگاه به هفته‌ی قبل، تکلیف کارهای گیرکرده، چیدن هفته و یه تعهد.';
-    const label = started ? 'ادامه‌ی مرور' : 'شروع مرور';
-    box = `
-      <div class="bg-indigo-600/10 border border-indigo-500/20 rounded-3xl ${mob ? 'p-5' : 'p-6'} flex items-center gap-4">
-        <div class="${mob ? 'w-10 h-10 rounded-xl' : 'w-12 h-12 rounded-2xl'} bg-indigo-600 flex items-center justify-center text-white shrink-0">${fa('clipboard-check', mob ? 'text-lg' : 'text-xl')}</div>
-        <div class="flex-1 min-w-0">
-          <h3 class="${mob ? 'text-xs' : 'text-sm'} font-black text-white mb-1">مرور هفته آماده‌ست</h3>
-          <p class="${mob ? 'text-[10px]' : 'text-xs'} text-slate-400 leading-relaxed">${text}</p>
-        </div>
-        <button type="button" onclick="navigateTo('ai-reports')" class="bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 rounded-xl text-[10px] font-black transition-all shrink-0">${label}</button>
-      </div>`;
-  }
-  return health + box;
-}
-
 /* ---------- right-hand cards ---------- */
 function weeklyFocusData(){
   const goals = state.tagGoals.filter(g => g.weeklyMinutes > 0).map(g => {
@@ -249,13 +226,11 @@ function weeklyFocusData(){
     const actual = computeTagWeeklyMinutes(g.tagId);
     return { tag, actual, target:g.weeklyMinutes, pct:Math.min(100, Math.round(actual / g.weeklyMinutes * 100)), reason:g.reason || '' };
   }).filter(Boolean);
-  const c = weeklyCommitment();
-  const focus = c ? [c.task] : [];
-  return { goals, focus };
+  return { goals };
 }
 function focusCard(mob){
-  const { goals, focus } = weeklyFocusData();
-  if(!goals.length && !focus.length) return '';
+  const { goals } = weeklyFocusData();
+  if(!goals.length) return '';
   return `
     <div class="bg-slate-950 border border-slate-800 rounded-3xl ${mob ? 'p-5' : 'p-6'}">
       <h4 class="${mob ? 'text-[10px]' : 'text-xs'} font-black text-white uppercase tracking-widest mb-4 flex items-center gap-2">${fa('bullseye', 'text-indigo-500')} تمرکز هفته</h4>
@@ -266,12 +241,6 @@ function focusCard(mob){
             <div class="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden"><div class="${g.pct >= 100 ? 'bg-emerald-500' : 'bg-indigo-500'} h-full rounded-full ${mob ? '' : 'shadow-[0_0_8px_rgb(var(--t-indigo-500)/0.4)]'}" style="width:${Math.max(3, g.pct)}%"></div></div>
             ${g.reason && !mob ? `<p class="text-[10px] text-slate-500 mt-2">${esc(g.reason)}</p>` : ''}
           </div>`).join('')}
-        ${focus.length ? `<div class="space-y-2"><p class="text-[9px] font-black text-indigo-400 px-1">تعهد این هفته</p>${focus.map(t => `
-          <button type="button" onclick="toggleTaskDone('${t.id}', event)" class="w-full flex items-center gap-2 px-1 text-right">
-            ${t.done ? fa('circle-check', 'text-emerald-500 text-[10px]') : '<div class="w-2.5 h-2.5 border border-slate-700 rounded-sm shrink-0"></div>'}
-            <span class="text-[11px] ${t.done ? 'text-slate-500 line-through' : 'text-slate-400'}" dir="auto">${esc(t.title)}</span>
-            <span class="mr-auto text-[9px] text-slate-600">${t.date ? jDate(t.date) : 'بعداً'}</span>
-          </button>`).join('')}</div>` : ''}
       </div>
     </div>`;
 }
@@ -421,13 +390,11 @@ function renderTodayDesktop(){
         ${fa('clock', 'text-indigo-400')}
       </div>`,
   });
-  const callout = todayCallout(false);
   // صندوق رمزدار: on a device that hasn't opened it, the day's list is its lock card (how much is planned still shows)
   const locked = tasksLocked();
   const body = `
     <div class="max-w-5xl mx-auto grid grid-cols-12 gap-8">
       <div class="col-span-8 space-y-8">
-        ${callout}
         <div class="space-y-6">
           ${locked ? `<section id="today-tasks"><h3 class="text-sm font-black text-white uppercase tracking-widest mb-4">برنامه امروز</h3>${vaultLockCard('کارها')}</section>` : `
           <section id="today-tasks">
@@ -552,7 +519,6 @@ function renderTodayMobile(){
             <div class="flex items-center justify-between"><span class="text-sm font-black text-white">${fd(doneN)}/${fd(total)} مورد</span>${fa('circle-check', 'text-emerald-400 text-xs')}</div>
           </div>
         </div>
-        ${todayCallout(true)}
         ${locked ? `<section id="today-tasks"><h3 class="text-xs font-black text-white uppercase tracking-widest mb-3 px-1">برنامه امروز</h3>${vaultLockCard('کارها')}</section>` : `
         <section id="today-tasks">
           <div class="flex items-center justify-between mb-3 px-1">
