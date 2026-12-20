@@ -553,3 +553,57 @@ function vaultLockCard(name){
       ${vaultBody()}
     </div>`;
 }
+
+/* ---------- «اجازهٔ هوش» (docs/security.md مرحلهٔ ۳، sql/ai_access.sql، vault.js VAULT_AI_AREAS) ----------
+   One choice per area for every connected AI: closed, it only reads, or it reads and writes. Opening an area takes it
+   out of the vault (its text goes back readable on the server, vaultUnsealSoon) and closing locks it again
+   (vaultSealSoon) — both need this device to hold the key, so a device that hasn't opened the vault only shows them.
+   An AI's own access lasts 30 days from when it was let in (oauth-consent.html). */
+const aiUi = { busy:'' };
+const AI_LEVELS = [['none', 'بسته'], ['read', 'ببینه'], ['write', 'بنویسه']];
+async function aiAccessSet(area, level){
+  const spec = VAULT_AI_AREAS[area];
+  const was = vault.ai[area] || 'none';
+  if(!spec || aiUi.busy || was === level || (spec.readOnly && level === 'write')) return;
+  if(vault.status !== 'open' && vault.status !== 'none') return showSaveError('اول صندوق رو روی همین دستگاه باز کن.');
+  if(!navigator.onLine) return showSaveError('اول اینترنت رو وصل کن.');
+  if(was === 'none' && vault.status === 'open' && !confirm(`«${spec.label}» برای هوش باز بشه؟ متنش از صندوق درمیاد و روی سرور خوانا می‌شه، تا وقتی دوباره ببندیش.`)) return;
+  aiUi.busy = area;
+  render();
+  try{
+    // the server first: it lets the readable text in only while the area is open, and wants it sealed once closed
+    const { error } = await sb.from('ai_access').upsert({ user_id: vault.uid, area, level, updated_at: new Date().toISOString() }, { onConflict:'user_id,area' });
+    if(error) throw error;
+    vaultAiSet({ ...vault.ai, [area]: level });
+    try{ await vaultLocalPut(vault.uid, { row: vault.row, key: vault.key, ai: vault.ai }); }catch(_e){}
+    await vaultUnsealSoon();
+    await vaultSealSoon();
+    showInfoToast(level === 'none' ? `«${spec.label}» دوباره قفل شد.` : level === 'read' ? `هوش حالا «${spec.label}» رو می‌بینه.` : `هوش حالا «${spec.label}» رو می‌بینه و عوض می‌کنه.`);
+  }catch(e){
+    console.error('ai access', e && e.message);
+    showSaveError('نشد — اینترنتت رو چک کن و دوباره امتحان کن.');
+  }
+  aiUi.busy = '';
+  render();
+}
+function aiAccessBody(){
+  if(IN_TV_APP || IN_WIDGET_APP) return '';
+  const can = vault.status === 'open' || vault.status === 'none';
+  const rows = Object.entries(VAULT_AI_AREAS).map(([area, spec]) => {
+    const cur = vault.ai[area] || 'none';
+    const busy = aiUi.busy === area;
+    const opts = AI_LEVELS.filter(([lv]) => !(spec.readOnly && lv === 'write')).map(([lv, name]) => {
+      const on = cur === lv;
+      return `<button type="button" ${!can || aiUi.busy ? 'disabled' : ''} aria-pressed="${on}" onclick="aiAccessSet('${area}', '${lv}')"
+        class="px-2.5 py-1.5 rounded-lg text-[10px] font-black transition-all ${on ? (lv === 'none' ? 'bg-slate-800 text-slate-200' : 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/20') : 'text-slate-500'} ${!can && !on ? 'opacity-50' : ''}">${name}</button>`;
+    }).join('');
+    return `
+      <div class="flex items-center justify-between gap-3 py-2.5 border-b border-slate-800/50 last:border-0">
+        <p class="text-xs font-black text-slate-200">${esc(spec.label)}${busy ? ' <span class="text-[10px] text-slate-500 font-bold">صبر کن…</span>' : ''}</p>
+        <div class="flex items-center gap-1 bg-slate-950 border border-slate-800 rounded-xl p-1 shrink-0">${opts}</div>
+      </div>`;
+  }).join('');
+  return `
+    <p class="text-[10px] text-slate-500 leading-relaxed mb-2">${can ? 'بخشی که برای هوش باز کنی از صندوق درمیاد و روی سرور خوانا می‌شه.' : 'برای عوض کردنش اول صندوق رو روی همین دستگاه باز کن.'}</p>
+    <div>${rows}</div>`;
+}

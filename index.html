@@ -1120,6 +1120,7 @@ async function loadAll(attempt){
     // mint a second instance another device already created
     generateRecurringInstances();
     vaultSealSoon(); // text still in the open in a locked column: seal it now that the key is here
+    vaultUnsealSoon(); // and sealed text in an area open to AI goes back readable (مرحلهٔ ۳)
   }
   vaultFresh(); // locked tables read whole with the key: their text is in state now, the card can go
   ensureRealtimeSync();
@@ -1217,6 +1218,9 @@ function startRealtimeSync(){
   // the vault was made or its رمز changed on another device: what can this one read now
   const vaultChanged = () => vaultLoad().then(() => { if(vault.status === 'open') loadAll(); else render(); });
   registerRealtimeSync(channel, 'vault_keys', { onInsert: vaultChanged, onUpdate: vaultChanged });
+  // an area opened or closed to AI on another device (مرحلهٔ ۳): its text goes readable or sealed here too, if this one has the key
+  const aiChanged = () => vaultLoad().then(async () => { await vaultUnsealSoon(); await vaultSealSoon(); render(); });
+  registerRealtimeSync(channel, 'ai_access', { onInsert: aiChanged, onUpdate: aiChanged });
 
   registerRealtimeSync(channel, 'tags', {
     onInsert(row){

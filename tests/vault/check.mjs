@@ -26,7 +26,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const ctx = { console, TextEncoder, TextDecoder, btoa, atob, crypto: globalThis.crypto, Uint8Array, Promise, Proxy, Error, Set };
 ctx.self = ctx;
 vm.createContext(ctx);
-vm.runInContext(readFileSync(root + 'vault.js', 'utf8') + '\n;Object.assign(self, { vault, vaultInstall, vaultSealPayload, vaultOpenRow, vaultSealSoon, VaultRefused });', ctx, { filename:'vault.js' });
+vm.runInContext(readFileSync(root + 'vault.js', 'utf8') + '\n;Object.assign(self, { vault, vaultInstall, vaultSealPayload, vaultOpenRow, vaultSealSoon, vaultAiSet, VaultRefused });', ctx, { filename:'vault.js' });
 const V = ctx.MadarVault;
 let failed = 0;
 const ok = (name, fn) => Promise.resolve().then(fn).then(() => console.log('ok   ', name), e => { failed++; console.log('FAIL ', name, '—', e.message); });
@@ -66,6 +66,26 @@ await ok('every text column is locked, plain on purpose, waiting its turn or the
     if(!cols.has(t)) problems.push(`${t}: in VAULT_FIELDS but no such table`);
     else for(const c of spec.cols) if(!cols.get(t).has(c)) problems.push(`${t}.${c}: in VAULT_FIELDS but not a text column`);
   }
+  if(problems.length) throw new Error('\n  ' + problems.join('\n  '));
+});
+
+await ok('the areas an AI can be given are the database\'s (sql/ai_access.sql), and only locked tables of theirs', () => {
+  const sql = readFileSync(root + 'sql/ai_access.sql', 'utf8');
+  const fn = sql.slice(sql.indexOf('function private.ai_area_of'), sql.indexOf('function private.ai_level'));
+  const db = {};
+  for(const m of fn.matchAll(/when t (?:in \(([^)]*)\)|= '(\w+)') then '(\w+)'/g))
+    for(const t of (m[1] || `'${m[2]}'`).match(/\w+/g)) db[t] = m[3];
+  const check = sql.match(/area in \(([^)]*)\)/)[1].match(/\w+/g);
+  const problems = [];
+  for(const [area, spec] of Object.entries(V.AI_AREAS)){
+    if(!check.includes(area)) problems.push(`${area}: not an area ai_access takes`);
+    for(const t of spec.tables){
+      if(!V.FIELDS[t]) problems.push(`${t}: in VAULT_AI_AREAS but not locked`);
+      if(db[t] !== area) problems.push(`${t}: «${area}» here, «${db[t]}» in private.ai_area_of`);
+    }
+  }
+  for(const area of check) if(!V.AI_AREAS[area]) problems.push(`${area}: in ai_access, not in VAULT_AI_AREAS`);
+  for(const [t, area] of Object.entries(db)) if(V.FIELDS[t] && !/_images$/.test(t) && !V.AI_AREAS[area].tables.includes(t)) problems.push(`${t}: locked and in «${area}» on the server, but not opened with it here`);
   if(problems.length) throw new Error('\n  ' + problems.join('\n  '));
 });
 
@@ -189,6 +209,27 @@ await ok('door: an update must name exactly one row by its key', async () => {
   const r3 = await fake.from('__test').update({ kind:'dont' }).eq('kind', 'do'); // no locked column: goes
   assert.equal(r3.error, null);
   assert.equal(sent.length, n + 1);
+});
+await ok('door: a table of an area open to AI goes as it is, and its sealed text is noted to go back readable', async () => {
+  V.AI_AREAS.__area = { label:'آزمایش', tables:['__test'] };
+  ctx.vaultAiSet({ __area:'read' });
+  try{
+    await fake.from('__test').update({ body:'باز' }).eq('id', 'a');
+    assert.equal(sent.at(-1).payload.body, 'باز');
+    const row = await ctx.vaultOpenRow('__test', { id:'a', body: await V.seal(key, 'قفل', '__test:body:a') });
+    assert.equal(row.body, 'قفل');
+    assert.ok(door.sealedSeen.has('__test'));
+    door.plainSeen.clear();
+    await ctx.vaultOpenRow('__test', { id:'a', body:'باز' });
+    assert.ok(!door.plainSeen.has('__test')); // readable on purpose: not sealed again
+  }finally{
+    ctx.vaultAiSet({});
+    delete V.AI_AREAS.__area;
+  }
+  assert.ok(door.plainSeen.has('__test')); // closed: its readable text goes sealed again
+  door.plainSeen.clear(); door.sealedSeen.clear();
+  await fake.from('__test').update({ body:'دوباره' }).eq('id', 'a');
+  assert.ok(V.isSealed(sent.at(-1).payload.body));
 });
 await ok('door: a one-row-per-account table seals as «self»', async () => {
   await fake.from('__one').upsert({ why:'چون', push:true }, { onConflict:'user_id' });

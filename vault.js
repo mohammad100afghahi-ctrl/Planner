@@ -99,7 +99,25 @@ const VAULT_LATER = [
 ];
 // not the user's words, or the server's own bookkeeping. vault_handoffs: the key on its way to the TV, sealed with a key
 // only the TV's QR carries (ui-tv.js)
-const VAULT_SYSTEM = ['vault_keys', 'backups', 'push_subscriptions', 'device_sessions', 'tv_pairings', 'ai_health', 'vault_handoffs'];
+const VAULT_SYSTEM = ['vault_keys', 'backups', 'push_subscriptions', 'device_sessions', 'tv_pairings', 'ai_health', 'vault_handoffs',
+  'ai_access', 'ai_reads']; // which areas are open to AI and what an AI read: names of areas and tools, not the user's words
+
+/* مرحلهٔ ۳ (docs/security.md, sql/ai_access.sql): the areas the user can open to AI — one choice for every AI, and
+   the same areas as private.ai_area_of. An open area comes out of the vault, because an AI has to read it: the door
+   lets its locked columns go as they are, sealed text a read brings is written back readable (vaultUnsealSoon), and
+   closing it seals it again (vaultSealSoon). Pictures stay sealed; «مادر» and the TV's settings are never offered. */
+const VAULT_AI_AREAS = {
+  tasks:         { label:'کارها', tables:['tasks', 'subtasks', 'recurring_templates', 'tags', 'tag_goals'] },
+  ideas:         { label:'ایده‌ها', tables:['ideas'] },
+  projects:      { label:'پروژه‌ها', tables:['projects', 'project_items'] },
+  prompts:       { label:'پرامپت‌ها', tables:['prompts'] },
+  purchases:     { label:'خریدها', tables:['purchases'] },
+  subscriptions: { label:'اشتراک‌ها', tables:['subscriptions'] },
+  repairs:       { label:'تعمیرات', tables:['home_repairs', 'home_repair_parts', 'home_maintenance'] },
+  english:       { label:'انگلیسی', tables:['english_homework', 'english_chunks', 'english_misses'] },
+  wins:          { label:'تونستم', tables:['wins'] },
+  hooshavar:     { label:'هوشاور', tables:['hooshavar_night'], readOnly:true }, // the night reports: an AI only reads them
+};
 
 const VAULT_PREFIX = 'v1:';
 const VAULT_ITER = 600000;
@@ -290,7 +308,7 @@ async function vaultDeviceKeys(){
 }
 
 self.MadarVault = {
-  FIELDS: VAULT_FIELDS, PLAIN: VAULT_PLAIN, LATER: VAULT_LATER, SYSTEM: VAULT_SYSTEM, AAD: VAULT_AAD, MIN_PASS: VAULT_MIN_PASS,
+  FIELDS: VAULT_FIELDS, PLAIN: VAULT_PLAIN, LATER: VAULT_LATER, SYSTEM: VAULT_SYSTEM, AI_AREAS: VAULT_AI_AREAS, AAD: VAULT_AAD, MIN_PASS: VAULT_MIN_PASS,
   seal: vaultSeal, open: vaultOpen, aad: vaultAad, isSealed: vaultIsSealed, normPass: vaultNormPass,
   recoveryText: vaultRecoveryText, recoveryBytes: vaultRecoveryBytes,
   create: vaultCreate, keyFits: vaultKeyFits, unlockByPass: vaultUnlockByPass,
@@ -314,7 +332,10 @@ const vault = { status:'unknown', uid:null, row:null, key:null, ready:null, real
   blank:new Set(), fresh:new Set(), opening:false,
   /* echoes: rows vaultSealAll is writing again sealed, with the text they hold ('table:id' → { at, text }) —
      their realtime UPDATE brings back nothing new, so it isn't drawn (vaultOwnEcho) */
-  echoes:new Map() };
+  echoes:new Map(),
+  /* ai: each area's level for AI ('read' | 'write'; missing = closed), from ai_access at every vaultLoad();
+     aiOpen: the locked tables of the open areas; sealedSeen: open tables a read found still sealed */
+  ai:{}, aiOpen:new Set(), sealedSeen:new Set() };
 
 /* ---------- the one door ----------
    sb.from(t) for a table in VAULT_FIELDS hands back a stand-in for the query that
@@ -386,7 +407,7 @@ async function vaultSealPayload(table, op, payload, calls){
   const spec = VAULT_FIELDS[table];
   const rows = Array.isArray(payload) ? payload : [payload];
   if(!rows.some(r => r && spec.cols.some(c => c in r))) return payload;
-  if(vault.status === 'none') return payload;
+  if(vault.status === 'none' || vaultAiOpen(table)) return payload; // an area open to AI lives in the open
   if(vault.status !== 'open' || !vault.key) throw new VaultRefused(vault.status === 'locked' ? 'locked' : 'unknown');
   const idOf = row => {
     if(!spec.key) return null;
@@ -431,7 +452,7 @@ async function vaultOpenRow(table, row){
   for(const c of spec.cols){
     const v = out[c];
     if(!vaultIsSealed(v)){
-      if(typeof v === 'string' && v !== '' && vault.status === 'open') vault.plainSeen.add(table);
+      if(typeof v === 'string' && v !== '' && vault.status === 'open' && !vaultAiOpen(table)) vault.plainSeen.add(table);
       continue;
     }
     out[c] = '';
@@ -442,10 +463,11 @@ async function vaultOpenRow(table, row){
     }
     const id = spec.key ? out[spec.key] : null;
     if(spec.key && id == null){ if(typeof noteError === 'function') noteError('vault', `${table}.${c}: read without ${spec.key}`); continue; }
-    try{ out[c] = await vaultOpen(vault.key, v, vaultAad(table, c, id)); continue; }catch(_e){}
+    // still sealed in an area open to AI: written back readable soon (vaultUnsealSoon)
+    try{ out[c] = await vaultOpen(vault.key, v, vaultAad(table, c, id)); if(vaultAiOpen(table)) vault.sealedSeen.add(table); continue; }catch(_e){}
     // a copy the server made: sealed for the row it came from (spec.from); written again for this one soon
     const moved = await vaultOpenMoved(spec, row, c, v);
-    if(moved != null){ out[c] = moved; vault.movedSeen.add(table); continue; }
+    if(moved != null){ out[c] = moved; vault[vaultAiOpen(table) ? 'sealedSeen' : 'movedSeen'].add(table); continue; }
     if(typeof noteError === 'function') noteError('vault', `${table}.${c}: did not open (${id == null ? 'self' : String(id).slice(0, 8)})`);
   }
   // rows of another locked table embedded in this one (an idea's pictures) open with their own table's place
@@ -500,7 +522,15 @@ function vaultLoad(){
     else vault.status = !row ? 'none' : key ? 'open' : 'locked';
     vault.row = row || null;
     vault.key = key;
-    if(known) try{ await vaultLocalPut(uid, { row, key }); }catch(_e){}
+    // the areas open to AI (مرحلهٔ ۳): known before any row is opened, so an open one isn't sealed again by mistake
+    let ai = local && local.ai;
+    if(known) try{
+      const { data, error } = await vault.realFrom('ai_access').select('area,level');
+      if(error) throw error;
+      ai = Object.fromEntries((data || []).filter(r => r.level && r.level !== 'none').map(r => [r.area, r.level]));
+    }catch(_e){}
+    vaultAiSet(ai || {});
+    if(known) try{ await vaultLocalPut(uid, { row, key, ai: vault.ai }); }catch(_e){}
   })();
   return vault.ready;
 }
@@ -576,12 +606,13 @@ async function vaultPeek(){
 // this device now holds the key (made here, or opened with the رمز or کلید نجات)
 async function vaultKeep(row, key){
   Object.assign(vault, { row, key, status:'open' });
-  try{ await vaultLocalPut(vault.uid, { row, key }); }catch(e){ console.error('vault: keep key', e); }
+  try{ await vaultLocalPut(vault.uid, { row, key, ai: vault.ai }); }catch(e){ console.error('vault: keep key', e); }
 }
 // signing out: the key goes with the rest of the account's copy on this device
 async function vaultForget(){
   Object.assign(vault, { key:null, row:null, status:'unknown', ready:null, opening:false });
-  vault.blank.clear(); vault.fresh.clear(); vault.echoes.clear();
+  vault.blank.clear(); vault.fresh.clear(); vault.echoes.clear(); vault.sealedSeen.clear();
+  vault.ai = {}; vault.aiOpen = new Set();
   try{ await vaultLocalDrop(vault.uid); }catch(_e){}
 }
 
@@ -600,7 +631,7 @@ async function vaultSealAll(){
     vault.plainSeen.delete(table);
     vault.movedSeen.delete(table);
     const spec = VAULT_FIELDS[table];
-    if(!spec) continue;
+    if(!spec || vaultAiOpen(table)) continue; // open to AI: it stays readable
     const { data, error } = await vault.realFrom(table).select('*');
     if(error){ vault.plainSeen.add(table); throw error; }
     for(const row of data || []){
@@ -637,4 +668,50 @@ function vaultOwnEcho(table, row){
   if(!sent) return false;
   vault.echoes.delete(key);
   return Date.now() - sent.at < 30000 && Object.keys(sent.text).every(c => row[c] === sent.text[c]);
+}
+
+/* ---------- areas open to AI (مرحلهٔ ۳) ----------
+   vault.ai holds each open area's level. Opening one (from settings, or another device) makes its sealed text
+   go back readable; closing it makes its readable text go sealed again — both only on a device with the key. */
+const vaultAiOpen = table => vault.aiOpen.has(table);
+function vaultAiSet(levels){
+  const before = vault.aiOpen;
+  vault.ai = {};
+  for(const [area, level] of Object.entries(levels || {})) if(VAULT_AI_AREAS[area] && (level === 'read' || level === 'write')) vault.ai[area] = level;
+  vault.aiOpen = new Set(Object.keys(vault.ai).flatMap(a => VAULT_AI_AREAS[a].tables));
+  for(const t of before) if(!vault.aiOpen.has(t)) vault.plainSeen.add(t); // closed: sealed again (vaultSealSoon)
+  for(const t of vault.aiOpen) if(!before.has(t)) vault.sealedSeen.add(t); // opened: readable again (vaultUnsealSoon)
+}
+let vaultUnsealing = null;
+function vaultUnsealSoon(){
+  if(vaultUnsealing || vault.status !== 'open' || !vault.key || !vault.sealedSeen.size) return vaultUnsealing;
+  return (vaultUnsealing = vaultUnsealAll().catch(e => console.error('vault: unseal', e)).finally(() => { vaultUnsealing = null; }));
+}
+async function vaultUnsealAll(){
+  for(const table of [...vault.sealedSeen]){
+    vault.sealedSeen.delete(table);
+    const spec = VAULT_FIELDS[table];
+    if(!spec || !vaultAiOpen(table)) continue;
+    const { data, error } = await vault.realFrom(table).select('*');
+    if(error){ vault.sealedSeen.add(table); throw error; }
+    for(const row of data || []){
+      const patch = {};
+      for(const c of spec.cols){
+        const v = row[c];
+        if(!vaultIsSealed(v)) continue;
+        let text = null;
+        try{ text = await vaultOpen(vault.key, v, vaultAad(table, c, spec.key ? row[spec.key] : null)); }
+        catch(_e){ text = await vaultOpenMoved(spec, row, c, v); }
+        if(text != null) patch[c] = text;
+      }
+      if(!Object.keys(patch).length) continue;
+      let q = vault.realFrom(table).update(patch).eq(spec.key || 'user_id', spec.key ? row[spec.key] : row.user_id);
+      // only if it is still what was read (an edit meanwhile on another device wins)
+      for(const c of Object.keys(patch)) if(row[c].length <= 500) q = q.eq(c, row[c]);
+      const echo = vaultEchoKey(table, row);
+      vault.echoes.set(echo, { at: Date.now(), text: { ...patch } });
+      const { error: e } = await q;
+      if(e){ vault.echoes.delete(echo); vault.sealedSeen.add(table); if(typeof noteError === 'function') noteError('vault', `${table}: unseal ${e.message || e.code}`); }
+    }
+  }
 }

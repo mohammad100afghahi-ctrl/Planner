@@ -34,8 +34,8 @@
 2. `grant select, insert, update, delete` به `authenticated` (نه anon) و به `service_role`
    (edge functionها). جای خالی grant = خطای 42501 بی‌صدا.
 3. `alter publication supabase_realtime add table …` + یه `registerRealtimeSync` در index.html.
-4. policy محدودکنندهٔ «ai only via mcp» (یا «no ai» اگه هوش مصنوعی‌ها نباید ببینن) طبق
-   `sql/mcp_security.sql`، **و** policy محدودکنندهٔ «strong session» طبق `sql/mfa.sql` (ورود دومرحله‌ای؛ بدونش رمز تنها
+4. policy هوش: جدولی که مال یکی از بخش‌های «هوش مصنوعی‌های وصل» ـه، چهار policy ِ «ai … by access» طبق `sql/ai_access.sql`
+   (و اسمش توی `private.ai_area_of`، `VAULT_AI_AREAS` و `TABLE_AREA` ِ madar-mcp)؛ بقیه «no ai» طبق `sql/mcp_security.sql`، **و** policy محدودکنندهٔ «strong session» طبق `sql/mfa.sql` (ورود دومرحله‌ای؛ بدونش رمز تنها
    اون جدول رو باز می‌کنه).
 5. پشتیبان: جدول توی `private.backup_tables()` (بعد از والدهاش) با `create or replace`،
    + برچسب در `BACKUP_TABLE_LABELS` و شمارش در `currentBackupCounts`. اگه پشتیبان‌های
@@ -87,7 +87,7 @@ border-indigo-500/20`. `indigo` = رنگ تأکید پوسته (زرشکی در 
 **یادآوری.** دو منبع داره و فقط همین دو تا: `tasks.reminder_at` (یه بار) و `recurring_templates.reminder_time` (هر هفته). کار تکراری
 **تا روز خودش (یا لحظهٔ زنگش) هیچ ردیفی توی `tasks` نداره**، پس هر جایی که «یادآوری‌ها» یا «کارهای بعدی» رو نشون می‌ده باید نوبت‌های
 نیومده رو از خود قالب هم بخونه: `upcomingTurns` / `remindersToday` در task-reminders.js و `reminders-today.ts` در send-push
-(هوش‌ها از ۲۰۲۶-۱۲-۲۰ به کارها دسترسی ندارن؛ `comingTurns` ِ madar-mcp توی v25 مونده). ساعت بی‌منطقه = ساعت بغداد. عوض شدن روز تسک، یادآوریِ همون روز رو با خودش می‌بره
+(و `comingTurns` در `madar-mcp/reminders.ts`، وقتی «کارها» برای هوش بازه). ساعت بی‌منطقه = ساعت بغداد. عوض شدن روز تسک، یادآوریِ همون روز رو با خودش می‌بره
 (trigger `follow_task_date_reminder`). بعد از هر تغییر توی این مسیرها: `node tests/reminders/check.mjs` (و اگه trigger عوض شد
 `tests/reminders/trigger.sql`).
 

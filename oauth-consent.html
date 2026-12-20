@@ -109,6 +109,28 @@ const SECTION_FA = { tasks:'کارها', subtasks:'زیرکارها', tags:'تگ
   home_repairs:'تعمیرات', home_repair_parts:'قطعه‌ها', home_maintenance:'نگهداری خونه', english_homework:'انگلیسی', english_chunks:'انگلیسی',
   english_settings:'انگلیسی', english_practice:'انگلیسی', english_sessions:'انگلیسی', english_misses:'انگلیسی' };
 const whenFa = iso => new Date(iso).toLocaleString('fa-IR', { month:'long', day:'numeric', hour:'2-digit', minute:'2-digit' });
+/* «اجازهٔ هوش» (docs/security.md مرحلهٔ ۳): the areas the user opened to AI in مدار's settings — the same for every AI —
+   and what an AI read there (ai_reads, kept 30 days). Same names as vault.js VAULT_AI_AREAS. */
+const AREA_FA = { tasks:'کارها', ideas:'ایده‌ها', projects:'پروژه‌ها', prompts:'پرامپت‌ها', purchases:'خریدها', subscriptions:'اشتراک‌ها',
+  repairs:'تعمیرات', english:'انگلیسی', wins:'تونستم', hooshavar:'هوشاور' };
+const TOOL_FA = { get_today:'امروز رو دید', activity_report:'گزارش فعالیت گرفت', query:'خوند' };
+async function openAreas(){
+  const { data, error } = await sb.from('ai_access').select('area,level');
+  if(error) return null;
+  const pick = lv => (data || []).filter(r => r.level === lv || (lv === 'read' && r.level === 'write')).map(r => AREA_FA[r.area]).filter(Boolean);
+  return { read: pick('read'), write: pick('write') };
+}
+function readRow(r, names){
+  const who = r.client ? (names[r.client] || 'هوش مصنوعیِ قطع‌شده') : 'خودت';
+  const areas = (r.areas || []).map(a => AREA_FA[a] || a).join('، ');
+  return `<div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-start gap-3">
+    <span class="w-8 h-8 bg-indigo-600/10 text-indigo-400 rounded-xl flex items-center justify-center shrink-0">${fa('eye', 'text-xs')}</span>
+    <div class="flex-1 min-w-0">
+      <div class="text-sm font-black text-white">${esc(TOOL_FA[r.tool] || r.tool)}${areas ? ': ' + esc(areas) : ''}</div>
+      <div class="text-[11px] text-slate-500 font-medium">${esc(new Intl.NumberFormat('fa-IR').format(r.row_count || 0))} ردیف · ${esc(who)} · ${esc(whenFa(r.created_at))}</div>
+    </div>
+  </div>`;
+}
 
 function historyRow(h, names){
   const [icon, verb] = ACTION[h.action] || ['circle', h.action];
@@ -153,15 +175,20 @@ async function undoChange(id, btn){
 async function loadGrants(){
   const { data:{ session } } = await sb.auth.getSession();
   if(!session) return renderLogin();
-  const [{ data, error }, hist] = await Promise.all([
+  const [{ data, error }, hist, reads, until, areas] = await Promise.all([
     sb.auth.oauth.listGrants(),
     sb.from('mcp_history').select('id,action,section,label,detail,client,created_at,undone_at').order('created_at', { ascending:false }).limit(50),
+    sb.from('ai_reads').select('tool,areas,row_count,client,created_at').order('created_at', { ascending:false }).limit(50),
+    sb.rpc('ai_access_until'),
+    openAreas(),
   ]);
   if(error) return message('فهرست وصل‌ها نیومد — دوباره امتحان کن.');
   const grants = Array.isArray(data) ? data : (data?.grants || []);
   const names = {};
   for(const g of grants){ const c = g.client || {}; const id = c.client_id || c.id || g.client_id; if(id) names[id] = c.client_name || c.name || 'بی‌نام'; }
   const history = hist.error ? null : (hist.data || []);
+  const readList = reads.error ? null : (reads.data || []);
+  const untilOf = Object.fromEntries(((!until.error && until.data) || []).map(u => [u.client_id, u.until]));
   shell(`
     <div class="space-y-1.5">
       ${label('هوش مصنوعی‌هایی که به مدار وصلن')}
@@ -169,16 +196,33 @@ async function loadGrants(){
         const c = g.client || {};
         const id = c.client_id || c.id || g.client_id || '';
         const when = g.granted_at ? new Date(g.granted_at).toLocaleDateString('fa-IR') : '';
+        // its access lasts 30 days from when it was let in (sql/ai_access.sql)
+        const end = untilOf[id] ? Date.parse(untilOf[id]) : 0;
+        const left = end > Date.now() ? `تا ${new Date(end).toLocaleDateString('fa-IR', { month:'long', day:'numeric' })}` : 'وقتش تموم شده — از خود هوش دوباره «وصل شو» رو بزن';
         return `<div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center gap-3">
-          <div class="flex-1"><div class="text-sm font-black text-white" dir="auto">${esc(c.client_name || c.name || 'بی‌نام')}</div>${when ? `<div class="text-[11px] text-slate-500 font-medium">از ${esc(when)}</div>` : ''}</div>
+          <div class="flex-1"><div class="text-sm font-black text-white" dir="auto">${esc(c.client_name || c.name || 'بی‌نام')}</div><div class="text-[11px] ${end > Date.now() ? 'text-slate-500' : 'text-amber-500'} font-medium">${when ? `از ${esc(when)} · ` : ''}${esc(left)}</div></div>
           <button type="button" data-id="${esc(id)}" onclick="revoke(this.dataset.id, this)" class="py-2 px-3 bg-slate-950 border border-slate-800 hover:bg-slate-800 text-rose-400 rounded-xl text-xs font-black transition-all disabled:opacity-50">قطع کن</button>
         </div>`;
       }).join('')}</div>`
       : `<div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 text-sm text-slate-300">هیچ هوش مصنوعی‌ای وصل نیست.</div>`}
     </div>
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 text-[11px] text-slate-400 font-medium leading-relaxed">
+      ${areas === null ? 'بخش‌های باز برای هوش نیومد.'
+        : areas.read.length ? `می‌بینن: ${esc(areas.read.join('، '))}${areas.write.length ? `<br>عوض می‌کنن: ${esc(areas.write.join('، '))}` : ''}`
+        : 'هیچ بخشی برای هوش باز نیست.'}
+      <br><a href="./" class="text-indigo-400 font-black">عوض کردنش: تنظیمات مدار ← هوش مصنوعی‌های وصل</a>
+    </div>
     <div class="text-[11px] font-bold text-rose-400 min-h-[1em]" id="grantError" role="alert"></div>
     <div class="space-y-1.5">
-      ${label('کارهای اخیر هوش مصنوعی (۳۰ روز)')}
+      ${label('چی خوندن (۳۰ روز)')}
+      ${readList === null
+        ? `<div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 text-sm text-slate-300">فهرست خوندن‌ها نیومد — صفحه رو دوباره باز کن.</div>`
+        : readList.length
+          ? `<div class="space-y-2">${readList.map(r => readRow(r, names)).join('')}</div>`
+          : `<div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 text-sm text-slate-300">هنوز هوش مصنوعی‌ای چیزی نخونده.</div>`}
+    </div>
+    <div class="space-y-1.5">
+      ${label('چی عوض کردن (۳۰ روز)')}
       ${history === null
         ? `<div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 text-sm text-slate-300">فهرست تغییرها نیومد — صفحه رو دوباره باز کن.</div>`
         : history.length
@@ -270,10 +314,15 @@ async function loadRequest(){
   // shown as the parsed hostname only (no userinfo/port/path, bidi and zero-width marks stripped) so it can't be dressed up
   const ret = returnHost(data.redirect_uri || data.client?.redirect_uris?.[0] || '');
   const host = ret ? ret.name : '';
-  const can = [
-    ['eye', 'کارها، خریدها و بقیه‌ی بخش‌ها رو ببینه (بخش‌های قفل‌شده رو نه)'],
-    ['pen', 'کار تازه بسازه، برنامه‌ریزی کنه و تیک بزنه'],
-    ['trash-can', 'چیزی رو پاک کنه (تا ۳۰ روز برمی‌گرده)'],
+  // what it will reach: the areas open to AI in مدار's settings (the same for every AI), for 30 days
+  const areas = await openAreas();
+  const can = areas && areas.read.length ? [
+    ['eye', `اینا رو ببینه: ${esc(areas.read.join('، '))}`],
+    ...(areas.write.length ? [['pen', `اینا رو عوض کنه: ${esc(areas.write.join('، '))} (هر تغییر تا ۳۰ روز برمی‌گرده)`]] : []),
+    ['clock', '۳۰ روز؛ بعدش دوباره اجازه می‌خواد'],
+  ] : [
+    ['lock', 'فعلاً هیچ بخشی برای هوش باز نیست؛ از تنظیمات مدار بازشون کن'],
+    ['clock', '۳۰ روز؛ بعدش دوباره اجازه می‌خواد'],
   ];
   shell(`
     <div class="space-y-1.5">
