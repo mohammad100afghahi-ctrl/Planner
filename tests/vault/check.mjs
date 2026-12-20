@@ -237,6 +237,33 @@ await ok('blanks: text this device can\'t open keeps its whole section behind th
   assert.ok(ctx.vaultHides('__test'), 'just opened: waits for loadAll');
   door.opening = false;
 });
+V.FIELDS.__pic = { key:'id', cols:['data_url'], state:'test', label:'آزمایش' };
+await ok('embedded rows (an idea\'s pictures): open with their own place; only a read that brings them clears them; a .range() read is whole only as the last page', async () => {
+  door.blank.clear(); door.fresh.clear(); door.status = 'open'; door.key = key;
+  const pic = await V.seal(key, 'data:image/jpeg;base64,AAA', '__pic:data_url:p1');
+  const moved = await V.seal(key, 'data:x', '__test:data_url:p2');
+  const r = await ctx.vaultOpenRow('__test', { id:'r1', body: await V.seal(key, 'متن', '__test:body:r1'),
+    __pic:[{ id:'p1', data_url:pic }, { id:'p2', data_url:moved }], tags:[{ tag_id:'t' }] });
+  assert.equal(r.body, 'متن'); assert.equal(r.__pic[0].data_url, 'data:image/jpeg;base64,AAA');
+  assert.equal(r.__pic[1].data_url, ''); assert.equal(r.tags[0].tag_id, 't');
+  door.status = 'locked'; door.key = null;
+  await ctx.vaultOpenRow('__test', { id:'r1', body:'', __pic:[{ id:'p1', data_url:pic }] });
+  assert.ok(door.blank.has('__pic'));
+  door.status = 'open'; door.key = key;
+  await fake.from('__test').select('*').order('id');
+  ctx.vaultFresh();
+  assert.ok(ctx.vaultHides('__test'), 'read without its pictures: still behind the card');
+  await fake.from('__test').select('*, __pic(id, data_url)').order('id');
+  ctx.vaultFresh();
+  assert.equal(ctx.vaultHides('__test'), false);
+  assert.deepEqual([...ctx.vaultEmbedded([['select', ['*, idea_tags(tag_id), idea_images(id, data_url, position)']]])], ['idea_images']);
+  assert.deepEqual([...ctx.vaultEmbedded([['select', ['*, project_item_images(id, data_url, position)']]])], ['project_item_images']);
+  const page = n => ({ data: Array(n).fill({}) });
+  const sel = [['select', ['*']], ['order', ['id']], ['range', [0, 999]]];
+  assert.equal(ctx.vaultWholeRead(sel, page(1000)), false, 'a full page: more may follow');
+  assert.equal(ctx.vaultWholeRead(sel, page(12)), true, 'the last page');
+  assert.equal(ctx.vaultWholeRead([['select', ['*']], ['eq', ['id', 'x']]], page(1)), false);
+});
 await ok('the device copy: sealed text in a locked section becomes empty and the section waits; the rest is untouched', async () => {
   door.blank.clear();
   const sealed = await V.seal(key, 'x', '__test:body:a');

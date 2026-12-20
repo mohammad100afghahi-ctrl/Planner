@@ -161,8 +161,10 @@ function moveProjectItems(items, stage, note){
   if(note !== undefined) changes.note = note;
   items.forEach(i => { i.stage = stage; i.stageAt = at; if(note !== undefined) i.note = note; });
   render();
-  sb.from('project_items').update(changes).in('id', was.map(w => w.id))
-    .then(({ error }) => { if(error) writeFailed('move project items', error); });
+  // a note is locked text (صندوق رمزدار, vault.js): sealed for each item's own row, so one update per item
+  const save = q => q.then(({ error }) => { if(error) writeFailed('move project items', error); });
+  if(note === undefined) save(sb.from('project_items').update(changes).in('id', was.map(w => w.id)));
+  else was.forEach(w => save(sb.from('project_items').update(changes).eq('id', w.id)));
   return was;
 }
 function putProjectItemsBack(was){
@@ -528,8 +530,9 @@ function projectCopyBar(p){
   </div>`;
 }
 function renderProjectsDesktop(){
-  const p = currentProject();
   const header = deskHeader({ icon:'folder-open', title:'پروژه‌ها', sub:'ایراد، ایده و سؤالِ پروژه‌هات' });
+  if(vaultHides('projects')) return deskMain({ header, body: `<div class="pt-8">${vaultLockCard('پروژه‌ها')}</div>` });
+  const p = currentProject();
   const body = `
     <div class="max-w-6xl mx-auto">
       ${p ? `
@@ -545,6 +548,9 @@ function renderProjectsDesktop(){
   return deskMain({ header, body, fab: p ? projectCopyBar(p) : '' });
 }
 function renderProjectsMobile(){
+  if(vaultHides('projects')) return `
+    ${mobHeader(`<div class="min-h-[36px] flex items-center">${mobTitle('پروژه‌ها')}</div>`)}
+    <div class="p-4">${vaultLockCard('پروژه‌ها')}</div>`;
   const p = currentProject();
   const stage = state.projectStage;
   const picking = !!p && state.projectPicking && stage === 'new';
@@ -604,7 +610,7 @@ function renderProjectFolder(){
   });
 }
 function projectOverlays(){
-  if(state.view !== 'projects') return '';
+  if(state.view !== 'projects' || vaultHides('projects')) return '';
   return (state.projectEditor ? renderProjectEditor() : '')
     + (state.projectFolder ? renderProjectFolder() : '');
 }

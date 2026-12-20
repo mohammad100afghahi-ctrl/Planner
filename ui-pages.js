@@ -1360,6 +1360,9 @@ function newIdeaComposer(mob){
     </div>`;
 }
 function renderIdeasDesktop(){
+  if(vaultHides('ideas')) return deskMain({
+    header: deskHeader({ icon:'lightbulb', title:'بانک ایده‌ها', sub:'فضایی برای ثبت و مدیریت جرقه‌های ذهنی' }),
+    body: `<div class="pt-8">${vaultLockCard('ایده‌ها')}</div>` });
   const { tags, ids, shown } = ideaFilterState();
   const header = deskHeader({ icon:'lightbulb', title:'بانک ایده‌ها', sub:'فضایی برای ثبت و مدیریت جرقه‌های ذهنی',
     right: tags.length ? `
@@ -1377,6 +1380,9 @@ function renderIdeasDesktop(){
   return deskMain({ header, body, fab: deskFab("focusEl('new-idea-body')", 'indigo', 'ایده تازه') });
 }
 function renderIdeasMobile(){
+  if(vaultHides('ideas')) return `
+    ${mobHeader(mobTitle('ایده‌ها'))}
+    <div class="p-4">${vaultLockCard('ایده‌ها')}</div>`;
   const { tags, ids, shown } = ideaFilterState();
   const card = i => {
     const img = (i.images || [])[0];
@@ -1474,6 +1480,9 @@ function renderPromptList(){
   return list.map(isDesk() ? promptCardDesk : promptCardMob).join('');
 }
 function renderPromptsDesktop(){
+  if(vaultHides('prompts')) return deskMain({
+    header: deskHeader({ icon:'terminal', title:'کتابخانه پرامپت‌ها', sub:'مدیریت و نگهداری دستورات هوش مصنوعی' }),
+    body: `<div class="pt-8">${vaultLockCard('پرامپت‌ها')}</div>` });
   const all = state.prompts || [];
   const cats = promptCategories();
   if(!['all', 'fav'].includes(state.promptFilter) && !cats.includes(state.promptFilter)) state.promptFilter = 'all';
@@ -1528,6 +1537,9 @@ function promptCardMob(p){
     </div>`;
 }
 function renderPromptsMobile(){
+  if(vaultHides('prompts')) return `
+    ${mobHeader(mobTitle('پرامپت‌ها'))}
+    <div class="p-4">${vaultLockCard('پرامپت‌ها')}</div>`;
   const cats = promptCategories();
   if(!['all', 'fav'].includes(state.promptFilter) && !cats.includes(state.promptFilter)) state.promptFilter = 'all';
   const chip = (v, label) => `<button type="button" data-v="${ea(v)}" onclick="setPromptFilter(this.dataset.v)" class="${state.promptFilter === v ? 'bg-indigo-600/20 text-indigo-400 border-indigo-500/30 font-black' : 'bg-slate-900 border-slate-800 text-slate-500 font-bold'} border px-4 py-1.5 rounded-full text-[10px] shrink-0">${label}</button>`;

@@ -28,16 +28,24 @@ const VAULT_FIELDS = {
   mother_care_items: { key:'id', cols:['category', 'body'], state:'motherItems', label:'مادر' },
   // «تونستم» (2026-12-20). happened_on and tag_ids stay plain: the page sorts and filters by them
   wins:              { key:'id', cols:['title', 'hardship', 'why'], state:'wins', label:'تونستم' },
+  // ایده‌ها، پرامپت‌ها، پروژه‌ها (2026-12-20). The pictures come embedded in their idea / item (select '*, idea_images(…)')
+  ideas:               { key:'id', cols:['body'], state:'ideas', label:'ایده‌ها' },
+  idea_images:         { key:'id', cols:['data_url'], state:'ideas', label:'ایده‌ها' },
+  prompts:             { key:'id', cols:['title', 'body', 'category', 'note'], state:'prompts', label:'پرامپت‌ها' },
+  projects:            { key:'id', cols:['name'], state:'projects', label:'پروژه‌ها' },
+  project_items:       { key:'id', cols:['body', 'note'], state:'projectItems', label:'پروژه‌ها' },
+  project_item_images: { key:'id', cols:['data_url'], state:'projectItems', label:'پروژه‌ها' },
 };
 // text columns that stay readable on purpose: kinds, stages, colours, times — the server works with them
 const VAULT_PLAIN = {
   mother_care_items: ['kind'], // 'do' | 'dont': the morning push says «نکن:»
   streak_settings: ['warn_time', 'ring_time', 'ring2_time'], // HH:MM: send-push and the phone's alarm work with them
+  projects: ['color'],
+  project_items: ['kind', 'stage'], // 'bug' | 'idea' | 'question', 'new' | 'ai' | 'done': the database checks them
 };
 // sections still readable on the server, waiting their turn (one at a time, after «مادر» is confirmed)
 const VAULT_LATER = [
-  'tasks', 'subtasks', 'tags', 'tag_goals', 'recurring_templates', 'ideas', 'idea_images', 'projects', 'project_items',
-  'project_item_images', 'prompts', 'purchases', 'subscriptions', 'reminders', 'ai_reports', 'home_repairs',
+  'tasks', 'subtasks', 'tags', 'tag_goals', 'recurring_templates', 'purchases', 'subscriptions', 'reminders', 'ai_reports', 'home_repairs',
   'home_repair_parts', 'home_maintenance', 'english_settings', 'english_homework', 'english_chunks', 'english_sessions',
   'english_misses', 'hooshavar_night', 'hooshavar_night_prefs', 'hooshavar_english_logs', 'hooshavar_english_prefs',
   'hooshavar_english_sessions', 'hooshavar_morning', 'tv_settings',
@@ -291,7 +299,7 @@ async function vaultRun(table, calls){
     for(const [m, a] of replay) b = b[m](...a);
     const res = await b;
     if(res && res.data) res.data = await vaultOpenData(table, res.data);
-    if(res && !res.error && vault.key && w === -1 && vaultWholeRead(calls)) vault.fresh.add(table);
+    if(res && !res.error && vault.key && w === -1 && vaultWholeRead(calls, res)) [table, ...vaultEmbedded(calls)].forEach(t => vault.fresh.add(t));
     return res;
   }catch(e){
     if(!(e instanceof VaultRefused)) throw e;
@@ -299,9 +307,21 @@ async function vaultRun(table, calls){
     return { data:null, error:{ code:'VAULT', message:e.message, why:e.why }, count:null, status:0, statusText:'vault' };
   }
 }
-// a read of every row (no filter, no limit): what it brings replaces the table's rows in `state`
-const vaultWholeRead = calls => calls.length > 0 && calls[0][0] === 'select'
-  && !calls.some(([m]) => VAULT_ROW_FILTERS.has(m) || m === 'limit' || m === 'range' || m === 'delete');
+/* a read of every row (no filter, no limit): what it brings replaces the table's rows in `state`. A .range() read
+   counts only as the last page of selectAllRows (index.html) — fewer rows than the page holds — so a read that
+   fails half way never counts; a locked table is never read by .range() for anything else. */
+function vaultWholeRead(calls, res){
+  if(!calls.length || calls[0][0] !== 'select' || calls.some(([m]) => VAULT_ROW_FILTERS.has(m) || m === 'limit' || m === 'delete')) return false;
+  const ranges = calls.filter(([m]) => m === 'range');
+  if(!ranges.length) return true;
+  const [from, to] = ranges[ranges.length - 1][1];
+  return Array.isArray(res && res.data) && res.data.length < to - from + 1;
+}
+// the locked tables a select brings embedded in its rows ('*, idea_images(id, data_url)')
+function vaultEmbedded(calls){
+  const sel = calls.length && calls[0][0] === 'select' ? String(calls[0][1][0] || '') : '';
+  return Object.keys(VAULT_FIELDS).filter(t => new RegExp('(^|[\\s,(])' + t + '\\s*\\(').test(sel));
+}
 async function vaultSealPayload(table, op, payload, calls){
   const spec = VAULT_FIELDS[table];
   const rows = Array.isArray(payload) ? payload : [payload];
@@ -364,6 +384,11 @@ async function vaultOpenRow(table, row){
     if(spec.key && id == null){ if(typeof noteError === 'function') noteError('vault', `${table}.${c}: read without ${spec.key}`); continue; }
     try{ out[c] = await vaultOpen(vault.key, v, vaultAad(table, c, id)); }
     catch(_e){ if(typeof noteError === 'function') noteError('vault', `${table}.${c}: did not open (${id == null ? 'self' : String(id).slice(0, 8)})`); }
+  }
+  // rows of another locked table embedded in this one (an idea's pictures) open with their own table's place
+  for(const k of Object.keys(out)){
+    if(k === table || !VAULT_FIELDS[k] || !out[k] || typeof out[k] !== 'object') continue;
+    out[k] = await vaultOpenData(k, out[k]);
   }
   return out;
 }
@@ -503,7 +528,8 @@ async function vaultSealAll(){
       for(const c of spec.cols) if(typeof row[c] === 'string' && row[c] !== '' && !vaultIsSealed(row[c])) patch[c] = row[c];
       if(!Object.keys(patch).length) continue;
       let q = sb.from(table).update(patch).eq(spec.key || 'user_id', spec.key ? row[spec.key] : row.user_id);
-      for(const c of Object.keys(patch)) q = q.eq(c, patch[c]);
+      // a long value (a picture's data_url, a long prompt) can't go into the address: no check for it
+      for(const c of Object.keys(patch)) if(patch[c].length <= 500) q = q.eq(c, patch[c]);
       const { error: e } = await q;
       if(e){ vault.plainSeen.add(table); if(typeof noteError === 'function') noteError('vault', `${table}: seal ${e.message || e.code}`); }
     }

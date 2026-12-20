@@ -293,3 +293,31 @@ drop policy if exists "ai only via mcp" on public.wins;
 drop policy if exists "no ai" on public.wins;
 create policy "no ai" on public.wins as restrictive for all to authenticated
   using ((select private.not_ai())) with check ((select private.not_ai()));
+
+-- ============================================================
+--  Part 4 (2026-12-20, migration vault_ideas_prompts_projects): ایده‌ها،
+--  پرامپت‌ها، پروژه‌ها — the user chose to lock all three; no AI sees them.
+--  Locked: ideas.body, idea_images.data_url, prompts title/body/category/note,
+--  projects.name, project_items body/note, project_item_images.data_url.
+--  Plain: projects.color, project_items kind and stage (the table checks them).
+--  The pictures travel embedded in their idea / item; vault.js opens them there.
+-- ============================================================
+do $$
+declare
+  t text;
+  spec text[][] := array[
+    ['ideas', 'body'], ['idea_images', 'data_url'], ['prompts', 'title, body, category, note'],
+    ['projects', 'name'], ['project_items', 'body, note'], ['project_item_images', 'data_url']];
+  i int;
+begin
+  for i in 1 .. array_length(spec, 1) loop
+    t := spec[i][1];
+    execute format('drop trigger if exists vault_guard on public.%I', t);
+    execute format('create trigger vault_guard before insert or update on public.%I for each row execute function private.vault_guard(%s)',
+      t, (select string_agg(quote_literal(trim(c)), ', ') from unnest(string_to_array(spec[i][2], ',')) c));
+    execute format('drop policy if exists "ai only via mcp" on public.%I', t);
+    execute format('drop policy if exists "no ai" on public.%I', t);
+    execute format('create policy "no ai" on public.%I as restrictive for all to authenticated
+      using ((select private.not_ai())) with check ((select private.not_ai()))', t);
+  end loop;
+end $$;

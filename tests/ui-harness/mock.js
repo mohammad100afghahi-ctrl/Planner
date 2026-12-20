@@ -230,11 +230,13 @@
     const made = await V.create(VAULT_TEST_PASS);
     window.__vaultRecovery = made.recovery;
     window.FIXTURE.tables.vault_keys = [{ user_id:'mock-user', ...made.row }];
-    for(const [t, spec] of Object.entries(V.FIELDS)){
-      for(const row of window.FIXTURE.tables[t] || []){
-        for(const c of spec.cols) if(typeof row[c] === 'string') row[c] = await V.seal(made.key, row[c], V.aad(t, c, spec.key ? row[spec.key] : null));
-      }
-    }
+    // rows of a locked table, and the ones embedded in them (an idea's pictures: idea_images inside ideas)
+    const sealRow = async (t, row) => {
+      const spec = V.FIELDS[t];
+      for(const c of spec.cols) if(typeof row[c] === 'string') row[c] = await V.seal(made.key, row[c], V.aad(t, c, spec.key ? row[spec.key] : null));
+      for(const k of Object.keys(row)) if(k !== t && V.FIELDS[k] && Array.isArray(row[k])) for(const r of row[k]) await sealRow(k, r);
+    };
+    for(const t of Object.keys(V.FIELDS)) for(const row of window.FIXTURE.tables[t] || []) await sealRow(t, row);
     if(opts.vault === 'open') await vaultLocalPut('mock-user', { row:window.FIXTURE.tables.vault_keys[0], key:made.key });
   })().catch(e => console.error('mock vault', e));
   /* vaultlate=<ms>: the server's answer about the vault (vault_keys) comes that much later, so rows of the

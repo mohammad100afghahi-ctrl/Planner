@@ -271,7 +271,7 @@ async function loadRequest(){
   const ret = returnHost(data.redirect_uri || data.client?.redirect_uris?.[0] || '');
   const host = ret ? ret.name : '';
   const can = [
-    ['eye', 'کارها، ایده‌ها، خریدها و بقیه‌ی بخش‌ها رو ببینه'],
+    ['eye', 'کارها، خریدها و بقیه‌ی بخش‌ها رو ببینه (بخش‌های قفل‌شده رو نه)'],
     ['pen', 'کار تازه بسازه، برنامه‌ریزی کنه و تیک بزنه'],
     ['trash-can', 'چیزی رو پاک کنه (تا ۳۰ روز برمی‌گرده)'],
   ];
