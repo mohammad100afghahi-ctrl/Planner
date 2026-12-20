@@ -95,7 +95,18 @@ function registerProjectsSync(channel){
 
 /* ---------- reading ---------- */
 const projectItem = id => state.projectItems.find(i => i.id === id);
-const sortedProjects = () => [...state.projects].sort((a, b) => a.position - b.position || a.createdAt.localeCompare(b.createdAt));
+// projects with something still open come first, the one written to (or sent back) most recently leading;
+// the rest keep the order they were made in
+const projectLastOpen = id => (state.projectItems || []).reduce((m, i) => {
+  if(i.projectId !== id || i.stage === 'done') return m;
+  const at = i.stage === 'new' ? i.stageAt : i.createdAt;
+  return at > m ? at : m;
+}, '');
+const sortedProjects = () => {
+  const last = new Map(state.projects.map(p => [p.id, projectLastOpen(p.id)]));
+  return [...state.projects].sort((a, b) => (last.get(b.id) || '').localeCompare(last.get(a.id) || '')
+    || a.position - b.position || a.createdAt.localeCompare(b.createdAt));
+};
 function currentProject(){
   const list = sortedProjects();
   let want = state.projectPick;
