@@ -107,7 +107,7 @@ function navBadge(id){
 function renderSidebar(){
   return `
     <aside id="sidebar" class="w-64 bg-slate-950 border-l border-slate-800 flex flex-col h-full z-20 shrink-0">
-      <div class="p-6 overflow-y-auto custom-scrollbar flex-1">
+      <div class="p-6 overflow-y-auto custom-scrollbar flex-1" data-scroll="sidebar" data-scroll-keep>
         <div class="flex items-center gap-3 mb-8 px-2">
           ${madarLogo()}
           <span class="text-2xl font-black text-white tracking-tight">مَدار</span>
@@ -825,12 +825,16 @@ function saveScrolls(){
   return out;
 }
 function restoreScrolls(saved){
-  if(resetScrollOnRender){ resetScrollOnRender = false; return; }
+  // a page change starts at the top, except what stays the same from page to page (data-scroll-keep: the
+  // desktop side menu, which on a short window scrolls and jumped back up on every item picked in it)
+  const pageChange = resetScrollOnRender;
+  resetScrollOnRender = false;
   const keys = Object.keys(saved.els);
   if(keys.length) scrollKeys().forEach(([key, el]) => {
     const pos = saved.els[key];
-    if(pos){ el.scrollTop = pos[0]; el.scrollLeft = pos[1]; }
+    if(pos && (!pageChange || 'scrollKeep' in el.dataset)){ el.scrollTop = pos[0]; el.scrollLeft = pos[1]; }
   });
+  if(pageChange) return;
   if(window.scrollY !== saved.win) window.scrollTo(0, saved.win);
 }
 function render(){
