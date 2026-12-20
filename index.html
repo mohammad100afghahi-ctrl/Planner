@@ -5422,6 +5422,7 @@ const enMissAskedToday = () => { try{ return localStorage.getItem(EN_MISS_ASKED_
 function enMaybeAskMisses(){
   if(!appStarted || !dataLoaded || usingLocalCopy || !englishTableReady || document.hidden) return;
   if(IN_TV_APP || IN_WIDGET_APP || state.view === 'lock' || state.enMissAsk || enRunning()) return;
+  if(vaultHides('english_misses')) return; // locked on this device: a note couldn't be saved; the device with the key asks
   if(enMissAskedToday() || !enMissedDays().length) return;
   if(preservedFieldFocused() || state.taskEditor || document.querySelector('#app .modal-overlay')) return;
   enOpenMissAsk();

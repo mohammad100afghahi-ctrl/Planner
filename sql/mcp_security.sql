@@ -67,7 +67,8 @@ begin
   foreach t in array array['tasks','subtasks','tags','task_tags','tag_goals','recurring_templates','recurring_template_tags',
     'ideas','idea_tags','idea_images','prompts','purchases','subscriptions','wins','mother_care','mother_care_items',
     'home_repairs','home_repair_parts','home_maintenance','english_homework','english_chunks','english_settings',
-    'english_practice','english_sessions','english_misses','ai_reports','task_date_changes','mcp_history',
+    'english_practice','english_sessions','english_misses',  -- the six English tables: «no ai» since 2026-12-20 (vault.sql part 7)
+    'ai_reports','task_date_changes','mcp_history',
     'hooshavar_night',  -- read-only in madar-mcp (migration hooshavar_night, 2026-12-07)
     'projects','project_items','project_item_images',  -- migration projects, 2026-12-18 (sql/projects.sql)
     'tv_settings',  -- migration tv_settings, 2026-12-19 (sql/tv_settings.sql)

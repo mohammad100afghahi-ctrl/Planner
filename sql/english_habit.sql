@@ -64,7 +64,8 @@ create policy "owner only" on public.english_sessions for all to authenticated
 drop policy if exists "owner only" on public.english_misses;
 create policy "owner only" on public.english_misses for all to authenticated
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
--- AIs only through madar-mcp (see mcp_security.sql)
+-- AIs only through madar-mcp (see mcp_security.sql) — since 2026-12-20 «no ai» on every English table
+-- (vault.sql part 7, migration vault_english): the section is locked and madar-mcp has none of it
 drop policy if exists "ai only via mcp" on public.english_sessions;
 create policy "ai only via mcp" on public.english_sessions as restrictive for all to authenticated
   using ((select private.request_ok())) with check ((select private.request_ok()));

@@ -189,7 +189,7 @@ function englishSessionCard(mob){
         <h4 class="${mob ? 'text-[10px]' : 'text-xs'} font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('stopwatch', 'text-amber-500')} جلسهٔ امروز</h4>
         ${badge ? `<span class="text-[9px] font-black px-2 py-0.5 rounded-full border ${badge[1]}">${badge[0]}</span>` : ''}
       </div>
-      ${missed.length && !run ? enMissBanner(missed) : ''}
+      ${missed.length && !run && !vaultHides('english_misses') ? enMissBanner(missed) : ''}
       ${run ? `
         <div class="p-4 bg-amber-500/5 rounded-2xl border border-amber-500/10 text-center space-y-3">
           <p data-en-clock class="text-3xl font-black text-white tabular-nums">${enTimerLeft(run)}</p>
@@ -499,13 +499,16 @@ function renderEnglishDesktop(){
           }).join('')}
         </div>
       </section>` : ''}`;
-  const left = tab === 'settings' ? englishSettingsCard(false) : tab === 'stats' ? `${englishSummaryCard(false)}${englishStatsCards()}` : hwBody;
+  // locked on this device (صندوق رمزدار): the homework is behind the card; the timer, the habit table, the dates and counts
+  // of «روند پیشرفت» and the class times still work
+  const locked = vaultHides('english_homework');
+  const left = tab === 'settings' ? englishSettingsCard(false) : tab === 'stats' ? `${englishSummaryCard(false)}${englishStatsCards()}` : locked ? vaultLockCard('انگلیسی') : hwBody;
   const body = `
     <div class="max-w-6xl mx-auto grid grid-cols-12 gap-8">
       <div class="col-span-8 space-y-8">${left}</div>
       <div class="col-span-4 space-y-8">${englishRightColumn()}</div>
     </div>`;
-  return deskMain({ header, body, fab: deskFab(`state.englishTab='hw'; render(); focusEl('new-hw-title')`, 'amber', 'ثبت تکلیف') });
+  return deskMain({ header, body, fab: locked ? '' : deskFab(`state.englishTab='hw'; render(); focusEl('new-hw-title')`, 'amber', 'ثبت تکلیف') });
 }
 function renderEnglishMobile(){
   const st = enStats();
@@ -529,6 +532,7 @@ function renderEnglishMobile(){
         </button>
       </div>`;
   const settingsView = state.englishTab === 'settings', statsView = state.englishTab === 'stats';
+  const locked = vaultHides('english_homework');
   return `
     ${mobHeader(mobTitle('انگلیسی', `<span class="text-[9px] font-black text-amber-500 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/10 uppercase">تمرین انگلیسی</span>`).replace('text-lg font-black text-white', 'text-lg font-black text-white uppercase tracking-tight'),
       mobIconBtn(settingsView || statsView ? 'xmark' : 'gear', `state.englishTab='${settingsView || statsView ? 'hw' : 'settings'}'; render()`, settingsView ? 'بستن تنظیمات' : statsView ? 'بستن روند پیشرفت' : 'تنظیمات'))}
@@ -548,7 +552,7 @@ function renderEnglishMobile(){
         </div>
         ${englishHabitCard(true)}
         ${englishSessionCard(true)}
-        <section id="homework">
+        ${locked ? `<section id="homework">${vaultLockCard('انگلیسی')}</section>` : `<section id="homework">
           <div class="flex items-center justify-between mb-4 px-1">
             <h3 class="text-xs font-black text-white uppercase tracking-widest">تکالیف فعال (Homework)</h3>
             ${soonest ? `<span class="text-[9px] font-bold ${daysUntil(soonest.dueOn) >= 0 && daysUntil(soonest.dueOn) <= 1 ? 'text-rose-400' : 'text-slate-500'}">Deadline: ${enDayLabel(soonest.dueOn)}</span>` : `<button type="button" onclick="state.enAddOpen=!state.enAddOpen; render()" class="text-[10px] font-black text-amber-400">+ ثبت تکلیف</button>`}
@@ -569,7 +573,7 @@ function renderEnglishMobile(){
             ${openHw.length && !formOpen ? `<button type="button" onclick="state.enAddOpen=true; render()" class="w-full py-3 bg-slate-950 border border-dashed border-slate-800 rounded-xl text-[10px] font-black text-slate-500">+ ثبت تکلیف جدید</button>` : ''}
             ${overdueHw.length ? englishOverdueSection(true) : ''}
           </div>
-        </section>
+        </section>`}
         <section id="schedule">
           <div class="bg-slate-950 border border-slate-800 rounded-3xl p-5">
             <div class="flex items-center justify-between mb-4">
@@ -583,7 +587,7 @@ function renderEnglishMobile(){
             </div>
           </div>
         </section>
-        ${doneHw.length ? `
+        ${doneHw.length && !locked ? `
           <section>
             <button type="button" onclick="state.enDoneListOpen=!state.enDoneListOpen; render()" class="flex items-center gap-2 text-slate-600 mb-4">${fa(state.enDoneListOpen ? 'chevron-down' : 'chevron-left', 'text-[10px]')}<span class="text-[10px] font-black uppercase tracking-widest">تکالیف انجام شده (${fd(doneHw.length)})</span></button>
             ${state.enDoneListOpen ? `<div class="space-y-2">${doneHw.map(h => `<div class="bg-slate-950 p-4 rounded-2xl border border-slate-800 flex items-center justify-between gap-3"><button type="button" onclick="${enReopenCall(h)}" aria-label="برگردون به تکالیف فعال" class="flex items-center gap-3 text-right">${fa(h.shelvedAt ? 'box-archive' : 'circle-check', `${h.shelvedAt ? 'text-slate-500' : 'text-emerald-500'} text-xs`)}<span class="text-xs font-bold text-slate-400" dir="auto">${esc(h.title)}</span>${enShelvedTag(h)}</button><div class="flex items-center gap-3 shrink-0"><button type="button" onclick="openEnglishHwEditor('${h.id}')" aria-label="ویرایش" class="text-slate-600">${fa('pen', 'text-[10px]')}</button><button type="button" onclick="deleteEnglishHomework('${h.id}')" aria-label="حذف" class="text-slate-600">${fa('trash-can', 'text-[10px]')}</button></div></div>`).join('')}</div>` : ''}

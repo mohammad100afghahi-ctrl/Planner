@@ -171,7 +171,7 @@ const classTimeOn = (s: any, day: string) => (s.class_times || {})[weekdayOf(day
 
 async function englishData(sb: SupabaseClient, uid: string, today: string) {
   const [chunks, practice, sessions, shelved] = await Promise.all([
-    sb.from("english_chunks").select("title, minutes, day, done, done_at, homework_id, position").eq("user_id", uid)
+    sb.from("english_chunks").select("id, title, minutes, day, done, done_at, homework_id, position").eq("user_id", uid)
       .or(`done.eq.false,done_at.gte.${new Date(Date.parse(addDaysKey(today, -3) + "T00:00:00Z")).toISOString()}`)
       .order("day", { ascending: true }).order("position", { ascending: true }),
     // the minimum version counts only with both ticks
@@ -246,10 +246,13 @@ async function englishFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
     pushed.eve = today;
     if (open.length) {
       const mins = open.reduce((n: number, c: any) => n + (c.minutes || 0), 0);
+      // a ریز کار's title is locked (صندوق رمزدار): it goes sealed, the phone opens it with its own key
+      const sealed: Sealed[] = [];
+      const first = sealedText(sealed, open[0].title, `english_chunks:title:${open[0].id}`, 40, "اولی");
       out.push({
         title: "انگلیسی — فردا کلاس داری",
-        body: `${fa(open.length)} ریز کار مونده، حدود ${fa(mins)} دقیقه وقت می‌بره. همین امشب با «${clip(open[0].title, 40)}» شروع کن.`,
-        tag: "medar-english",
+        body: `${fa(open.length)} ریز کار مونده، حدود ${fa(mins)} دقیقه وقت می‌بره. همین امشب با «${first}» شروع کن.`,
+        tag: "medar-english", ...(sealed.length ? { sealed } : {}),
       });
       eveSent = true;
     }
@@ -260,11 +263,12 @@ async function englishFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
     // the night-before warning already says what's left — don't ring twice
     if (!eveSent && !practiced.has(today)) {
       const due = open.filter((c: any) => c.day <= today);
+      const sealed: Sealed[] = [];
       out.push(due.length
         ? {
           title: "انگلیسی — فقط همین یه ریز کار",
-          body: `«${clip(due[0].title, 60)}» — ${fa(due[0].minutes)} دقیقه${due.length > 1 ? ` (و ${fa(due.length - 1)} ریز کار دیگه)` : ""}.`,
-          tag: "medar-english",
+          body: `«${sealedText(sealed, due[0].title, `english_chunks:title:${due[0].id}`, 60, "ریز کار امروز")}» — ${fa(due[0].minutes)} دقیقه${due.length > 1 ? ` (و ${fa(due.length - 1)} ریز کار دیگه)` : ""}.`,
+          tag: "medar-english", ...(sealed.length ? { sealed } : {}),
         }
         : {
           title: "انگلیسی — وقت جلسهٔ امروزه",

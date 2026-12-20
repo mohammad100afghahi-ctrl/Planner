@@ -292,7 +292,9 @@ function englishTodayCard(mob){
     </div>`;
   const today = dateKey(new Date());
   const chunks = enTodayChunks();
-  const askFor = enNeedsHomeworkPrompt();
+  // locked on this device (صندوق رمزدار): no titles and no new homework here; the session still starts from the English page
+  const locked = vaultHides('english_chunks');
+  const askFor = !locked && enNeedsHomeworkPrompt();
   // today's practice against the habit table's goal; the session itself is on the English page
   const habit = enHabitNow(), appDay = enAppDay();
   const dayState = enDayStatus(appDay, habit.goal), practised = dayState === 'done' || dayState === 'min';
@@ -323,7 +325,8 @@ function englishTodayCard(mob){
         <div class="${mob ? 'p-3 bg-slate-950 rounded-xl' : 'p-4 bg-slate-900/80 rounded-2xl'} border border-slate-800">
           <p class="text-[10px] text-slate-500 mb-2">ریز کارهای تکلیف:</p>
           <div class="space-y-2">
-            ${chunks.length ? chunks.map(row).join('') : `<p class="text-[11px] text-slate-400 leading-relaxed">ریز کار بازی نداری.</p>`}
+            ${locked ? `<p class="text-[11px] text-slate-400 leading-relaxed">${fa('lock', 'text-[9px] text-indigo-400 ml-1')} روی این دستگاه قفلن</p>`
+              : chunks.length ? chunks.map(row).join('') : `<p class="text-[11px] text-slate-400 leading-relaxed">ریز کار بازی نداری.</p>`}
           </div>
         </div>
         ${practised

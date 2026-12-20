@@ -42,6 +42,11 @@ const VAULT_FIELDS = {
   // هوشاور › گزارش شبانه (2026-12-20): one row a day, its place is the day. mood is text on the server since (it was
   // numeric); zero_day, tomorrow and complete stay plain. The rows live in hvNight (hooshavar-night.js), not in `state`
   hooshavar_night:     { key:'day', cols:['mood', 'did', 'step'], state:'hvNight', label:'هوشاور' },
+  // انگلیسی (2026-12-20): the user's own words only. Days, times, minutes, ticks and reasons stay plain: send-push, the
+  // streak and «اول انگلیسی» on the phone and the TV work with them. A ریز کار's title goes in its push sealed
+  english_homework:    { key:'id', cols:['title', 'unit'], state:'englishHomework', label:'انگلیسی' },
+  english_chunks:      { key:'id', cols:['title'], state:'englishChunks', label:'انگلیسی' },
+  english_misses:      { key:'day', cols:['note'], state:'englishMisses', label:'انگلیسی' },
 };
 // text columns that stay readable on purpose: kinds, stages, colours, times — the server works with them
 const VAULT_PLAIN = {
@@ -53,12 +58,15 @@ const VAULT_PLAIN = {
   subscriptions: ['cycle'], // 'monthly' … 'once' | 'lifetime': send-push says «تمدید» or «پایان»
   hooshavar_night: ['tomorrow'], // 'step' | 'rest': the database checks it
   hooshavar_night_prefs: ['notify_at'], // HH:MM: send-push rings then
+  english_chunks: ['skips', 'difficulty'], // [{ day, reason }] and 'easy' | 'medium' | 'hard': kinds, not words
+  english_misses: ['reason'], // 'forgot' | 'tired' | 'time' | 'unsure' | 'other'
+  english_sessions: ['source'], // 'timer' | 'manual': «اول انگلیسی» counts timers only
+  english_settings: ['class_time', 'practice_time', 'pushed', 'class_times', 'habit_steps'], // times and days: send-push rings by them
 };
 // sections still readable on the server, waiting their turn (one at a time, after «مادر» is confirmed)
 const VAULT_LATER = [
   'tasks', 'subtasks', 'tags', 'tag_goals', 'recurring_templates', 'reminders', 'ai_reports', 'home_repairs',
-  'home_repair_parts', 'home_maintenance', 'english_settings', 'english_homework', 'english_chunks', 'english_sessions',
-  'english_misses', 'tv_settings',
+  'home_repair_parts', 'home_maintenance', 'tv_settings',
   'mcp_history', // copies of rows an AI changed (مرحلهٔ ۳)
 ];
 // not the user's words, or the server's own bookkeeping

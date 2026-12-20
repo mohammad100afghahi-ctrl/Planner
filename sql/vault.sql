@@ -399,3 +399,33 @@ drop policy if exists "ai only via mcp" on public.hooshavar_night;
 drop policy if exists "no ai" on public.hooshavar_night;
 create policy "no ai" on public.hooshavar_night as restrictive for all to authenticated
   using ((select private.not_ai())) with check ((select private.not_ai()));
+
+-- ============================================================
+--  Part 7 (2026-12-20, migration vault_english): انگلیسی.
+--  Locked: the user's own words — english_homework title, unit;
+--  english_chunks title; english_misses note (its place is the day). Plain:
+--  days, class times, minutes, ticks, difficulty, skip and miss reasons,
+--  timer sessions — send-push, the streak and «اول انگلیسی» on the phone
+--  and the TV work with them. A ریز کار's title goes in its push sealed.
+--  No AI reads or writes any of the six English tables any more (madar-mcp
+--  has none of them); the teacher gets «خلاصهٔ هفته», which the user copies.
+-- ============================================================
+do $$
+declare
+  t text;
+  spec text[][] := array[['english_homework', 'title, unit'], ['english_chunks', 'title'], ['english_misses', 'note']];
+  i int;
+begin
+  for i in 1 .. array_length(spec, 1) loop
+    t := spec[i][1];
+    execute format('drop trigger if exists vault_guard on public.%I', t);
+    execute format('create trigger vault_guard before insert or update on public.%I for each row execute function private.vault_guard(%s)',
+      t, (select string_agg(quote_literal(trim(c)), ', ') from unnest(string_to_array(spec[i][2], ',')) c));
+  end loop;
+  foreach t in array array['english_homework','english_chunks','english_misses','english_settings','english_practice','english_sessions'] loop
+    execute format('drop policy if exists "ai only via mcp" on public.%I', t);
+    execute format('drop policy if exists "no ai" on public.%I', t);
+    execute format('create policy "no ai" on public.%I as restrictive for all to authenticated
+      using ((select private.not_ai())) with check ((select private.not_ai()))', t);
+  end loop;
+end $$;
