@@ -148,7 +148,11 @@ function versionLine(){
     madarVersion.app && `نسخهٔ اپ ${fd(madarVersion.app).replace(/\./g, '٫')}`,
     madarVersion.site && `نسخهٔ سایت ${fd(madarVersion.site)}`,
   ].filter(Boolean).join(' · ');
-  return text ? `<p class="text-center text-[10px] font-bold text-slate-600" dir="rtl">${text}</p>` : '';
+  // «گزارش خطا» sits with it: what to send when something breaks
+  return `<div class="text-center" dir="rtl">
+    <button type="button" onclick="openReport()" class="set-link">${fa('bug')} گزارش خطا</button>
+    ${text ? `<p class="text-[10px] font-bold text-slate-600">${text}</p>` : ''}
+  </div>`;
 }
 
 /* ---------- «گزارش خطا» (docs/security.md، مرحلهٔ ۲) ----------
@@ -191,18 +195,18 @@ function reportText(){
   }, (k, v) => typeof v === 'string' && v.startsWith('data:') ? `[file, ${v.length} chars]` : v, 1);
 }
 async function reportCopy(){
-  if(await copyText(reportText(), 'گزارش کپی شد — برای Claude بفرستش.')){ state.settingsOpen = null; reportState.picked.clear(); render(); }
+  if(await copyText(reportText(), 'گزارش کپی شد — برای Claude بفرستش.')) closeReport();
 }
-function reportBody(){
+function openReport(){ state.reportOpen = true; render(); }
+function closeReport(){ state.reportOpen = false; reportState.picked.clear(); render(); }
+function renderReportModal(){
   const locked = reportLocked();
   const chips = SNAPSHOT_KEYS.map(k => choiceChip(`${locked.has(k) ? fa('lock', 'text-[8px] ml-1') : ''}${esc(REPORT_LABELS[k] || k)}`,
     reportState.picked.has(k), 'reportToggle(this.dataset.k)', `data-k="${ea(k)}" aria-pressed="${reportState.picked.has(k)}"`)).join('');
-  return `
-    <div class="space-y-4">
-      <p class="text-xs text-slate-300 leading-relaxed">نسخهٔ سایت، دستگاه، صفحهٔ فعلی، تغییرهای منتظر و خطاهای آخر همیشه توشه. متن کدوم بخش‌ها هم بیاد؟</p>
-      ${chipBox(chips)}
-      <div class="flex gap-3">${dlgPrimary('کپی گزارش', 'reportCopy()')}</div>
-    </div>`;
+  return renderDialog({ title:'گزارش خطا', onClose:'closeReport()', body:`
+    <p class="text-xs text-slate-300 leading-relaxed">نسخهٔ سایت، دستگاه، صفحهٔ فعلی، تغییرهای منتظر و خطاهای آخر همیشه توشه. متن کدوم بخش‌ها هم بیاد؟</p>
+    ${chipBox(chips)}`,
+    footer: dlgPrimary('کپی گزارش', 'reportCopy()') });
 }
 /* Settings come in groups. The desktop shows one group at a time under tabs in the header (segTabs, as انگلیسی
    and تعمیرات do); the phone lists the groups and opens each as its own page — «back» (the arrow or the phone's
@@ -326,7 +330,6 @@ function backupSection(mob){
     + setRow({ name:'نسخه‌های روی سرور', sub:'هر جمعه خودکار', value: state.backups ? `${fd(n)} نسخه` : '…', key:'backups', body:backupList() }), mob);
   const account = setCard(
     setRow({ name:'ایمیل', value:`<span dir="ltr">${esc(state.userEmail || '')}</span>` })
-    + setRow({ name:'گزارش خطا', key:'report', body:reportBody() })
     + `<div class="set-item"><button type="button" onclick="signOut()" class="set-row"><span class="set-name is-danger">خروج از حساب</span></button></div>`, mob, 'حساب');
   return data + account;
 }

@@ -763,6 +763,7 @@ function renderOverlays(){
     state.repairDoneModal && !vaultHides('home_repairs') ? renderRepairDoneModal() : '',
     state.moveTaskPicker && !tasksLocked() ? renderMoveTaskPicker() : '',
     state.restorePreview ? renderRestoreModal() : '',
+    state.reportOpen ? renderReportModal() : '',
     state.taskCompletionModal && (state.taskCompletionModal.chunkId ? !vaultHides('english_chunks') : !tasksLocked()) ? renderTaskCompletionModal() : '',
     state.tvApprove ? renderTvApprove() : '',
     state.vaultGive ? renderVaultGive() : '',
