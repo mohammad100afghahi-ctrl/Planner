@@ -5885,6 +5885,7 @@ async function bootApp(){
   const askedView = params.get('view');
   const byVoice = askedView === 'voice-task'; // the phone widget's microphone (ui-voice.js)
   if(askedView){ state.view = byVoice || askedView === 'ai-reports' ? 'today' : askedView; history.replaceState(null, '', location.pathname); }
+  if(askedView === 'settings') state.settingsGroup = params.get('group'); // back from oauth-consent.html
   startApp();
   loadAll();
   refreshPushStatus();

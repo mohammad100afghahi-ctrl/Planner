@@ -14,6 +14,20 @@
 <link rel="stylesheet" href="./themes.css">
 <link rel="stylesheet" href="./ui.css">
 <link rel="stylesheet" href="./tailwind.css">
+<link rel="stylesheet" href="./skins.css">
+<style>
+/* the list of connected AIs: one card on the phone; on a wide screen it takes the page, in three columns */
+.cx-back-top { display: none; }
+@media (min-width: 1000px) {
+  #app .cx-page.is-list { align-items: flex-start; padding: 32px; }
+  #app .cx-box.is-list { max-width: 1180px; padding: 0; background: none !important; border: 0; box-shadow: none !important; }
+  #app .is-list .cx-cols > * { margin-top: 0; }
+  .is-list .cx-cols { display: grid; grid-template-columns: 300px minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+  .is-list .cx-side { position: sticky; top: 24px; }
+  .is-list .cx-back-top { display: block; margin-right: auto; }
+  .is-list .cx-back-bottom { display: none; }
+}
+</style>
 <!-- pinned + integrity: this page hands out access to the whole account, so a changed CDN file must not run here -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.min.js" integrity="sha384-gnyZit14c5lnGcarmA166QQjjJXpucw25ogZXuwH3HxxY904zHkBqmxVpelsPorb" crossorigin="anonymous"></script>
 <script src="./logo.js"></script>
@@ -36,16 +50,19 @@ const fa = (n, c = '') => `<i class="fa-solid fa-${n} ${c}"></i>`;
 const inputCls = 'w-full bg-slate-900 border border-slate-800 rounded-2xl p-4 text-sm text-slate-200 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500/50 focus:outline-none transition-all placeholder:text-slate-600';
 const label = t => `<label class="text-[10px] font-black text-slate-600 tracking-widest">${t}</label>`;
 
-function shell(inner){
+const BACK = './?view=settings&group=ai';
+function shell(inner, list){
+  const is = list ? 'is-list' : '';
   app.innerHTML = `
-    <div class="min-h-screen flex items-center justify-center p-4">
-      <div class="w-full max-w-sm bg-slate-950 border border-slate-800 rounded-3xl p-8 space-y-6 shadow-2xl">
+    <div class="cx-page ${is} min-h-screen flex items-center justify-center p-4">
+      <div class="cx-box ${is} w-full max-w-sm bg-slate-950 border border-slate-800 rounded-3xl p-8 space-y-6 shadow-2xl">
         <div class="flex items-center gap-3">
           ${madarLogo()}
           <div>
             <span class="text-2xl font-black text-white tracking-tight">مَدار</span>
-            <p class="text-[10px] text-slate-500 font-medium">وصل کردن هوش مصنوعی</p>
+            <p class="text-[10px] text-slate-500 font-medium">${list ? 'وصل‌ها و تغییرها' : 'وصل کردن هوش مصنوعی'}</p>
           </div>
+          ${list ? `<a href="${BACK}" class="cx-back-top py-3 px-6 bg-slate-900 border border-slate-800 hover:bg-slate-800 text-slate-300 rounded-2xl text-xs font-black transition-all">برگشت به تنظیمات ${fa('arrow-left', 'mr-1')}</a>` : ''}
         </div>
         ${inner}
       </div>
@@ -104,7 +121,7 @@ function returnHost(uri){
    share one undo path; the undo is itself listed and can be undone. */
 const MCP_URL = SUPABASE_URL + '/functions/v1/madar-mcp';
 const ACTION = { create:['plus', 'ساخت'], update:['pen', 'تغییر'], delete:['trash-can', 'حذف'], undo:['rotate-left', ''] };
-const SECTION_FA = { tasks:'کارها', subtasks:'زیرکارها', tags:'تگ‌ها', tag_goals:'هدف تگ‌ها', recurring_templates:'کارهای تکراری', ideas:'ایده‌ها',
+const SECTION_FA = { projects:'پروژه‌ها', project_items:'پروژه‌ها', tasks:'کارها', subtasks:'زیرکارها', tags:'تگ‌ها', tag_goals:'هدف تگ‌ها', recurring_templates:'کارهای تکراری', ideas:'ایده‌ها',
   prompts:'پرامپت‌ها', purchases:'خریدها', subscriptions:'اشتراک‌ها', wins:'بردها', mother_care:'مادر', mother_care_items:'مادر',
   home_repairs:'تعمیرات', home_repair_parts:'قطعه‌ها', home_maintenance:'نگهداری خونه', english_homework:'انگلیسی', english_chunks:'انگلیسی',
   english_settings:'انگلیسی', english_practice:'انگلیسی', english_sessions:'انگلیسی', english_misses:'انگلیسی' };
@@ -190,6 +207,8 @@ async function loadGrants(){
   const readList = reads.error ? null : (reads.data || []);
   const untilOf = Object.fromEntries(((!until.error && until.data) || []).map(u => [u.client_id, u.until]));
   shell(`
+    <div class="cx-cols space-y-6">
+    <div class="cx-side space-y-6">
     <div class="space-y-1.5">
       ${label('هوش مصنوعی‌هایی که به مدار وصلن')}
       ${grants.length ? `<div class="space-y-2">${grants.map(g => {
@@ -210,9 +229,10 @@ async function loadGrants(){
       ${areas === null ? 'بخش‌های باز برای هوش نیومد.'
         : areas.read.length ? `می‌بینن: ${esc(areas.read.join('، '))}${areas.write.length ? `<br>عوض می‌کنن: ${esc(areas.write.join('، '))}` : ''}`
         : 'هیچ بخشی برای هوش باز نیست.'}
-      <br><a href="./" class="text-indigo-400 font-black">عوض کردنش: تنظیمات مدار ← هوش مصنوعی‌های وصل</a>
+      <br><a href="${BACK}" class="text-indigo-400 font-black">عوض کردنش: تنظیمات مدار ← هوش مصنوعی‌های وصل</a>
     </div>
     <div class="text-[11px] font-bold text-rose-400 min-h-[1em]" id="grantError" role="alert"></div>
+    </div>
     <div class="space-y-1.5">
       ${label('چی خوندن (۳۰ روز)')}
       ${readList === null
@@ -229,7 +249,8 @@ async function loadGrants(){
           ? `<div class="space-y-2">${history.map(h => historyRow(h, names)).join('')}</div>`
           : `<div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 text-sm text-slate-300">هنوز هوش مصنوعی‌ای چیزی رو عوض نکرده.</div>`}
     </div>
-    <a href="./" class="block w-full py-4 bg-slate-900 border border-slate-800 hover:bg-slate-800 text-slate-300 rounded-2xl font-black text-center transition-all">${fa('arrow-right', 'ml-1')} برگشت به مدار</a>`);
+    </div>
+    <a href="${BACK}" class="cx-back-bottom block w-full py-4 bg-slate-900 border border-slate-800 hover:bg-slate-800 text-slate-300 rounded-2xl font-black text-center transition-all">${fa('arrow-right', 'ml-1')} برگشت به تنظیمات</a>`, true);
 }
 async function revoke(clientId, btn){
   if(!clientId) return;

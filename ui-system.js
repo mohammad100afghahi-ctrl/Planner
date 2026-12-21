@@ -8,12 +8,12 @@
    more in it opens in place (state.settingsOpen, one at a time). A line under the name only for what can't be seen. */
 const setOpen = key => state.settingsOpen === key;
 function toggleSetRow(key){ state.settingsOpen = setOpen(key) ? null : key; render(); }
-function setRow({ name, sub = '', value = '', control = '', key = '', onclick = '', body = '', open, tone = '' }){
+function setRow({ name, sub = '', value = '', control = '', key = '', onclick = '', body = '', open }){
   const isOpen = open !== undefined ? open : !!key && setOpen(key);
   const act = key ? `toggleSetRow('${key}')` : onclick;
   const chev = key ? fa(isOpen ? 'chevron-up' : 'chevron-down', 'set-chev') : onclick ? fa('chevron-left', 'set-chev') : '';
   const inner = `
-    <span class="set-name ${tone}">${name}${sub ? `<span class="set-sub">${sub}</span>` : ''}</span>
+    <span class="set-name">${name}${sub ? `<span class="set-sub">${sub}</span>` : ''}</span>
     <span class="set-value">${value}${control}${chev}</span>`;
   return `
     <div class="set-item">
@@ -88,41 +88,30 @@ function pushInfo(){
     text: on ? 'هر روز ساعت ۸ صبح یه اعلان برای بریف امروز میاد؛ هشدار تسک‌ها و چیزهای مهم هم سر وقتشون.'
              : 'با روشن کردن اعلان، هر روز ساعت ۸ صبح بدون باز کردن اپ خبردار می‌شی که توی بریف امروز چی هست، و چیزهای مهم سر وقتشون.' };
 }
-function restorePanel(){
+// the step between choosing a backup (a file, or one on the server) and putting it back: always a dialog
+function renderRestoreModal(){
   const rp = state.restorePreview;
   if(!rp) return '';
   const cur = currentBackupCounts();
   const sum = o => Object.keys(BACKUP_TABLE_LABELS).reduce((n, t) => n + (o[t] || 0), 0);
-  const busy = state.backupBusy ? 'disabled' : '';
+  const busy = !!state.backupBusy, replace = rp.mode === 'replace';
   const rows = Object.keys(BACKUP_TABLE_LABELS).filter(t => (rp.counts[t] || 0) || (cur[t] || 0))
-    .map(t => `<span class="text-slate-400">${BACKUP_TABLE_LABELS[t]}</span><span class="text-left text-slate-500">${fd(cur[t] || 0)}</span><span class="text-left text-indigo-400">${fd(rp.counts[t] || 0)}</span>`).join('');
-  const mode = (m, title, sub, danger) => `<button type="button" onclick="setRestoreMode('${m}')" class="p-3 rounded-xl border flex flex-col items-center gap-1 ${rp.mode === m ? (danger ? 'bg-rose-600 border-rose-500' : 'bg-indigo-600 border-indigo-500') : 'bg-slate-900 border-slate-800 opacity-60'}"><span class="text-[10px] font-black ${rp.mode === m ? 'text-white' : danger ? 'text-rose-400' : 'text-slate-400'}">${title}</span><span class="text-[8px] ${rp.mode === m ? 'text-indigo-100' : 'text-slate-600'} leading-relaxed">${sub}</span></button>`;
-  return `
-    <div class="p-6 bg-indigo-500/5 border border-indigo-500/20 rounded-2xl relative overflow-hidden">
-      <div class="relative z-10">
-        <h4 class="text-xs font-black text-indigo-400 mb-4 uppercase flex items-center gap-2">${fa('file-import')} بازگردانی نسخه پشتیبان</h4>
-        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 mb-6">
-          <div class="flex items-center justify-between mb-3"><span class="text-[10px] text-slate-500">${rp.backupId ? 'نسخهٔ انتخاب شده:' : 'فایل انتخاب شده:'}</span><span class="text-[10px] font-black text-white italic" dir="auto">${esc(rp.label)}${rp.createdAt ? ` — ${backupWhen(rp.createdAt)}` : ''}</span></div>
-          <div class="grid grid-cols-2 gap-4">
-            <div class="text-center p-2 bg-slate-950 rounded-lg"><p class="text-[8px] text-slate-600 uppercase">موجود</p><p class="text-xs font-black text-slate-400">${fd(sum(cur))} مورد</p></div>
-            <div class="text-center p-2 bg-indigo-500/10 rounded-lg"><p class="text-[8px] text-indigo-500 uppercase">نسخه پشتیبان</p><p class="text-xs font-black text-indigo-400">${fd(sum(rp.counts))} مورد</p></div>
-          </div>
-          <details class="mt-3"><summary class="text-[10px] font-black text-slate-500 cursor-pointer">جزئیات هر بخش</summary><div class="grid grid-cols-3 gap-x-4 gap-y-1 mt-3 text-[10px]"><span></span><span class="text-left text-slate-600">الان</span><span class="text-left text-slate-600">پشتیبان</span>${rows}</div></details>
-        </div>
-        <div class="grid grid-cols-2 gap-3 mb-6">
-          ${mode('merge', 'ادغام (Merge)', 'موارد حذف‌شده برمی‌گردند و موارد تغییرکرده به نسخهٔ پشتیبان برمی‌گردند؛ موارد جدید حفظ می‌شوند.')}
-          ${mode('replace', 'جایگزینی کامل', 'همهٔ اطلاعات فعلی پاک و دقیقاً مثل پشتیبان می‌شه؛ هر چیزی که بعدش اضافه کردی از بین می‌ره.', true)}
-        </div>
-        <p class="text-[9px] text-slate-500 leading-relaxed mb-6">قبل از بازگردانی، یک <b>نسخه پشتیبان خودکار</b> از وضعیت فعلی ساخته می‌شه و می‌تونی واگردش کنی.</p>
-        <div class="flex items-center gap-3">
-          <button type="button" ${busy} onclick="confirmRestore()" class="flex-1 ${rp.mode === 'replace' ? 'bg-rose-600 hover:bg-rose-500' : 'bg-indigo-600 hover:bg-indigo-500'} text-white py-2.5 rounded-xl text-[10px] font-black transition-all disabled:opacity-50">${state.backupBusy ? 'در حال بازیابی…' : 'تایید و بازگردانی'}</button>
-          <button type="button" ${busy} onclick="cancelRestore()" class="px-6 py-2.5 bg-slate-800 text-slate-400 rounded-xl text-[10px] font-black">انصراف</button>
-        </div>
-      </div>
-    </div>`;
-}
-function renderRestoreModal(){
-  return renderDialog({ title:'بازیابی پشتیبان', onClose: state.backupBusy ? '' : 'cancelRestore()', wide:true, body: restorePanel() });
+    .map(t => `<span class="text-slate-400">${BACKUP_TABLE_LABELS[t]}</span><span class="text-left text-slate-500">${fd(cur[t] || 0)}</span><span class="text-left text-slate-200">${fd(rp.counts[t] || 0)}</span>`).join('');
+  return renderDialog({ title:'برگردوندن پشتیبان', onClose: busy ? '' : 'cancelRestore()', body:`
+    <div>
+      <p class="text-sm font-black text-white" dir="auto">${esc(rp.label)}</p>
+      ${rp.createdAt ? `<p class="text-xs text-slate-500 mt-1">${backupWhen(rp.createdAt)}</p>` : ''}
+    </div>
+    <details class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+      <summary class="text-xs font-bold text-slate-300 cursor-pointer">الان ${fd(sum(cur))} مورد · توی پشتیبان ${fd(sum(rp.counts))} مورد</summary>
+      <div class="grid grid-cols-3 gap-x-4 gap-y-1 mt-3 text-xs"><span></span><span class="text-left text-slate-600">الان</span><span class="text-left text-slate-600">پشتیبان</span>${rows}</div>
+    </details>
+    <div>
+      <div class="flex gap-3">${[['merge', 'ادغام'], ['replace', 'جایگزینی کامل']].map(([m, label]) => `<button type="button" onclick="setRestoreMode('${m}')" aria-pressed="${rp.mode === m}" class="set-pill flex-1 ${rp.mode === m ? 'is-main' : ''}">${label}</button>`).join('')}</div>
+      <p class="text-xs leading-relaxed mt-3 ${replace ? 'text-rose-400' : 'text-slate-400'}">${replace ? 'همه‌چیز دقیقاً مثل پشتیبان می‌شه؛ هر چی بعدش اضافه کردی پاک می‌شه.' : 'پاک‌شده‌ها و تغییرکرده‌ها به حالت پشتیبان برمی‌گردن؛ تازه‌ها می‌مونن.'}</p>
+      <p class="text-xs text-slate-500 leading-relaxed mt-1">قبلش از وضعیت الان یه نسخه ساخته می‌شه.</p>
+    </div>`,
+    footer: dlgPrimary(busy ? 'در حال برگردوندن…' : replace ? 'جایگزین کن' : 'برگردون', 'confirmRestore()', busy ? 'disabled' : '') });
 }
 function backupList(){
   const busy = state.backupBusy ? 'disabled' : '';
@@ -333,10 +322,8 @@ function backupSection(mob){
   const n = (state.backups || []).length;
   const data = setCard(
     setRow({ name:'فایل پشتیبان', sub:`<span class="${backupOverdue() ? 'text-rose-400' : ''}">${backupStatusText()}</span>`,
-      control:`<button type="button" ${busy} onclick="downloadBackup()" class="set-pill is-main">${state.backupBusy ? 'صبر کن…' : 'دانلود'}</button>` })
-    + setRow({ name:'نسخه‌های روی سرور', sub:'هر جمعه خودکار', value: state.backups ? `${fd(n)} نسخه` : '…', key:'backups', body:backupList() })
-    + setRow({ name:'برگردوندن از فایل', onclick:'pickRestoreFile()', tone:'is-quiet' })
-    + (state.restorePreview ? `<div class="set-item"><div class="set-body">${restorePanel()}</div></div>` : ''), mob);
+      control:`<button type="button" ${busy} onclick="pickRestoreFile()" class="set-pill">برگردوندن</button><button type="button" ${busy} onclick="downloadBackup()" class="set-pill is-main">${state.backupBusy ? 'صبر کن…' : 'دانلود'}</button>` })
+    + setRow({ name:'نسخه‌های روی سرور', sub:'هر جمعه خودکار', value: state.backups ? `${fd(n)} نسخه` : '…', key:'backups', body:backupList() }), mob);
   const account = setCard(
     setRow({ name:'ایمیل', value:`<span dir="ltr">${esc(state.userEmail || '')}</span>` })
     + setRow({ name:'گزارش خطا', key:'report', body:reportBody() })
