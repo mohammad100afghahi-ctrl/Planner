@@ -580,48 +580,66 @@ function tvSleepSet(key, value){
   if(next.sleepFrom && next.sleepTo && next.sleepFrom === next.sleepTo){ render(); return showInfoToast('شروع و پایان خاموشی یکی‌ان — یکی رو عوض کن.', { tone:'warn' }); }
   saveTvSettings({ [key]:value || '' });
 }
+// the birthday as a Jalali date: three lists, saved once all three are picked
+function tvBirthParts(){
+  if(state.tvBirthDraft) return state.tvBirthDraft;
+  const b = tvSettings().birthDate;
+  if(!b) return { y:'', m:'', d:'' };
+  const j = window.jalaali.toJalaali(new Date(b + 'T12:00:00'));
+  return { y:j.jy, m:j.jm, d:j.jd };
+}
+function tvBirthSet(part, value){
+  const next = { ...tvBirthParts(), [part]:value ? +value : '' };
+  state.tvBirthDraft = next;
+  if(!next.y || !next.m || !next.d) return render();
+  next.d = Math.min(next.d, window.jalaali.jalaaliMonthLength(next.y, next.m));
+  const g = window.jalaali.toGregorian(next.y, next.m, next.d);
+  const key = dateKey(new Date(g.gy, g.gm - 1, g.gd));
+  if(key > dateKey(new Date())){ state.tvBirthDraft = null; render(); return showInfoToast('تاریخ تولد نمی‌تونه آینده باشه.', { tone:'warn' }); }
+  state.tvBirthDraft = null;
+  saveTvSettings({ birthDate:key });
+}
+function tvSleepToggle(){
+  const s = tvSettings();
+  if(!s.sleepFrom && !s.sleepTo){ state.tvSleepOpen = !state.tvSleepOpen; return render(); }
+  state.tvSleepOpen = false;
+  saveTvSettings({ sleepFrom:'', sleepTo:'' });
+  showUndoToast('خاموشی شب برداشته شد', () => saveTvSettings({ sleepFrom:s.sleepFrom, sleepTo:s.sleepTo }));
+}
 function tvSettingsSection(mob){
   // the birthday and the town are locked: not opened on this device, the section is its lock card
-  if(vaultHides('tv_settings')) return mob ? `
-    <section id="tv-settings">
-      <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">تلویزیون</h3>
-      ${vaultLockCard('تلویزیون')}
-    </section>` : `
-    <section id="tv-settings" class="space-y-6">
-      <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('tv', 'text-indigo-500')} تلویزیون</h3>
-      ${vaultLockCard('تلویزیون')}
-    </section>`;
+  if(vaultHides('tv_settings')) return vaultLockCard('تلویزیون');
   const s = tvSettings(), ps = state.tvPlaceSearch;
-  const box = `bg-slate-950 border border-slate-800 rounded-xl ${mob ? 'p-3 text-xs' : 'px-3 py-2 text-xs'} font-black text-slate-200 focus:outline-none focus:border-indigo-500/50`;
-  const row = (label, sub, control, first) => `
-    <div class="${mob ? `p-4 ${first ? '' : 'border-t border-slate-800/50'}` : first ? '' : 'border-t border-slate-800/50 pt-6'} flex ${mob ? 'flex-col gap-3' : 'items-center justify-between gap-6'}">
-      <div class="min-w-0"><p class="${mob ? 'text-xs font-bold' : 'text-sm font-black'} text-slate-200">${label}</p>${sub ? `<p class="text-[10px] text-slate-500 mt-0.5 leading-relaxed">${sub}</p>` : ''}</div>
-      <div class="flex items-center gap-2 ${mob ? '' : 'shrink-0'}">${control}</div>
-    </div>`;
+  const box = 'bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs font-black text-slate-200 focus:outline-none focus:border-indigo-500/50';
+  const b = tvBirthParts();
+  const nowJ = window.jalaali.toJalaali(new Date());
+  const select = (part, label, options) => `<select aria-label="${label} تولد" onchange="tvBirthSet('${part}', this.value)" class="${box} flex-1 min-w-0"><option value="">${label}</option>${options.map(([v, t]) => `<option value="${v}" ${b[part] === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+  const birthBody = `<div class="flex gap-2">
+    ${select('d', 'روز', Array.from({ length:31 }, (_, i) => [i + 1, fd(i + 1)]))}
+    ${select('m', 'ماه', MONTHS_JALALI.map((n, i) => [i + 1, n]))}
+    ${select('y', 'سال', Array.from({ length:100 }, (_, i) => [nowJ.jy - i, toFaDigits(nowJ.jy - i)]))}
+  </div>`;
+  const birth = s.birthDate ? window.jalaali.toJalaali(new Date(s.birthDate + 'T12:00:00')) : null;
   const age = tvAgeText();
-  const results = ps && (ps.busy ? `<p class="text-[10px] text-slate-500 px-1">${fa('spinner', 'fa-spin ml-1')}دارم می‌گردم…</p>`
+  const results = ps ? (ps.busy ? `<p class="text-[10px] text-slate-500 px-1">${fa('spinner', 'fa-spin ml-1')}دارم می‌گردم…</p>`
     : ps.error ? `<p class="text-[10px] text-rose-400 px-1">پیدا نشد — اینترنتت رو چک کن و دوباره بزن.</p>`
     : !ps.results.length ? `<p class="text-[10px] text-slate-500 px-1">شهری به این اسم پیدا نشد.</p>`
-    : ps.results.map((r, i) => `<button type="button" onclick="tvPlacePick(${i})" class="w-full text-right p-3 bg-slate-950 border border-slate-800 rounded-xl hover:border-indigo-500/50"><span class="text-xs font-black text-slate-200">${esc(r.name)}</span>${r.area ? `<span class="text-[10px] text-slate-500 mr-2">${esc(r.area)}</span>` : ''}</button>`).join(''));
-  const place = `
-    <input id="tv-place" type="text" placeholder="اسم شهر" value="${ea(ps ? ps.q : s.placeName)}" onkeydown="if(event.key==='Enter'){ event.preventDefault(); tvPlaceSearch(); }" class="${box} ${mob ? 'flex-1 min-w-0' : 'w-48'}">
-    <button type="button" onclick="tvPlaceSearch()" aria-label="پیدا کن" class="w-10 h-10 shrink-0 bg-slate-800 text-slate-300 rounded-xl flex items-center justify-center">${fa('magnifying-glass', 'text-xs')}</button>
-    ${s.placeName ? `<button type="button" onclick="tvPlaceClear()" aria-label="برداشتن دما" class="w-10 h-10 shrink-0 bg-slate-800 text-slate-500 rounded-xl flex items-center justify-center">${fa('xmark', 'text-xs')}</button>` : ''}`;
-  const time = (key, label) => `<label class="flex items-center gap-2 text-[10px] font-black text-slate-500 ${mob ? 'flex-1' : ''}">${label}<input type="time" dir="ltr" aria-label="${label} خاموشی" value="${ea(s[key])}" onchange="tvSleepSet('${key}', this.value)" class="${box} ${mob ? 'flex-1 min-w-0' : ''}"></label>`;
-  const rows = [
-    row('تاریخ تولد', age ? `سن روی تلویزیون: ${age}` : '', `<input type="date" dir="ltr" aria-label="تاریخ تولد" value="${ea(s.birthDate)}" max="${dateKey(new Date())}" onchange="saveTvSettings({ birthDate:this.value })" class="${box} ${mob ? 'w-full' : ''}">`, true),
-    row('دما', s.placeName && !ps ? `دمای ${esc(s.placeName)} کنار ساعت` : '', place) + (results ? `<div class="${mob ? 'px-4 pb-4' : 'pt-2'} space-y-2">${results}</div>` : ''),
-    row('خاموشی شب', 'تلویزیون این ساعت‌ها خاموش می‌شه و آخرش خودش روشن می‌شه.', time('sleepFrom', 'از') + time('sleepTo', 'تا')),
-  ];
-  return mob ? `
-    <section id="tv-settings">
-      <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">تلویزیون</h3>
-      <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">${rows.join('')}</div>
-    </section>` : `
-    <section id="tv-settings" class="space-y-6">
-      <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('tv', 'text-indigo-500')} تلویزیون</h3>
-      <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6 space-y-6">${rows.join('')}</div>
-    </section>`;
+    : ps.results.map((r, i) => `<button type="button" onclick="tvPlacePick(${i})" class="w-full text-right p-3 bg-slate-950 border border-slate-800 rounded-xl hover:border-indigo-500/50"><span class="text-xs font-black text-slate-200">${esc(r.name)}</span>${r.area ? `<span class="text-[10px] text-slate-500 mr-2">${esc(r.area)}</span>` : ''}</button>`).join('')) : '';
+  const placeBody = `
+    <div class="space-y-2">
+      <div class="flex gap-2">
+        <input id="tv-place" type="text" placeholder="اسم شهر" value="${ea(ps ? ps.q : s.placeName)}" onkeydown="if(event.key==='Enter'){ event.preventDefault(); tvPlaceSearch(); }" class="${box} flex-1 min-w-0">
+        <button type="button" onclick="tvPlaceSearch()" class="set-pill">پیدا کن</button>
+      </div>
+      ${results}
+      ${s.placeName ? `<button type="button" onclick="tvPlaceClear()" class="set-danger">برداشتن دما</button>` : ''}
+    </div>`;
+  const sleepOn = !!(s.sleepFrom || s.sleepTo || state.tvSleepOpen);
+  return setCard(
+    setRow({ name:'تاریخ تولد', sub: age ? `سن روی تلویزیون: ${age}` : '', value: birth ? `${fd(birth.jd)} ${MONTHS_JALALI[birth.jm - 1]} ${toFaDigits(birth.jy)}` : 'ثبت نشده', key:'tvBirth', body:birthBody })
+    + setRow({ name:'دمای شهر', value: s.placeName ? esc(s.placeName) : 'خاموش', key:'tvPlace', body:placeBody })
+    + setRow({ name:'خاموشی شب', sub:'تلویزیون خاموش می‌شه و آخرش خودش روشن می‌شه', control:switchBtn(sleepOn, 'tvSleepToggle()', 'خاموشی شب') })
+    + (sleepOn ? `<div class="set-sublist">${setRow({ name:'از', control:timeBtn('sleepFrom') })}${setRow({ name:'تا', control:timeBtn('sleepTo') })}</div>` : ''), mob);
 }
 
 /* ---------- the English session, big ----------

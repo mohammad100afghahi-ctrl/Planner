@@ -225,10 +225,64 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
    (no bg-slate class, so the skin's card rule leaves it alone) */
 .project-bar { background-color: rgb(var(--c-slate-900)); border-color: rgb(var(--c-indigo-500) / .35); }
 
-/* settings: a group of one section — the tab or the phone page already names it */
-.settings-solo > section > h3:first-child { display: none; }
+/* settings: one row for every setting (ui-system.js setRow) */
+.set-card { overflow: hidden; }
+.set-card .set-item + .set-item, .set-card .set-sublist, .set-card .set-item + .set-sublist + .set-item { border-top: 1px solid rgb(var(--b-slate-800) / .6); }
+.set-sublist { background: rgb(var(--c-slate-900) / .5); padding-right: 16px; }
+.set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 56px; padding: 10px 18px; text-align: right; }
+.set-name { min-width: 0; font-size: 13px; font-weight: 800; color: rgb(var(--c-slate-200)); }
+.set-name.is-danger { color: #fb7185; }
+.set-name.is-quiet { color: rgb(var(--c-slate-500)); font-weight: 700; }
+.set-sub { display: block; margin-top: 2px; font-size: 10px; font-weight: 600; line-height: 1.7; color: rgb(var(--c-slate-500)); }
+.set-value { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-shrink: 0; max-width: 62%; font-size: 12px; font-weight: 700; color: rgb(var(--c-slate-400)); }
+.set-chev { font-size: 10px; opacity: .7; }
+.set-body { padding: 4px 18px 16px; }
+.set-dot { display: inline-block; width: 10px; height: 10px; margin-left: 10px; border-radius: 999px; }
+.set-title { margin: 0 4px 8px; font-size: 11px; font-weight: 800; color: rgb(var(--c-slate-500)); }
+.set-pill { min-height: 36px; min-width: 64px; padding: 0 14px; flex-shrink: 0; border-radius: 12px; border: 1px solid rgb(var(--b-slate-800)); background: rgb(var(--c-slate-900)); font-size: 12px; font-weight: 800; color: rgb(var(--c-slate-200)); }
+.set-pill.is-main { background: rgb(var(--c-indigo-500)); border-color: transparent; color: #fff; }
+.set-link { min-height: 36px; padding: 0 6px; font-size: 11px; font-weight: 800; color: rgb(var(--c-indigo-400)); }
+.set-danger { width: 100%; min-height: 40px; border-radius: 12px; border: 1px solid rgb(var(--b-slate-800)); font-size: 11px; font-weight: 800; color: #fb7185; }
+.set-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.set-chips span { padding: 3px 10px; border-radius: 999px; border: 1px solid rgb(var(--b-slate-800)); font-size: 10px; font-weight: 700; color: rgb(var(--c-slate-500)); }
+.set-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.set-cell { min-height: 40px; border-radius: 10px; border: 1px solid rgb(var(--b-slate-800)); font-size: 12px; font-weight: 800; color: rgb(var(--c-slate-200)); }
+.set-cell.is-on { background: rgb(var(--c-indigo-500)); border-color: transparent; color: #fff; }
+.set-layout { display: flex; align-items: flex-start; gap: 24px; max-width: 1080px; margin: 0 auto; }
+.set-side { position: sticky; top: 0; width: 270px; flex-shrink: 0; padding: 8px; }
+.set-nav { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 10px; border-radius: 16px; text-align: right; }
+.set-nav:hover { background: rgb(var(--c-slate-900) / .6); }
+.set-nav.is-on { background: rgb(var(--c-indigo-500) / .14); }
+.set-nav-icon { display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; flex-shrink: 0; border-radius: 10px; background: rgb(var(--c-slate-900)); color: rgb(var(--c-slate-500)); }
+.set-nav.is-on .set-nav-icon { color: rgb(var(--c-indigo-400)); }
+.set-content { flex: 1; min-width: 0; }
+/* the same type sizes the rest of the app reads at (the phone and desktop rules above) */
+@media (max-width: 1199.98px) {
+  .set-name { font-size: 14.5px; }
+  .set-sub { font-size: 12.5px; }
+  .set-value, .set-pill, .set-cell { font-size: 13.5px; }
+  .set-title, .set-link, .set-danger, .set-chips span { font-size: 13px; }
+}
+@media (min-width: 1200px) {
+  .set-name { font-size: 15.5px; }
+  .set-sub { font-size: 13px; }
+  .set-value, .set-pill, .set-cell { font-size: 13.5px; }
+  .set-title, .set-link, .set-danger, .set-chips span { font-size: 13px; }
+}
 /* settings' tag table: the colour input as a plain swatch */
 .tag-swatch { padding: 0; border: 0; background: none; -webkit-appearance: none; appearance: none; }
 .tag-swatch::-webkit-color-swatch-wrapper { padding: 0; }
 .tag-swatch::-webkit-color-swatch { border: 0; border-radius: 6px; }
 .tag-swatch::-moz-color-swatch { border: 0; border-radius: 6px; }
+
+/* a big monitor: the whole app grows with the window instead of staying small. Viewport units grow with the
+   zoom too, so the full-height boxes divide it back out. The TV has its own fit (--tv-zoom). */
+@media screen and (min-width: 1600px) and (min-height: 760px) { :root { --ui-zoom: 1.12; } }
+@media screen and (min-width: 1880px) and (min-height: 880px) { :root { --ui-zoom: 1.25; } }
+@media screen and (min-width: 2500px) and (min-height: 1200px) { :root { --ui-zoom: 1.5; } }
+@media screen and (min-width: 1600px) and (min-height: 760px) {
+  #app:not(:has(.tv-stage)) { zoom: var(--ui-zoom, 1); }
+  #app .h-screen { height: calc(100vh / var(--ui-zoom, 1)); }
+  #app .min-h-screen { min-height: calc(100vh / var(--ui-zoom, 1)); }
+  #app .max-h-\[85vh\] { max-height: calc(85vh / var(--ui-zoom, 1)); }
+}

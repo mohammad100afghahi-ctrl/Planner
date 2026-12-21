@@ -4,7 +4,71 @@
    The old header menus (اعلان‌ها، پشتیبان، خروج) live on the settings page, where the reference puts them. */
 
 /* ================= تنظیمات ================= */
-function toggleTagEdit(id){ state.tagEditOpen = state.tagEditOpen === id ? null : id; render(); }
+/* One row for every setting: its name on the right, the current value or control on the left. A row with
+   more in it opens in place (state.settingsOpen, one at a time). A line under the name only for what can't be seen. */
+const setOpen = key => state.settingsOpen === key;
+function toggleSetRow(key){ state.settingsOpen = setOpen(key) ? null : key; render(); }
+function setRow({ name, sub = '', value = '', control = '', key = '', onclick = '', body = '', open, tone = '' }){
+  const isOpen = open !== undefined ? open : !!key && setOpen(key);
+  const act = key ? `toggleSetRow('${key}')` : onclick;
+  const chev = key ? fa(isOpen ? 'chevron-up' : 'chevron-down', 'set-chev') : onclick ? fa('chevron-left', 'set-chev') : '';
+  const inner = `
+    <span class="set-name ${tone}">${name}${sub ? `<span class="set-sub">${sub}</span>` : ''}</span>
+    <span class="set-value">${value}${control}${chev}</span>`;
+  return `
+    <div class="set-item">
+      ${act ? `<button type="button" onclick="${act}" ${key ? `aria-expanded="${isOpen}"` : ''} class="set-row">${inner}</button>` : `<div class="set-row">${inner}</div>`}
+      ${isOpen && body ? `<div class="set-body">${body}</div>` : ''}
+    </div>`;
+}
+const setCard = (rows, mob, title = '') => `
+  <section>
+    ${title ? `<h3 class="set-title">${title}</h3>` : ''}
+    <div class="set-card ${mob ? 'bg-slate-900 border border-slate-800 rounded-2xl' : 'bg-slate-950 border border-slate-800 rounded-3xl'}">${rows}</div>
+  </section>`;
+
+/* a 24-hour time, picked in a small dialog (the browser's own field follows the device's AM/PM) */
+const TIME_FIELDS = {
+  warnTime:['هشدار زنجیره', () => streakSettings().warnTime, v => saveStreakSettings({ warnTime:v })],
+  ringTime:['زنگ زنجیره', () => streakSettings().ringTime, v => saveStreakSettings({ ringTime:v })],
+  ring2Time:['زنگ دوم', () => streakSettings().ring2Time, v => saveStreakSettings({ ring2Time:v })],
+  sleepFrom:['شروع خاموشی', () => tvSettings().sleepFrom, v => tvSleepSet('sleepFrom', v)],
+  sleepTo:['پایان خاموشی', () => tvSettings().sleepTo, v => tvSleepSet('sleepTo', v)],
+};
+// a stored value goes on screen only if it reads as a time
+const timeHM = v => /^([01]\d|2[0-3]):[0-5]\d/.test(v || '') ? v.slice(0, 5) : '';
+const timeFa = v => timeHM(v) ? toFaDigits(timeHM(v)) : 'انتخاب';
+const timeBtn = key => `<button type="button" onclick="openTimeDlg('${key}')" aria-label="${TIME_FIELDS[key][0]}" class="set-pill">${timeFa(TIME_FIELDS[key][1]())}</button>`;
+function openTimeDlg(key){
+  const [h = '', m = ''] = timeHM(TIME_FIELDS[key][1]()).split(':');
+  state.timeDlg = { key, h, m };
+  render();
+}
+function closeTimeDlg(){ state.timeDlg = null; render(); }
+function timeDlgPick(part, v){
+  state.timeDlg[part] = v;
+  if(part === 'h' && !state.timeDlg.m) state.timeDlg.m = '00';
+  render();
+}
+function timeDlgSave(){
+  const d = state.timeDlg;
+  if(!d || !d.h) return;
+  state.timeDlg = null;
+  TIME_FIELDS[d.key][2](`${d.h}:${d.m}`);
+  render();
+}
+function timeDialog(){
+  const d = state.timeDlg;
+  if(!d) return '';
+  const two = n => String(n).padStart(2, '0');
+  const cell = (part, v) => `<button type="button" onclick="timeDlgPick('${part}', '${v}')" aria-pressed="${d[part] === v}" class="set-cell ${d[part] === v ? 'is-on' : ''}">${toFaDigits(v)}</button>`;
+  const minutes = [...new Set([...Array.from({ length:12 }, (_, i) => two(i * 5)), ...(d.m ? [d.m] : [])])].sort();
+  return renderDialog({ title:TIME_FIELDS[d.key][0], onClose:'closeTimeDlg()', body:`
+    <div><p class="set-title">ساعت</p><div class="set-grid" dir="ltr">${Array.from({ length:24 }, (_, i) => cell('h', two(i))).join('')}</div></div>
+    <div><p class="set-title">دقیقه</p><div class="set-grid" dir="ltr">${minutes.map(v => cell('m', v)).join('')}</div></div>`,
+    footer: dlgPrimary(d.h ? `ثبت ${toFaDigits(`${d.h}:${d.m}`)}` : 'ساعت رو انتخاب کن', 'timeDlgSave()', d.h ? '' : 'disabled') });
+}
+
 function newTagRow(){
   return `
     <div class="mt-6 grid grid-cols-12 gap-3">
@@ -66,7 +130,6 @@ function backupList(){
   if(!state.backups.length) return '';
   return `
     <div class="space-y-2">
-      ${fieldLabel('نسخه‌های روی سرور (هر جمعه خودکار)')}
       ${state.backups.map(b => `
         <div class="flex items-center justify-between gap-3 p-3 bg-slate-900/50 rounded-2xl border border-slate-800">
           <div class="min-w-0"><p class="text-[11px] font-bold text-slate-300">${backupWhen(b.createdAt)}</p><p class="text-[9px] text-slate-500">${BACKUP_KIND_LABELS[b.kind] || esc(b.kind)} · ${fd(b.counts.tasks || 0)} کار</p></div>
@@ -113,7 +176,7 @@ const REPORT_LABELS = {
   homeMaint:'نگهداری خونه', englishSettings:'انگلیسی — تنظیمات', englishHomework:'تکلیف‌های انگلیسی', englishChunks:'ریزکارهای انگلیسی',
   englishPractice:'نسخهٔ حداقل انگلیسی', englishSessions:'جلسه‌های انگلیسی', englishMisses:'«کجا گیر کرد؟»', tvSettings:'تلویزیون',
 };
-const reportState = { open:false, picked:new Set() };
+const reportState = { picked:new Set() };
 const reportLocked = () => new Set(Object.values(VAULT_FIELDS).map(s => s.state));
 function reportToggle(k){
   if(reportState.picked.has(k)) reportState.picked.delete(k); else reportState.picked.add(k);
@@ -139,14 +202,9 @@ function reportText(){
   }, (k, v) => typeof v === 'string' && v.startsWith('data:') ? `[file, ${v.length} chars]` : v, 1);
 }
 async function reportCopy(){
-  if(await copyText(reportText(), 'گزارش کپی شد — برای Claude بفرستش.')){ reportState.open = false; reportState.picked.clear(); render(); }
+  if(await copyText(reportText(), 'گزارش کپی شد — برای Claude بفرستش.')){ state.settingsOpen = null; reportState.picked.clear(); render(); }
 }
 function reportBody(){
-  if(!reportState.open) return `
-    <div class="flex items-center justify-between gap-4">
-      <div><p class="text-sm font-black text-slate-200">یه متن برای Claude</p><p class="text-[10px] text-slate-600">خودت کپیش می‌کنی و می‌فرستی؛ چیزی خودکار فرستاده نمی‌شه</p></div>
-      <button type="button" onclick="reportState.open=true; render()" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl text-[10px] font-black shrink-0">ساختن</button>
-    </div>`;
   const locked = reportLocked();
   const chips = SNAPSHOT_KEYS.map(k => choiceChip(`${locked.has(k) ? fa('lock', 'text-[8px] ml-1') : ''}${esc(REPORT_LABELS[k] || k)}`,
     reportState.picked.has(k), 'reportToggle(this.dataset.k)', `data-k="${ea(k)}" aria-pressed="${reportState.picked.has(k)}"`)).join('');
@@ -154,46 +212,8 @@ function reportBody(){
     <div class="space-y-4">
       <p class="text-xs text-slate-300 leading-relaxed">نسخهٔ سایت، دستگاه، صفحهٔ فعلی، تغییرهای منتظر و خطاهای آخر همیشه توشه. متن کدوم بخش‌ها هم بیاد؟</p>
       ${chipBox(chips)}
-      <div class="flex gap-3">${dlgPrimary('کپی گزارش', 'reportCopy()')}${dlgSecondary('بستن', 'reportState.open=false; reportState.picked.clear(); render()')}</div>
+      <div class="flex gap-3">${dlgPrimary('کپی گزارش', 'reportCopy()')}</div>
     </div>`;
-}
-function reportSection(mobile){
-  if(mobile) return `
-    <section id="report-settings">
-      <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">گزارش خطا</h3>
-      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">${reportBody()}</div>
-    </section>`;
-  return `
-    <section id="report" class="space-y-6">
-      <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('bug', 'text-indigo-500')} گزارش خطا</h3>
-      <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6">${reportBody()}</div>
-    </section>`;
-}
-
-// «هشدار زنجیره»: the evening notification, the phone's alarm and the optional second one (task-reminders.js)
-function streakSettingsSection(mob){
-  const s = streakSettings();
-  const box = `bg-slate-950 border border-slate-800 rounded-xl ${mob ? 'p-3' : 'px-3 py-2'} text-xs font-black text-slate-200 focus:outline-none focus:border-indigo-500/50`;
-  const time = (key, label) => `<input type="time" dir="ltr" aria-label="${label}" value="${ea(s[key])}" onchange="setStreakTime('${key}', this.value)" class="${box}">`;
-  const row = (label, sub, control, first) => `
-    <div class="${mob ? `p-4 ${first ? '' : 'border-t border-slate-800/50'}` : first ? '' : 'border-t border-slate-800/50 pt-6'} flex items-center justify-between gap-4">
-      <div class="min-w-0"><p class="${mob ? 'text-xs font-bold' : 'text-sm font-black'} text-slate-200">${label}</p>${sub ? `<p class="text-[10px] text-slate-500 mt-0.5 leading-relaxed">${sub}</p>` : ''}</div>
-      <div class="flex items-center gap-2 shrink-0">${control}</div>
-    </div>`;
-  const rows = [
-    row('اعلان', '', time('warnTime', 'ساعت اعلان زنجیره'), true),
-    row('زنگ', 'روی اپ گوشی، مثل ساعت زنگ‌دار', time('ringTime', 'ساعت زنگ زنجیره')),
-    row('زنگ دوم', '', `${s.ring2 ? time('ring2Time', 'ساعت زنگ دوم زنجیره') : ''}${switchBtn(s.ring2, `saveStreakSettings({ ring2:${!s.ring2} })`, 'زنگ دوم')}`),
-  ];
-  return mob ? `
-    <section id="streak-settings">
-      <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">هشدار زنجیره</h3>
-      <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">${rows.join('')}</div>
-    </section>` : `
-    <section id="streak-settings" class="space-y-6">
-      <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('fire', 'text-amber-500')} هشدار زنجیره</h3>
-      <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6 space-y-6">${rows.join('')}</div>
-    </section>`;
 }
 /* Settings come in groups. The desktop shows one group at a time under tabs in the header (segTabs, as انگلیسی
    and تعمیرات do); the phone lists the groups and opens each as its own page — «back» (the arrow or the phone's
@@ -202,12 +222,14 @@ const SETTINGS_GROUPS = [
   ['tags', 'تگ‌ها و اهداف', 'tags'],
   ['notify', 'اعلان و زنگ', 'bell'],
   ['tv', 'تلویزیون', 'tv'],
-  ['security', 'امنیت', 'shield-halved'],
+  ['security', 'امنیت و دستگاه‌ها', 'shield-halved'],
   ['ai', 'هوش مصنوعی', 'robot'],
-  ['data', 'پشتیبان', 'database'],
+  ['data', 'پشتیبان و حساب', 'database'],
 ];
 function setSettingsGroup(g){
   state.settingsGroup = g;
+  state.settingsOpen = null;
+  state.timeDlg = null;
   resetScrollOnRender = true;
   if(!isDesk()) window.scrollTo(0, 0);
   render();
@@ -221,9 +243,11 @@ function settingsGroupNote(id){
     const goals = state.tags.filter(t => state.tagGoals.some(g => g.tagId === t.id)).length;
     return `${fd(state.tags.length)} تگ${goals ? ` · ${fd(goals)} با هدف هفتگی` : ''}`;
   }
-  if(id === 'notify') return `اعلان ${pushInfo().status} · زنجیره ${fd(streakSettings().warnTime)}`;
+  if(id === 'notify') return `اعلان ${pushInfo().status} · زنجیره ${timeFa(streakSettings().warnTime)}`;
   if(id === 'security') return vault.status === 'open' ? 'صندوق روی این دستگاه بازه' : vault.status === 'locked' ? 'صندوق روی این دستگاه بسته‌ست' : '';
   if(id === 'data') return backupStatusText();
+  if(id === 'tv') return !vaultHides('tv_settings') && tvSettings().placeName ? `دمای ${esc(tvSettings().placeName)}` : '';
+  if(id === 'ai'){ const open = Object.values(vault.ai || {}).filter(v => v && v !== 'none').length; return open ? `${fd(open)} بخش بازه` : 'همهٔ بخش‌ها بسته‌ان'; }
   return '';
 }
 
@@ -241,7 +265,7 @@ function tagTableDesktop(){
           <span class="text-sm font-bold text-slate-200 truncate">${esc(tag.name)}</span>
         </div>
         <div class="col-span-2"><input type="text" inputmode="numeric" aria-label="هدف هفتگی ${ea(tag.name)} (ساعت)" placeholder="—" value="${g ? Math.round(g.weeklyMinutes / 60) : ''}" oninput="normalizeNumericInput(this)" onchange="setTagGoal('${tag.id}', (parseInt(toEnDigits(this.value))||0)*60)" class="${cell} font-black text-white"></div>
-        <div class="col-span-6"><input type="text" aria-label="چرا هدف ${ea(tag.name)} مهمه؟" ${g ? '' : 'disabled'} placeholder="${g ? 'چرا مهمه؟' : ''}" value="${ea(g ? g.reason : '')}" onchange="setTagGoalReason('${tag.id}', this.value)" class="${cell} text-slate-200 disabled:opacity-30"></div>
+        <div class="col-span-6">${g ? `<input type="text" aria-label="چرا هدف ${ea(tag.name)} مهمه؟" placeholder="چرا مهمه؟" value="${ea(g.reason)}" onchange="setTagGoalReason('${tag.id}', this.value)" class="${cell} text-slate-200">` : ''}</div>
         <div class="col-span-1 flex justify-end"><button type="button" onclick="deleteTag('${tag.id}')" aria-label="حذف ${ea(tag.name)}" class="w-8 h-8 rounded-lg text-slate-600 hover:text-rose-500 hover:bg-rose-500/10 transition-colors">${fa('trash-can', 'text-xs')}</button></div>
       </div>`;
   }).join('');
@@ -251,165 +275,104 @@ function tagTableDesktop(){
         <div class="grid grid-cols-12 gap-3 px-5 pt-4 pb-2 text-[10px] font-black text-slate-500">
           <span class="col-span-3">تگ</span><span class="col-span-2">ساعت در هفته</span><span class="col-span-7">چرا این هدف مهمه؟</span>
         </div>${rows}` : `<p class="text-[11px] text-slate-500 text-center py-6">هنوز تگی نساختی</p>`}
-      <div class="px-5 pb-5 ${state.tags.length ? 'pt-1' : ''}">
+      <div class="px-4 pb-4 ${state.tags.length ? 'pt-1' : ''}">
         ${state.newTagOpen ? newTagRow().replace('mt-6 ', 'mt-3 ') : `<button type="button" onclick="state.newTagOpen=true; render(); focusEl('new-tag-name')" class="w-full mt-3 py-2.5 border-2 border-dashed border-slate-800 rounded-2xl text-[11px] font-black text-slate-600 hover:border-indigo-500/50 hover:text-indigo-400 transition-all">${fa('plus', 'mr-1')} افزودن تگ جدید</button>`}
       </div>
     </div>`;
 }
-// phone: a card a tag; the pen opens colour, goal and delete
+// phone: a row a tag; opening it gives colour, goal and delete
 function tagListMobile(){
   if(tasksLocked()) return vaultLockCard('کارها');
-  return `<div class="space-y-3">
-    ${state.tags.map(tag => { const g = state.tagGoals.find(x => x.tagId === tag.id); return `
-      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-        <div class="flex items-center justify-between ${g || state.tagEditOpen === tag.id ? 'mb-4' : ''}">
-          <div class="flex items-center gap-3"><div class="w-3 h-3 rounded-full" style="background-color:${ea(tag.color)}"></div><h4 class="text-xs font-bold text-slate-200">${esc(tag.name)}</h4></div>
-          <button type="button" onclick="toggleTagEdit('${tag.id}')" aria-label="ویرایش" class="${state.tagEditOpen === tag.id ? 'text-indigo-400' : 'text-slate-600'}">${fa(state.tagEditOpen === tag.id ? 'xmark' : 'pen', 'text-[10px]')}</button>
+  const box = 'w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs text-slate-200 focus:outline-none focus:border-indigo-500/50';
+  const rows = state.tags.map(tag => { const g = state.tagGoals.find(x => x.tagId === tag.id); return setRow({
+    name:`<span class="set-dot" style="background-color:${ea(tag.color)}"></span>${esc(tag.name)}`,
+    value: g ? `${fd(Math.round(g.weeklyMinutes / 60))} ساعت در هفته` : 'بدون هدف',
+    key:`tag:${tag.id}`,
+    body:`
+      <div class="space-y-3">
+        <div class="grid grid-cols-3 gap-3">
+          <div class="space-y-1.5">${fieldLabel('رنگ')}<input type="color" value="${ea(tag.color)}" onchange="updateTagColor('${tag.id}', this.value)" class="w-full h-11 bg-slate-950 border border-slate-800 rounded-xl p-1"></div>
+          <div class="col-span-2 space-y-1.5">${fieldLabel('هدف هفتگی (ساعت)')}<input type="text" inputmode="numeric" placeholder="بدون هدف" value="${g ? Math.round(g.weeklyMinutes / 60) : ''}" oninput="normalizeNumericInput(this)" onchange="setTagGoal('${tag.id}', (parseInt(toEnDigits(this.value))||0)*60)" class="${box} font-black"></div>
         </div>
-        ${g && state.tagEditOpen !== tag.id ? `<div class="space-y-3"><div class="flex items-center justify-between"><span class="text-[10px] text-slate-500">هدف هفتگی:</span><span class="text-[10px] font-black text-indigo-400">${fd(g.weeklyMinutes)} دقیقه (${formatDuration(g.weeklyMinutes)})</span></div>${g.reason ? `<p class="text-[9px] text-slate-600 italic">"دلیل: ${esc(g.reason)}"</p>` : ''}</div>` : ''}
-        ${state.tagEditOpen === tag.id ? `
-          <div class="space-y-3">
-            <div class="grid grid-cols-3 gap-3">
-              <div class="space-y-1.5">${fieldLabel('رنگ')}<input type="color" value="${ea(tag.color)}" onchange="updateTagColor('${tag.id}', this.value)" class="w-full h-11 bg-slate-950 border border-slate-800 rounded-xl p-1"></div>
-              <div class="col-span-2 space-y-1.5">${fieldLabel('هدف هفتگی (ساعت)')}<input type="text" inputmode="numeric" placeholder="بدون هدف" value="${g ? Math.round(g.weeklyMinutes / 60) : ''}" oninput="normalizeNumericInput(this)" onchange="setTagGoal('${tag.id}', (parseInt(toEnDigits(this.value))||0)*60)" class="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs font-black text-white focus:outline-none"></div>
-            </div>
-            ${g ? `<div class="space-y-1.5">${fieldLabel('چرا این هدف مهمه؟')}<input type="text" value="${ea(g.reason)}" onchange="setTagGoalReason('${tag.id}', this.value)" class="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs text-slate-200 focus:outline-none"></div>` : ''}
-            <button type="button" onclick="state.tagEditOpen=null; deleteTag('${tag.id}')" class="w-full py-2.5 rounded-xl border border-slate-800 text-[10px] font-black text-rose-400">${fa('trash-can', 'ml-1')}حذف تگ</button>
-          </div>` : ''}
-      </div>`; }).join('')}
-    ${state.newTagOpen ? `<div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">${newTagRow().replace('mt-6 ', '')}</div>` : `<button type="button" onclick="state.newTagOpen=true; render(); focusEl('new-tag-name')" class="w-full py-3 bg-slate-950 border border-slate-800 rounded-xl text-[10px] font-black text-slate-500 border-dashed">+ افزودن تگ جدید</button>`}
-  </div>`;
+        ${g ? `<div class="space-y-1.5">${fieldLabel('چرا این هدف مهمه؟')}<input type="text" value="${ea(g.reason)}" onchange="setTagGoalReason('${tag.id}', this.value)" class="${box}"></div>` : ''}
+        <button type="button" onclick="state.settingsOpen=null; deleteTag('${tag.id}')" class="set-danger">حذف تگ</button>
+      </div>` }); }).join('');
+  const add = state.newTagOpen ? `<div class="set-item"><div class="set-body">${newTagRow().replace('mt-6 ', 'mt-3 ')}</div></div>`
+    : `<div class="set-item"><button type="button" onclick="state.newTagOpen=true; render(); focusEl('new-tag-name')" class="set-row"><span class="set-name text-indigo-400">${fa('plus', 'ml-2')}تگ تازه</span></button></div>`;
+  return setCard(rows + add, true);
 }
 
 /* ---------- اعلان‌ها ---------- */
 function notifySection(mob){
   const p = pushInfo();
-  if(mob) return `
-    <section id="notifications-settings">
-      <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">اطلاع‌رسانی</h3>
-      <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-        <div class="p-4 flex items-center justify-between gap-4 border-b border-slate-800/50">
-          <div><p class="text-xs font-bold text-slate-200">اعلان‌های سیستم</p><p class="text-[9px] text-slate-500 leading-relaxed">${p.text}</p></div>
-          ${p.canToggle ? switchBtn(p.on, p.on ? 'disablePush()' : 'enablePush()', 'اعلان‌های سیستم') : ''}
-        </div>
-        <div class="p-4 flex items-center justify-between">
-          <p class="text-xs font-bold text-slate-200">وضعیت دسترسی</p>
-          <div class="flex items-center gap-3">${p.on ? `<button type="button" onclick="sendTestPush()" class="text-[9px] font-black text-indigo-400">اعلان آزمایشی</button>` : ''}<span class="text-[9px] font-black ${p.tone}">${p.status}</span></div>
-        </div>
-      </div>
-    </section>`;
-  return `
-    <section id="notifications" class="space-y-6">
-      <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('bell', 'text-rose-500')} تنظیمات اعلان‌ها</h3>
-      <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6 space-y-6">
-        <div class="flex items-center justify-between gap-6">
-          <div><p class="text-sm font-black text-slate-200">اعلان‌های مرورگر</p><p class="text-[10px] text-slate-600 leading-relaxed">${p.text}</p></div>
-          ${p.canToggle ? switchBtn(p.on, p.on ? 'disablePush()' : 'enablePush()', 'اعلان‌های مرورگر') : `<span class="w-10 h-5 switch-off rounded-full relative opacity-40 shrink-0"><span class="absolute right-1 top-1 w-3 h-3 bg-slate-400 rounded-full"></span></span>`}
-        </div>
-        <div class="flex items-center justify-between border-t border-slate-800/50 pt-6 gap-6">
-          <div><p class="text-sm font-black text-slate-200">وضعیت اعلان‌های گوشی</p><p class="text-[10px] text-slate-600">برای دریافت هشدار تسک‌ها، دسترسی اعلان مرورگر لازم است. وضعیت روی این دستگاه: <b class="${p.tone}">${p.status}</b></p></div>
-          ${p.on ? `<button type="button" ${state.pushStatus === 'busy' ? 'disabled' : ''} onclick="sendTestPush()" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl text-[10px] font-black shrink-0 disabled:opacity-50">ارسال اعلان آزمایشی</button>` : ''}
-        </div>
-      </div>
-    </section>`;
+  // why it can't be turned on here, only when it can't
+  const why = state.pushStatus === 'denied' ? 'از تنظیمات مرورگر اجازه بده و صفحه رو دوباره باز کن.'
+    : state.pushStatus === 'ios-install' || state.pushStatus === 'unsupported' ? p.text : '';
+  const control = p.canToggle ? `${p.on ? `<button type="button" ${state.pushStatus === 'busy' ? 'disabled' : ''} onclick="sendTestPush()" class="set-link">آزمایش</button>` : ''}${switchBtn(p.on, p.on ? 'disablePush()' : 'enablePush()', 'اعلان روی این دستگاه')}` : `<span class="${p.tone}">${p.status}</span>`;
+  return setCard(
+    setRow({ name:'اعلان روی این دستگاه', sub:why, control })
+    + setRow({ name:'بریف صبح', value:toFaDigits('08:00') }), mob);
+}
+// «زنجیره»: the evening notification, the phone's alarm and the optional second one (task-reminders.js)
+function streakSettingsSection(mob){
+  const s = streakSettings();
+  return setCard(
+    setRow({ name:'هشدار زنجیره', sub:'روزی که هنوز کاری تموم نشده', control:timeBtn('warnTime') })
+    + setRow({ name:'زنگ زنجیره', sub:'روی اپ گوشی، مثل ساعت زنگ‌دار', control:timeBtn('ringTime') })
+    + setRow({ name:'زنگ دوم', control:`${s.ring2 ? timeBtn('ring2Time') : ''}${switchBtn(s.ring2, `saveStreakSettings({ ring2:${!s.ring2} })`, 'زنگ دوم')}` }), mob, 'زنجیره');
 }
 
-/* ---------- هوش مصنوعی‌های وصل (the group is this one section, so no heading of its own) ---------- */
+/* ---------- هوش مصنوعی‌های وصل ---------- */
 function aiSection(mob){
-  if(mob) return `
-    <section id="ai-settings">
-      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 mb-3">${aiAccessBody()}</div>
-      <a href="./oauth-consent.html" class="w-full bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center justify-between gap-3">
-        <div class="flex items-center gap-3 min-w-0">
-          <div class="w-10 h-10 shrink-0 bg-indigo-600/10 text-indigo-400 rounded-xl flex items-center justify-center">${fa('robot', 'text-sm')}</div>
-          <div class="text-right min-w-0">
-            <p class="text-xs font-black text-slate-200">وصل‌ها و تغییرها</p>
-            <p class="text-[10px] text-slate-500 mt-0.5">چی خونده و چی عوض کرده</p>
-          </div>
-        </div>
-        ${fa('chevron-left', 'text-[10px] text-slate-500 shrink-0')}
-      </a>
-    </section>`;
-  return `
-    <section id="ai-connections">
-      <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6">
-        ${aiAccessBody()}
-        <div class="flex items-center justify-between gap-6 border-t border-slate-800/50 pt-6 mt-4">
-          <div><p class="text-sm font-black text-slate-200">وصل‌ها و تغییرها</p><p class="text-[10px] text-slate-600 leading-relaxed">چی خونده و چی عوض کرده؛ هر تغییر با یه دکمه برمی‌گرده.</p></div>
-          <a href="./oauth-consent.html" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl text-[10px] font-black shrink-0">باز کن</a>
-        </div>
-      </div>
-    </section>`;
+  return setCard(aiAccessBody() + setRow({ name:'وصل‌ها و تغییرها', onclick:"location.href='./oauth-consent.html'" }), mob);
 }
 
-/* ---------- پشتیبان ---------- */
+/* ---------- پشتیبان و حساب ---------- */
 function backupSection(mob){
   const busy = state.backupBusy ? 'disabled' : '';
-  if(mob) return `
-    <section id="backup-settings">
-      <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">پشتیبان‌گیری و بازیابی</h3>
-      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-5">
-        <div class="flex items-center justify-between gap-3">
-          <div><p class="text-xs font-bold text-slate-200">آخرین نسخه پشتیبان</p><p class="text-[9px] ${backupOverdue() ? 'text-rose-400' : 'text-slate-500'}">${backupStatusText()}</p></div>
-          <button type="button" ${busy} onclick="downloadBackup()" class="bg-indigo-600/10 text-indigo-400 px-4 py-2 rounded-xl text-[9px] font-black border border-indigo-500/20 shrink-0 disabled:opacity-50">${state.backupBusy ? 'صبر کن…' : 'تهیهٔ پشتیبان'}</button>
-        </div>
-        <div class="pt-5 border-t border-slate-800/50 space-y-3">
-          <p class="text-[10px] font-black text-slate-600 uppercase tracking-widest">بازیابی داده‌ها</p>
-          ${state.restorePreview ? restorePanel() : `<button type="button" ${busy} onclick="pickRestoreFile()" class="w-full bg-slate-950 border border-slate-800 p-3 rounded-xl text-center"><p class="text-[10px] font-black text-white mb-1">${fa('upload', 'ml-1 text-emerald-400')}انتخاب فایل پشتیبان</p><p class="text-[8px] text-slate-600 leading-tight">بعد از انتخاب، بین ادغام و جایگزینی کامل انتخاب می‌کنی</p></button>`}
-          <p class="text-[8px] text-slate-500 italic px-1">نکته: قبل از بازیابی، یک نسخه پشتیبان خودکار برای بازگشت (واگرد) ایجاد می‌شود.</p>
-          ${backupList()}
-        </div>
-      </div>
-    </section>`;
-  return `
-    <section id="backup" class="space-y-6">
-      <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('shield-halved', 'text-emerald-500')} پشتیبان‌گیری و حساب کاربری</h3>
-      <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6 space-y-8">
-        <div class="grid grid-cols-2 gap-4">
-          <button type="button" ${busy} onclick="downloadBackup()" class="p-4 bg-slate-900 border border-slate-800 rounded-2xl hover:border-indigo-500/50 transition-all flex flex-col items-center gap-2 group disabled:opacity-50">
-            ${fa('download', 'text-indigo-400 text-lg group-hover:scale-110 transition-transform')}<span class="text-[11px] font-black text-white uppercase">${state.backupBusy ? 'صبر کن…' : 'خروجی کامل داده‌ها'}</span>
-          </button>
-          <button type="button" ${busy} onclick="pickRestoreFile()" class="p-4 bg-slate-900 border border-slate-800 rounded-2xl hover:border-emerald-500/50 transition-all flex flex-col items-center gap-2 group disabled:opacity-50">
-            ${fa('upload', 'text-emerald-400 text-lg group-hover:scale-110 transition-transform')}<span class="text-[11px] font-black text-white uppercase">وارد کردن نسخه پشتیبان</span>
-          </button>
-        </div>
-        <p class="text-[10px] text-slate-500 leading-relaxed">فایل پشتیبان همهٔ کارها، ایده‌ها (با عکس)، دستاوردها، پرامپت‌ها، اشتراک‌ها، خریدها و گزارش‌هاست. نسخهٔ دانلودشده رو جایی غیر از همین دستگاه نگه دار — اگه خود سرور از دست بره، فقط همین فایل می‌مونه.</p>
-        ${restorePanel()}
-        ${backupList()}
-        <div class="pt-8 border-t border-slate-800/50 flex items-center justify-between">
-          <div class="flex items-center gap-3">
-            <div class="w-2 h-2 ${backupOverdue() ? 'bg-rose-500' : 'bg-emerald-500'} rounded-full animate-pulse"></div>
-            <p class="text-[10px] text-slate-500 font-bold uppercase tracking-wider">وضعیت: ${backupStatusText()}${backupOverdue() ? ' — <span class="text-rose-400">وقتشه یه نسخهٔ تازه دانلود کنی</span>' : ''}</p>
-          </div>
-          <button type="button" onclick="signOut()" class="text-[10px] font-black text-rose-500 hover:text-rose-400 transition-colors uppercase tracking-widest">خروج از حساب کاربری</button>
-        </div>
-      </div>
-    </section>`;
+  const n = (state.backups || []).length;
+  const data = setCard(
+    setRow({ name:'فایل پشتیبان', sub:`<span class="${backupOverdue() ? 'text-rose-400' : ''}">${backupStatusText()}</span>`,
+      control:`<button type="button" ${busy} onclick="downloadBackup()" class="set-pill is-main">${state.backupBusy ? 'صبر کن…' : 'دانلود'}</button>` })
+    + setRow({ name:'نسخه‌های روی سرور', sub:'هر جمعه خودکار', value: state.backups ? `${fd(n)} نسخه` : '…', key:'backups', body:backupList() })
+    + setRow({ name:'برگردوندن از فایل', onclick:'pickRestoreFile()', tone:'is-quiet' })
+    + (state.restorePreview ? `<div class="set-item"><div class="set-body">${restorePanel()}</div></div>` : ''), mob);
+  const account = setCard(
+    setRow({ name:'ایمیل', value:`<span dir="ltr">${esc(state.userEmail || '')}</span>` })
+    + setRow({ name:'گزارش خطا', key:'report', body:reportBody() })
+    + `<div class="set-item"><button type="button" onclick="signOut()" class="set-row"><span class="set-name is-danger">خروج از حساب</span></button></div>`, mob, 'حساب');
+  return data + account;
 }
 
-// one group's sections; a group of one section hides that section's own heading (the tab or page names it)
+// one group's cards
 function settingsGroupBody(id, mob){
   if(id === 'tags') return mob ? tagListMobile() : tagTableDesktop();
   if(id === 'notify') return notifySection(mob) + streakSettingsSection(mob);
-  if(id === 'tv') return `<div class="settings-solo">${tvSettingsSection(mob)}</div>`;
-  if(id === 'security') return mfaSection(mob) + vaultSection(mob) + sessSection(mob);
+  if(id === 'tv') return tvSettingsSection(mob);
+  if(id === 'security') return securitySection(mob);
   if(id === 'ai') return aiSection(mob);
-  if(id === 'data') return reportSection(mob) + backupSection(mob);
+  if(id === 'data') return backupSection(mob);
   return '';
 }
-const settingsTabLabel = (id, label) => id === 'data' && backupOverdue()
-  ? `${label}<span class="inline-block w-1.5 h-1.5 bg-rose-500 rounded-full mr-1.5 align-middle" title="مدتیه پشتیبان دانلود نکردی"></span>` : label;
 
+// the desktop: the phone's list of groups as a column on the right, the open group beside it
 function renderSettingsDesktop(){
   const group = settingsGroupNow() || 'tags';
-  const header = deskHeader({ icon:'gear', iconBox:'bg-slate-900 text-slate-400', title:'تنظیمات', sub:`<span dir="ltr">${esc(state.userEmail || '')}</span>`,
-    right: segTabs(SETTINGS_GROUPS.map(([id, label]) => [id, settingsTabLabel(id, label)]), group, id => `setSettingsGroup('${id}')`) });
+  const header = deskHeader({ icon:'gear', iconBox:'bg-slate-900 text-slate-400', title:'تنظیمات', sub:'' });
+  const nav = SETTINGS_GROUPS.map(([id, label, icon]) => { const note = settingsGroupNote(id), warn = id === 'data' && backupOverdue(); return `
+    <button type="button" onclick="setSettingsGroup('${id}')" ${group === id ? 'aria-current="page"' : ''} class="set-nav ${group === id ? 'is-on' : ''}">
+      <span class="set-nav-icon">${fa(icon, 'text-sm')}</span>
+      <span class="set-name">${label}${note ? `<span class="set-sub ${warn ? 'text-rose-400' : ''}">${note}</span>` : ''}</span>
+    </button>`; }).join('');
   const body = `
-    <div class="max-w-4xl mx-auto space-y-10">
-      ${settingsGroupBody(group, false)}
-      ${versionLine()}
+    <div class="set-layout">
+      <nav class="set-side bg-slate-950 border border-slate-800 rounded-3xl" aria-label="گروه‌های تنظیمات">${nav}</nav>
+      <div class="set-content space-y-6">
+        ${settingsGroupBody(group, false)}
+        ${versionLine()}
+      </div>
     </div>`;
-  return deskMain({ header, body });
+  return deskMain({ header, body }) + timeDialog();
 }
 
 function renderSettingsMobile(){
@@ -423,7 +386,8 @@ function renderSettingsMobile(){
           ${renderStatusBars()}
           ${settingsGroupBody(group, true)}
         </div>
-      </main>`;
+      </main>
+      ${timeDialog()}`;
   }
   return `
     ${mobHeader(mobTitle('تنظیمات'), `<div class="w-9 h-9 rounded-xl ring-2 ring-slate-800 bg-indigo-600/20 text-indigo-300 flex items-center justify-center text-sm font-black" aria-hidden="true">${initialOf(state.userEmail)}</div>`)}
@@ -445,8 +409,7 @@ function renderSettingsMobile(){
               ${fa('chevron-left', 'text-[10px] text-slate-500 shrink-0')}
             </button>`; }).join('')}
         </nav>
-        <div class="pt-4 pb-10 space-y-3">
-          <button type="button" onclick="signOut()" class="w-full py-4 bg-slate-900 border border-slate-800 rounded-2xl text-xs font-black text-slate-400">خروج از حساب کاربری</button>
+        <div class="pt-4 pb-10">
           ${versionLine()}
         </div>
       </div>

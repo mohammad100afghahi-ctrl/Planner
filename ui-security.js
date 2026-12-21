@@ -236,22 +236,7 @@ function mfaBody(mobile){
         <div class="flex gap-3">${dlgPrimary(mfaState.busy ? 'صبر کن…' : 'روشن کن', 'mfaConfirmEnroll()', busy)}${dlgSecondary('انصراف', 'mfaCancelEnroll()', busy)}</div>
       </div>`;
   }
-  const on = mfaState.factors.length > 0;
-  return toggleRow(on ? 'روشنه' : 'خاموشه',
-    on ? 'هر دستگاه تازه یه بار کد اپ Authenticator رو می‌خواد' : 'با رمز تنها هم می‌شه وارد شد',
-    on, mfaState.busy ? '' : on ? 'mfaDisable()' : 'mfaStartEnroll()');
-}
-function mfaSection(mobile){
-  if(mobile) return `
-    <section id="mfa-settings">
-      <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">ورود دومرحله‌ای</h3>
-      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">${mfaBody(true)}</div>
-    </section>`;
-  return `
-    <section id="mfa" class="space-y-6">
-      <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('key', 'text-indigo-500')} ورود دومرحله‌ای</h3>
-      <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6">${mfaBody(false)}</div>
-    </section>`;
+  return '';
 }
 
 /* ---------- «دستگاه‌های وارد شده» (sql/sessions.sql) ----------
@@ -340,19 +325,6 @@ function sessBody(){
   return `<div class="-mt-3">${rows}</div>
     ${others > 1 ? `<button type="button" ${sessState.busy ? 'disabled' : ''} onclick="sessEndOthers()" class="w-full mt-4 py-3 bg-slate-950 border border-slate-800 hover:bg-slate-800 text-rose-400 rounded-xl text-[11px] font-black transition-all disabled:opacity-50">${sessState.busy === 'all' ? 'صبر کن…' : 'همه به‌جز همین دستگاه'}</button>` : ''}`;
 }
-function sessSection(mobile){
-  if(mobile) return `
-    <section id="sessions-settings">
-      <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">دستگاه‌های وارد شده</h3>
-      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">${sessBody()}</div>
-    </section>`;
-  return `
-    <section id="sessions" class="space-y-6">
-      <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('display', 'text-indigo-500')} دستگاه‌های وارد شده</h3>
-      <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6">${sessBody()}</div>
-    </section>`;
-}
-
 /* ---------- «صندوق رمزدار» (vault.js، sql/vault.sql، docs/security.md مرحلهٔ ۲) ----------
    Making it: a رمز twice → the device makes the key and its two sealed copies →
    the «کلید نجات» shown once, and nothing is kept until its last four letters are
@@ -521,20 +493,27 @@ function vaultBody(){
     </div>`;
   return `<p class="text-[10px] text-slate-500">${navigator.onLine ? 'صبر کن…' : 'یه بار با اینترنت باز کن تا وضعیت صندوق معلوم بشه.'}</p>`;
 }
-function vaultSection(mobile){
-  if(IN_TV_APP || IN_WIDGET_APP) return '';
-  const body = (vault.status === 'locked' && !vaultUi.step ? `<p class="text-sm font-black text-slate-200 mb-4">روی این دستگاه بسته‌ست</p>` : '') + vaultBody()
-    + (vaultUi.step ? '' : widgetKeyRow(mobile)); // the app's widgets: their own copy of the key (ui-widget.js)
-  if(mobile) return `
-    <section id="vault-settings">
-      <h3 class="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-3 px-1">صندوق رمزدار</h3>
-      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">${body}</div>
-    </section>`;
-  return `
-    <section id="vault" class="space-y-6">
-      <h3 class="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">${fa('lock', 'text-indigo-500')} صندوق رمزدار</h3>
-      <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6">${body}</div>
-    </section>`;
+function securitySection(mobile){
+  if(!mfaState.loaded && !mfaState.loading) setTimeout(mfaLoad, 0);
+  if(!sessState.loading && (!sessState.loaded || Date.now() - sessState.at > 60000)) setTimeout(sessLoad, 0);
+  const on = mfaState.factors.length > 0;
+  const mfa = setRow({ name:'ورود دومرحله‌ای', sub: on ? 'هر دستگاه تازه یه بار کد می‌خواد' : '',
+    control: mfaState.loaded ? switchBtn(on, mfaState.busy ? '' : mfaState.enroll ? 'mfaCancelEnroll()' : on ? 'mfaDisable()' : 'mfaStartEnroll()', 'ورود دومرحله‌ای') : '<span>…</span>',
+    open: !!mfaState.enroll, body: mfaState.enroll ? mfaBody(mobile) : '' });
+  let vaultRow = '';
+  if(!IN_TV_APP && !IN_WIDGET_APP){
+    const st = vault.status;
+    const count = vaultLockedNames().length;
+    const body = st === 'open' && !vaultUi.step
+      ? `<div class="set-chips">${vaultLockedNames().map(n => `<span>${esc(n)}</span>`).join('')}</div>
+         <button type="button" onclick="vaultUiReset('change'); focusEl('vault-old')" class="set-pill">عوض کردن رمز</button>${widgetKeyRow(mobile)}`
+      : vaultBody();
+    vaultRow = setRow({ name:'صندوق رمزدار', sub: st === 'open' && count ? `${fd(count)} بخش قفله` : '',
+      value: st === 'open' ? 'بازه' : st === 'locked' ? 'بسته‌ست' : st === 'none' ? 'ساخته نشده' : '…',
+      key: 'vault', open: setOpen('vault') || !!vaultUi.step, body });
+  }
+  const devices = setRow({ name:'دستگاه‌های وارد شده', value: sessState.loaded ? `${fd(sessState.list.length)} دستگاه` : '…', key:'sessions', body:sessBody() });
+  return setCard(mfa + vaultRow + devices, mobile);
 }
 // in place of a locked page on a device that hasn't opened the vault (phone and desktop)
 function vaultLockCard(name){
@@ -589,7 +568,7 @@ async function aiAccessSet(area, level){
 function aiAccessBody(){
   if(IN_TV_APP || IN_WIDGET_APP) return '';
   const can = vault.status === 'open' || vault.status === 'none';
-  const rows = Object.entries(VAULT_AI_AREAS).map(([area, spec]) => {
+  const row = ([area, spec]) => {
     const cur = vault.ai[area] || 'none';
     const busy = aiUi.busy === area;
     const opts = AI_LEVELS.filter(([lv]) => !(spec.readOnly && lv === 'write')).map(([lv, name]) => {
@@ -597,13 +576,14 @@ function aiAccessBody(){
       return `<button type="button" ${!can || aiUi.busy ? 'disabled' : ''} aria-pressed="${on}" onclick="aiAccessSet('${area}', '${lv}')"
         class="px-2.5 py-1.5 rounded-lg text-[10px] font-black transition-all ${on ? (lv === 'none' ? 'bg-slate-800 text-slate-200' : 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/20') : 'text-slate-500'} ${!can && !on ? 'opacity-50' : ''}">${name}</button>`;
     }).join('');
-    return `
-      <div class="flex items-center justify-between gap-3 py-2.5 border-b border-slate-800/50 last:border-0">
-        <p class="text-xs font-black text-slate-200">${esc(spec.label)}${busy ? ' <span class="text-[10px] text-slate-500 font-bold">صبر کن…</span>' : ''}</p>
-        <div class="flex items-center gap-1 bg-slate-950 border border-slate-800 rounded-xl p-1 shrink-0">${opts}</div>
-      </div>`;
-  }).join('');
-  return `
-    <p class="text-[10px] text-slate-500 leading-relaxed mb-2">${can ? 'بخشی که برای هوش باز کنی از صندوق درمیاد و روی سرور خوانا می‌شه.' : 'برای عوض کردنش اول صندوق رو روی همین دستگاه باز کن.'}</p>
-    <div>${rows}</div>`;
+    return setRow({ name:`${esc(spec.label)}${busy ? ' <span class="text-[10px] text-slate-500 font-bold">صبر کن…</span>' : ''}`,
+      control:`<span class="flex items-center gap-1 bg-slate-950 border border-slate-800 rounded-xl p-1">${opts}</span>` });
+  };
+  const all = Object.entries(VAULT_AI_AREAS);
+  const isOpen = ([area]) => (vault.ai[area] || 'none') !== 'none';
+  const opened = all.filter(isOpen), closed = all.filter(a => !isOpen(a));
+  const note = can ? 'بخشی که باز کنی روی سرور خوانا می‌شه.' : 'اول صندوق رو روی همین دستگاه باز کن.';
+  return opened.map(row).join('')
+    + (closed.length ? setRow({ name: opened.length ? `${fd(closed.length)} بخش دیگه` : 'همهٔ بخش‌ها', sub:note, value:'بسته', key:'aiClosed' })
+      + (setOpen('aiClosed') ? `<div class="set-sublist">${closed.map(row).join('')}</div>` : '') : '');
 }
