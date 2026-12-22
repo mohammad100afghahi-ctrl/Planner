@@ -575,10 +575,16 @@ function tvPlaceClear(){
   saveTvSettings({ placeName:'', placeLat:null, placeLon:null });
   showUndoToast('دما از تلویزیون برداشته شد', () => saveTvSettings({ placeName:before.placeName, placeLat:before.placeLat, placeLon:before.placeLon }));
 }
+/* «از» and «تا» are saved as a pair (the table takes both or neither). The first one
+   picked waits in state.tvSleepDraft: saved alone it would go up as null, and the
+   realtime echo of that row would wipe it off the screen. */
+const tvSleepValue = key => tvSettings()[key] || (state.tvSleepDraft || {})[key] || '';
 function tvSleepSet(key, value){
-  const next = { ...tvSettings(), [key]:value || '' };
+  const next = { sleepFrom:tvSleepValue('sleepFrom'), sleepTo:tvSleepValue('sleepTo'), [key]:value || '' };
   if(next.sleepFrom && next.sleepTo && next.sleepFrom === next.sleepTo){ render(); return showInfoToast('شروع و پایان خاموشی یکی‌ان — یکی رو عوض کن.', { tone:'warn' }); }
-  saveTvSettings({ [key]:value || '' });
+  if(!next.sleepFrom || !next.sleepTo){ state.tvSleepDraft = next; return render(); }
+  state.tvSleepDraft = null;
+  saveTvSettings(next);
 }
 // the birthday as a Jalali date: three lists, saved once all three are picked
 function tvBirthParts(){
@@ -601,6 +607,7 @@ function tvBirthSet(part, value){
 }
 function tvSleepToggle(){
   const s = tvSettings();
+  state.tvSleepDraft = null;
   if(!s.sleepFrom && !s.sleepTo){ state.tvSleepOpen = !state.tvSleepOpen; return render(); }
   state.tvSleepOpen = false;
   saveTvSettings({ sleepFrom:'', sleepTo:'' });
