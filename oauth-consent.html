@@ -121,14 +121,14 @@ function returnHost(uri){
    share one undo path; the undo is itself listed and can be undone. */
 const MCP_URL = SUPABASE_URL + '/functions/v1/madar-mcp';
 const ACTION = { create:['plus', 'ساخت'], update:['pen', 'تغییر'], delete:['trash-can', 'حذف'], undo:['rotate-left', ''] };
-const SECTION_FA = { projects:'پروژه‌ها', project_items:'پروژه‌ها', tasks:'کارها', subtasks:'زیرکارها', tags:'تگ‌ها', tag_goals:'هدف تگ‌ها', recurring_templates:'کارهای تکراری', ideas:'ایده‌ها',
+const SECTION_FA = { projects:'پروژه‌ها', project_items:'پروژه‌ها', tasks:'کارها', subtasks:'زیرکارها', tags:'تگ‌ها', tag_goals:'هدف تگ‌ها', recurring_templates:'کارهای تکراری', ideas:'دفتر',
   prompts:'پرامپت‌ها', purchases:'خریدها', subscriptions:'اشتراک‌ها', wins:'بردها', mother_care:'مادر', mother_care_items:'مادر',
   home_repairs:'تعمیرات', home_repair_parts:'قطعه‌ها', home_maintenance:'نگهداری خونه', english_homework:'انگلیسی', english_chunks:'انگلیسی',
   english_settings:'انگلیسی', english_practice:'انگلیسی', english_sessions:'انگلیسی', english_misses:'انگلیسی' };
 const whenFa = iso => new Date(iso).toLocaleString('fa-IR', { month:'long', day:'numeric', hour:'2-digit', minute:'2-digit' });
 /* «اجازهٔ هوش» (docs/security.md مرحلهٔ ۳): the areas the user opened to AI in مدار's settings — the same for every AI —
    and what an AI read there (ai_reads, kept 30 days). Same names as vault.js VAULT_AI_AREAS. */
-const AREA_FA = { tasks:'کارها', ideas:'ایده‌ها', projects:'پروژه‌ها', prompts:'پرامپت‌ها', purchases:'خریدها', subscriptions:'اشتراک‌ها',
+const AREA_FA = { tasks:'کارها', ideas:'دفتر', projects:'پروژه‌ها', prompts:'پرامپت‌ها', purchases:'خریدها', subscriptions:'اشتراک‌ها',
   repairs:'تعمیرات', english:'انگلیسی', wins:'تونستم', hooshavar:'هوشاور' };
 const TOOL_FA = { get_today:'امروز رو دید', activity_report:'گزارش فعالیت گرفت', query:'خوند' };
 async function openAreas(){

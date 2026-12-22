@@ -1,6 +1,6 @@
 /* ---------- «پروژه‌ها» ----------
    Bugs, ideas and questions of the things being built, one folder per project,
-   kept apart from «ایده‌ها». An item moves تازه → دادم به AI → حل شد:
+   kept apart from «دفتر» (which can send lines here, ui-notes.js). An item moves تازه → دادم به AI → حل شد:
      · a new one's circle marks it done straight away (most are reminders, told
        to an AI in other words); «انتخاب» turns the circles into tick boxes, and the
        ticked ones go to «دادم به AI» as they are, or «کپی برای AI» copies them as
@@ -450,7 +450,7 @@ function showProjectChip(){
   if(c.left < r.left) row.scrollLeft -= r.left - c.left;
   else if(c.right > r.right) row.scrollLeft += c.right - r.right;
 }
-// like «ایده‌ها»' box: what is written here goes into the open project
+// what is written here goes into the open project
 function projectComposer(){
   const q = state.projectQuick, desk = isDesk();
   const tool = desk ? 'w-10 h-10 rounded-xl border border-slate-800' : 'w-8 h-8 rounded-lg';
@@ -575,7 +575,7 @@ function renderProjectsMobile(){
 const projectPickChips = (current, onclickFor) => chipBox(sortedProjects().map(p =>
   choiceChip(`<span class="inline-block w-2 h-2 rounded-full ml-1" style="background:${projectColor(p)}"></span>${esc(p.name)}`, p.id === current, onclickFor(p.id))).join(''));
 const projectKindSeg = (current, onclickFor) => segmented(Object.entries(PROJECT_KINDS).map(([v, k]) => [v, k.one]), current, onclickFor);
-// download: the sheet where tapping a picture saves it (the editor, like «ایده‌ها»)
+// download: the sheet where tapping a picture saves it (the editor)
 function projectThumbs(target, download){
   return state[target].images.map(im => `
       <div class="relative">

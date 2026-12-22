@@ -53,7 +53,12 @@
     { id:'p4', title:'هدفون Noise Cancelling', priority:'medium', price:95000, bought:true, bought_at:at(-3, 12), created_at:at(-20, 10) },
   ];
   const svg = (a, b) => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="320" height="200" fill="url(#g)"/></svg>`);
+  const line = (id, t, html, o) => ({ id, t, lv:0, html, ...o });
   const ideas = [
+    // «دفتر»: a note in its own shape (doc), with a line already sent to «تسک‌ها»; the ones after it are from before «دفتر»
+    { id:'n1', title:'برنامهٔ این هفته', pinned:true, rev:'r0', created_at:at(-1, 9), updated_at:at(0, 8), idea_tags:tt(T.personal), idea_images:[],
+      body:'# اولویت‌ها\n۱. زبان\n۲. نظم\n## ایده‌ها\n- تمرین مکالمه\n  - فهرست اشتباه‌ها\n[ ] مرتب کردن فایل‌ها',
+      doc:JSON.stringify({ v:1, links:{ b7:'task:task-files' }, blocks:[line('b1', 'h1', 'اولویت‌ها'), line('b2', 'ol', 'زبان'), line('b3', 'ol', 'نظم'), line('b4', 'h2', 'ایده‌ها'), line('b5', 'ul', 'تمرین <b>مکالمه</b>'), line('b6', 'ul', 'فهرست اشتباه‌ها', { lv:1 }), line('b7', 'todo', 'مرتب کردن فایل‌ها')] }) },
     { id:'i1', body:'طراحی یک سیستم هوشمند برای مدیریت یادگیری زبان انگلیسی بر اساس متد Chunks و بازخورد روزانه.', created_at:at(0, 9), idea_tags:tt(T.design, T.en), idea_images:[] },
     { id:'i2', body:'تغییر دکوراسیون اتاق کار به سبک مینیمال تیره با نورپردازی متمرکز برای افزایش تمرکز.', created_at:at(-3, 9), idea_tags:tt(T.personal), idea_images:[{ id:'im1', data_url:svg('#1e293b', '#475569'), position:0 }, { id:'im2', data_url:svg('#312e81', '#0f172a'), position:1 }] },
     { id:'i3', body:'استفاده از هوش مصنوعی برای تولید خودکار گزارش‌های هفتگی از روند پیشرفت پروژه‌ها و تسک‌های انجام شده.', created_at:at(-7, 9), idea_tags:tt(T.madar), idea_images:[] },

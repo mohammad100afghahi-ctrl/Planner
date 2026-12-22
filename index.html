@@ -410,6 +410,7 @@ window.addEventListener('unhandledrejection', e => noteError('promise', e.reason
 <script src="./ui-tasks.js"></script>
 <script src="./ui-pages.js"></script>
 <script src="./ui-projects.js"></script>
+<script src="./ui-notes.js"></script>
 <script src="./ui-system.js"></script>
 <script src="./ui-security.js"></script>
 <script src="./ui-lock.js"></script>
@@ -578,6 +579,7 @@ function flushOutbox(){
       try{ await offlineDB.del('outbox', item.seq); }catch(e){ console.error('outbox delete failed', e); }
       if(done) synced++;
     }
+    if(!outbox.length) nbSettle(); // «دفتر»: did its queued notes land over the version they were made from?
     if(rejected) writeFailed('queued write', new Error(rejected + ' rejected'), 'بعضی از تغییراتی که آفلاین زدی رو سرور قبول نکرد — صفحه با نسخه‌ی سرور هماهنگ شد.');
     else if(synced && !outbox.length){
       showInfoToast(`${toFaDigits(synced)} تغییرِ آفلاین روی سرور ذخیره شد`);
@@ -627,6 +629,10 @@ async function restoreSnapshot(){
     if(!snap) return false;
     // a copy kept by a site from before the vault can hold sealed text: never into state (vault.js)
     SNAPSHOT_KEYS.forEach(k => { if(snap[k] !== undefined) state[k] = vaultScrub(k, snap[k]); });
+    await nbWho();
+    state.ideas = nbFromSnapshot(state.ideas); // «دفتر» (ui-notes.js), and what it hadn't sent yet
+    await nbRecover();
+    if(nb.me && !nbInbox()) state.ideas.push(nbFresh({ id:nb.me, inbox:true }));
     state.localCopySavedAt = snap.savedAt;
     return true;
   } catch(e){
@@ -762,10 +768,15 @@ let state = {
   purchases: [], // [{ id, title, priority, price, bought, boughtAt }]
   purchaseSort: 'priority', // 'default' | 'priority' | 'cheapest' | 'priciest'
   purchaseEditor: null, // { id, title, price, priority } while editing a purchase
-  ideas: [], // [{ id, body, tagIds, createdAt }]
-  ideasFilterTagIds: [], // ideas page: show only ideas carrying ANY of these tags (empty = all)
+  ideas: [], // «دفتر»: the notes (ui-notes.js)
+  nbOpen: null, // the open note's id
+  nbSearch: '', nbTags: [], // the list's search and tag filter
+  nbSideHidden: false, nbTagEdit: false,
+  nbMenu: null, // { kind:'style'|'note'|'send', at, ids, line } — an open menu
+  nbSend: null, // { dest, rows, noteId, … } while lines are being sent
+  nbPick: null, // ids of the lines picked with taps; null = not picking
+  nbCap: '', nbCapImgs: [], // the quick box, half-written
   archiveSection: 'tasks', // 'tasks' | 'purchases'
-  ideaEditor: null, // { ideaId, body, tagIds, images } while editing an idea
   projects: [], // «پروژه‌ها» (ui-projects.js): [{ id, name, color, position, createdAt }]
   projectItems: [], // [{ id, projectId, kind:'bug'|'idea'|'question', stage:'new'|'ai'|'done', body, note, createdAt, stageAt, images }]
   projectPick: null, // the open project (also remembered on the device)
@@ -951,6 +962,7 @@ async function loadAll(attempt){
   if(strong === false) return sessionNotStrong();
   if(restWriteSeq !== writesBefore && (attempt || 0) < 2) return loadAll((attempt || 0) + 1);
 
+  await nbWho(); await nbRecover();
   let fromServer = true;
   try{
     for(const r of core) if(r.error) throw r.error;
@@ -981,12 +993,7 @@ async function loadAll(attempt){
 
     state.purchases = purchases.map(purchaseFromRow);
 
-    state.ideas = ideas.map(i => ({
-      id:i.id, body:i.body,
-      tagIds:(i.idea_tags||[]).map(it => it.tag_id),
-      images:(i.idea_images||[]).map(im => ({ id:im.id, dataUrl:im.data_url })),
-      createdAt:i.created_at,
-    }));
+    nbApplyRows(ideas); // «دفتر» (ui-notes.js)
 
     state.subscriptions = subs.map(s => ({
       id:s.id, name:s.name, cycle:s.cycle,
@@ -1219,7 +1226,7 @@ function startRealtimeSync(){
       state.tasks.forEach(task => { task.tagIds = task.tagIds.filter(id => id !== old.id); });
       state.todayFilters.tagIds = state.todayFilters.tagIds.filter(id => id !== old.id);
       state.tasksFilters.tagIds = state.tasksFilters.tagIds.filter(id => id !== old.id);
-      state.ideasFilterTagIds = state.ideasFilterTagIds.filter(id => id !== old.id);
+      state.nbTags = state.nbTags.filter(id => id !== old.id);
       // wins keep tag ids in an array column (no FK), so drop the stale id locally
       state.wins.forEach(w => { w.tagIds = w.tagIds.filter(id => id !== old.id); });
       render();
@@ -1375,23 +1382,8 @@ function startRealtimeSync(){
     },
   });
 
-  registerRealtimeSync(channel, 'ideas', {
-    onInsert(row){
-      if(state.ideas.some(i => i.id === row.id)) return;
-      state.ideas.unshift({ id:row.id, body:row.body, tagIds:[], images:[], createdAt:row.created_at });
-      render();
-    },
-    onUpdate(row){
-      const i = state.ideas.find(i => i.id === row.id);
-      if(!i) return;
-      i.body = row.body;
-      render();
-    },
-    onDelete(old){
-      state.ideas = state.ideas.filter(i => i.id !== old.id);
-      render();
-    },
-  });
+  // «دفتر» (ui-notes.js)
+  registerRealtimeSync(channel, 'ideas', { onInsert:nbOnRow, onUpdate:nbOnRow, onDelete:old => nbOnGone(old.id) });
 
   registerRealtimeSync(channel, 'idea_tags', {
     onInsert(row){
@@ -1408,22 +1400,8 @@ function startRealtimeSync(){
     },
   });
 
-  registerRealtimeSync(channel, 'idea_images', {
-    onInsert(row){
-      const i = state.ideas.find(i => i.id === row.idea_id);
-      if(!i) return;
-      if(!i.images) i.images = [];
-      if(i.images.some(im => im.id === row.id)) return;
-      i.images.push({ id:row.id, dataUrl:row.data_url });
-      render();
-    },
-    onDelete(old){
-      // default replica identity only guarantees the primary key on DELETE,
-      // so sweep every idea's image list by id rather than trusting old.idea_id
-      state.ideas.forEach(i => { if(i.images) i.images = i.images.filter(im => im.id !== old.id); });
-      render();
-    },
-  });
+  // which pictures a note shows is said by the note itself, so a deleted one needs nothing here
+  registerRealtimeSync(channel, 'idea_images', { onInsert:nbOnImage });
 
   registerRealtimeSync(channel, 'subscriptions', {
     onInsert(row){
@@ -1820,7 +1798,7 @@ function sortPurchases(list){
   });
 }
 
-/* ---------- ideas ---------- */
+/* ---------- pictures («دفتر», پروژه‌ها) ---------- */
 const IDEA_IMAGE_MAX_DIM = 1400;   // downscale before storing — keeps rows small and loads fast
 const IDEA_IMAGE_QUALITY = 0.82;
 function readAndCompressImage(file){
@@ -1845,180 +1823,6 @@ function readAndCompressImage(file){
     reader.readAsDataURL(file);
   });
 }
-async function handleNewIdeaImages(input){
-  const files = [...input.files];
-  input.value = '';
-  if(!files.length) return;
-  const bodyEl = document.getElementById('new-idea-body');
-  state.newIdeaBody = bodyEl ? bodyEl.value : '';
-  if(!state.newIdeaImages) state.newIdeaImages = [];
-  for(const f of files){
-    try{ state.newIdeaImages.push({ id: uid(), dataUrl: await readAndCompressImage(f) }); }
-    catch(e){ console.error('image processing failed', e); }
-  }
-  render();
-}
-function removeNewIdeaImage(imgId){
-  const bodyEl = document.getElementById('new-idea-body');
-  state.newIdeaBody = bodyEl ? bodyEl.value : '';
-  state.newIdeaImages = (state.newIdeaImages || []).filter(i => i.id !== imgId);
-  render();
-}
-async function addIdea(){
-  if(voiceThenSave('idea', addIdea)) return; // its microphone on: stops, writes, then saves (ui-voice.js)
-  const el = document.getElementById('new-idea-body');
-  const body = el.value.trim();
-  const images = [...(state.newIdeaImages || [])];
-  if(!body && !images.length) return;
-  const tagIds = [...(state.newIdeaTagIds || [])];
-  const idea = { id: uid(), body, tagIds, images, createdAt: new Date().toISOString() };
-  state.ideas.unshift(idea);
-  state.newIdeaTagIds = [];
-  state.newIdeaBody = '';
-  state.newIdeaImages = [];
-  el.value = '';
-  render();
-  const { error } = await sb.from('ideas').insert({ id:idea.id, body:idea.body });
-  if(error){ writeFailed('addIdea', error); return; }
-  if(tagIds.length){
-    const { error: tagErr } = await sb.from('idea_tags').insert(tagIds.map(tagId => ({ idea_id:idea.id, tag_id:tagId })));
-    if(tagErr) writeFailed('link idea tags', tagErr);
-  }
-  if(images.length){
-    const { error: imgErr } = await sb.from('idea_images').insert(images.map((im, i) => ({ id:im.id, idea_id:idea.id, data_url:im.dataUrl, position:i })));
-    if(imgErr) writeFailed('save idea images', imgErr);
-  }
-}
-
-/* ---------- idea editing ---------- */
-function openIdeaEditor(ideaId){
-  const i = state.ideas.find(x => x.id === ideaId);
-  if(!i) return;
-  state.ideaEditor = {
-    ideaId,
-    body: i.body,
-    tagIds: [...i.tagIds],
-    images: (i.images || []).map(im => ({ ...im })),
-  };
-  render();
-}
-function closeIdeaEditor(){ state.ideaEditor = null; render(); }
-function ideaEditorToggleTag(tagId){
-  const ed = state.ideaEditor;
-  const el = document.getElementById('idea-editor-body');
-  if(el) ed.body = el.value;
-  const i = ed.tagIds.indexOf(tagId);
-  if(i === -1) ed.tagIds.push(tagId); else ed.tagIds.splice(i, 1);
-  render();
-}
-async function ideaEditorAddImages(input){
-  const files = [...input.files];
-  input.value = '';
-  if(!files.length) return;
-  const ed = state.ideaEditor;
-  const el = document.getElementById('idea-editor-body');
-  if(el) ed.body = el.value;
-  for(const f of files){
-    try{ ed.images.push({ id: uid(), dataUrl: await readAndCompressImage(f) }); }
-    catch(e){ console.error('image processing failed', e); }
-  }
-  render();
-}
-function ideaEditorRemoveImage(imgId){
-  const ed = state.ideaEditor;
-  const el = document.getElementById('idea-editor-body');
-  if(el) ed.body = el.value;
-  ed.images = ed.images.filter(i => i.id !== imgId);
-  render();
-}
-async function confirmIdeaEditor(){
-  const ed = state.ideaEditor;
-  const el = document.getElementById('idea-editor-body');
-  if(el) ed.body = el.value;
-  const idea = state.ideas.find(x => x.id === ed.ideaId);
-  if(!idea){ state.ideaEditor = null; render(); return; }
-  const prevImages = idea.images || [];
-  idea.body = ed.body.trim();
-  idea.tagIds = [...ed.tagIds];
-  idea.images = ed.images.map(i => ({ ...i }));
-  state.ideaEditor = null;
-  render();
-
-  const { error } = await sb.from('ideas').update({ body: idea.body }).eq('id', idea.id);
-  if(error) writeFailed('update idea', error);
-
-  const { error: delTagErr } = await sb.from('idea_tags').delete().eq('idea_id', idea.id);
-  if(delTagErr) writeFailed('clear idea tags', delTagErr);
-  if(idea.tagIds.length){
-    const { error: tagErr } = await sb.from('idea_tags').insert(idea.tagIds.map(tagId => ({ idea_id:idea.id, tag_id:tagId })));
-    if(tagErr) writeFailed('relink idea tags', tagErr);
-  }
-
-  /* diff images instead of wiping and reinserting, so untouched ones keep their
-     ids (and we don't re-upload the same base64 payload on every edit) */
-  const currIds = new Set(idea.images.map(i => i.id));
-  const removed = prevImages.filter(i => !currIds.has(i.id)).map(i => i.id);
-  const prevIds = new Set(prevImages.map(i => i.id));
-  const added = idea.images.filter(i => !prevIds.has(i.id));
-  if(removed.length){
-    const { error: e } = await sb.from('idea_images').delete().in('id', removed);
-    if(e) writeFailed('delete idea images', e);
-  }
-  if(added.length){
-    const { error: e } = await sb.from('idea_images').insert(added.map(im => ({ id:im.id, idea_id:idea.id, data_url:im.dataUrl, position: idea.images.indexOf(im) })));
-    if(e) writeFailed('insert idea images', e);
-  }
-  await Promise.all(idea.images.filter(i => prevIds.has(i.id)).map(im =>
-    sb.from('idea_images').update({ position: idea.images.indexOf(im) }).eq('id', im.id)
-      .then(({ error }) => { if(error) writeFailed('reposition idea image', error); })
-  ));
-}
-function downloadIdeaImage(ideaId, imgId){
-  const idea = state.ideas.find(i => i.id === ideaId);
-  const img = idea && (idea.images || []).find(im => im.id === imgId);
-  if(!img) return;
-  const a = document.createElement('a');
-  a.href = img.dataUrl;
-  a.download = `idea-${ideaId.slice(0,8)}-${imgId.slice(0,8)}.jpg`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-}
-function toggleIdeasFilterTag(tagId){
-  const f = state.ideasFilterTagIds;
-  state.ideasFilterTagIds = f.includes(tagId) ? f.filter(id => id !== tagId) : [...f, tagId];
-  render();
-}
-function clearIdeasFilter(){ state.ideasFilterTagIds = []; render(); }
-function toggleNewIdeaTag(tagId){
-  /* same preservation rule as purchases: re-rendering must not discard the text
-     the user has already typed into the textarea */
-  const el = document.getElementById('new-idea-body');
-  state.newIdeaBody = el ? el.value : '';
-  if(!state.newIdeaTagIds) state.newIdeaTagIds = [];
-  const i = state.newIdeaTagIds.indexOf(tagId);
-  if(i === -1) state.newIdeaTagIds.push(tagId); else state.newIdeaTagIds.splice(i, 1);
-  render();
-}
-const pendingIdeaDeleteTimers = {};
-async function deleteIdea(id){
-  const idx = state.ideas.findIndex(x => x.id === id);
-  if(idx === -1) return;
-  const [removed] = state.ideas.splice(idx, 1);
-  showUndoToast('ایده حذف شد', () => {
-    clearTimeout(pendingIdeaDeleteTimers[id]);
-    delete pendingIdeaDeleteTimers[id];
-    state.ideas.splice(idx, 0, removed);
-    render();
-  });
-  render();
-  deferDelete(pendingIdeaDeleteTimers, id, async () => {
-    delete pendingIdeaDeleteTimers[id];
-    const { error } = await sb.from('ideas').delete().eq('id', id);
-    if(error) writeFailed('deleteIdea', error);
-  });
-}
-
 function getCurrentWeekRange(){
   const today = new Date();
   const daysSinceSaturday = (today.getDay() + 1) % 7; // Sat=0, Sun=1, ... Fri=6
@@ -2794,6 +2598,7 @@ async function confirmTaskEditor(){
     };
     state.tasks.unshift(newTask);
     state.taskEditor = null;
+    const landed = ed.fromNote ? nbTaskMade(ed.fromNote, 'task', newTask.id) : null; // from a line of «دفتر» (ui-notes.js)
     render();
 
     const { error: taskErr } = await sb.from('tasks').insert({ id:newTask.id, ...taskRow, done:false });
@@ -2806,6 +2611,7 @@ async function confirmTaskEditor(){
       const { error: subErr } = await sb.from('subtasks').insert(newTask.subtasks.map((s,i) => ({ id:s.id, task_id:newTask.id, title:s.title, done:false, position:i })));
       if(subErr) writeFailed('create subtasks', subErr);
     }
+    if(landed) landed();
   } else {
     const t = state.tasks.find(t => t.id === ed.taskId);
     if(!t){ state.taskEditor = null; render(); return; }
@@ -2867,6 +2673,7 @@ async function createRecurringTemplate(){
   };
   state.recurringTemplates.push(tpl);
   state.taskEditor = null;
+  const landed = ed.fromNote ? nbTaskMade(ed.fromNote, 'rec', tpl.id) : null; // from a line of «دفتر» (ui-notes.js)
   render();
 
   const { error: tplErr } = await sb.from('recurring_templates').insert({
@@ -2879,6 +2686,7 @@ async function createRecurringTemplate(){
     if(tagErr) writeFailed('link recurring template tags', tagErr);
   }
   await maybeGenerateTodayForTemplate(tpl);
+  if(landed) landed();
 }
 async function updateRecurringTemplateFromInstance(templateId, instance){
   const tpl = state.recurringTemplates.find(t => t.id === templateId);
@@ -3455,16 +3263,6 @@ function setPromptSearch(v){
   if(el) el.innerHTML = renderPromptList();
 }
 function setPromptFilter(v){ state.promptFilter = v; render(); }
-async function copyIdea(id, btn){
-  const idea = state.ideas.find(x => x.id === id);
-  if(!idea || !idea.body) return;
-  if(!(await copyText(idea.body))) return;
-  if(btn){
-    btn.classList.add('copied');
-    btn.innerHTML = '<i class="fa-solid fa-check text-[10px] text-emerald-400"></i>';
-    setTimeout(() => { btn.classList.remove('copied'); btn.innerHTML = '<i class="fa-solid fa-copy text-[10px]"></i>'; }, 1500);
-  }
-}
 async function copyPrompt(id, btn){
   const p = state.prompts.find(x => x.id === id);
   if(!p) return;
@@ -5675,7 +5473,7 @@ async function sendTestPush(){
 const BACKUP_TABLE_LABELS = {
   vault_keys:'صندوق رمزدار',
   tasks:'کارها', subtasks:'زیرکارها', tags:'تگ‌ها', recurring_templates:'کارهای تکراری',
-  ideas:'ایده‌ها', idea_images:'عکس‌های ایده', projects:'پروژه‌ها', project_items:'ایراد و ایدهٔ پروژه‌ها', project_item_images:'عکس‌های پروژه', wins:'دستاوردها', prompts:'پرامپت‌ها',
+  ideas:'دفتر', idea_images:'عکس‌های دفتر', projects:'پروژه‌ها', project_items:'ایراد و ایدهٔ پروژه‌ها', project_item_images:'عکس‌های پروژه', wins:'دستاوردها', prompts:'پرامپت‌ها',
   reminders:'یادآورها', subscriptions:'اشتراک‌ها', purchases:'خریدها',
   tag_goals:'اهداف هفتگی', mother_care:'تنظیمات مادر', mother_care_items:'ملاحظه‌های مادر',
   home_repairs:'تعمیرات خونه', home_repair_parts:'قطعه‌های تعمیر', home_maintenance:'نگهداری دوره‌ای خونه',
@@ -5800,12 +5598,13 @@ function currentBackupCounts(){
   const n = arr => (arr || []).length;
   let subtasks = 0, images = 0;
   (state.tasks || []).forEach(t => subtasks += n(t.subtasks));
-  (state.ideas || []).forEach(i => images += n(i.images));
+  const notes = (state.ideas || []).filter(i => !i.isNew);
+  notes.forEach(i => images += i.blocks.filter(b => b.t === 'img').length);
   let projectImages = 0;
   (state.projectItems || []).forEach(i => projectImages += n(i.images));
   return {
     tasks: n(state.tasks), subtasks, tags: n(state.tags), recurring_templates: n(state.recurringTemplates),
-    ideas: n(state.ideas), idea_images: images, projects: n(state.projects), project_items: n(state.projectItems), project_item_images: projectImages, wins: n(state.wins), prompts: n(state.prompts),
+    ideas: n(notes), idea_images: images, projects: n(state.projects), project_items: n(state.projectItems), project_item_images: projectImages, wins: n(state.wins), prompts: n(state.prompts),
     reminders: n(state.reminders), subscriptions: n(state.subscriptions), purchases: n(state.purchases),
     tag_goals: n(state.tagGoals),
     mother_care: state.motherSettings ? 1 : 0, mother_care_items: n(state.motherItems),
@@ -5946,7 +5745,7 @@ async function signOut(){
   dataLoaded = false;
   clearTimeout(snapshotTimer); snapshotTimer = null;
   outbox = [];
-  try{ await offlineDB.clear('outbox'); await offlineDB.del('kv', 'snapshot'); }catch(_e){}
+  try{ await offlineDB.clear('outbox'); await offlineDB.del('kv', 'snapshot'); await offlineDB.del('kv', NB_PENDING); }catch(_e){}
   await vaultForget(); // and the vault's key on this device
   await sb.auth.signOut();
 }

@@ -289,7 +289,10 @@
         } else {
           writes.push({ table:name, op, payload, filters });
           console.log('[mock write]', name, op, JSON.stringify(payload || filters).slice(0, 300));
-          res = { data: null, error: null };
+          // update(…).select(): the rows it changed. __noMatch lists tables whose next update finds none (another device was first)
+          const missed = op === 'update' && (window.__noMatch || []).includes(name);
+          if(missed) window.__noMatch = window.__noMatch.filter(t => t !== name);
+          res = { data: op === 'update' && !missed ? [{ id:(filters.find(f => f[0] === 'id') || [])[1] }] : op === 'update' ? [] : null, error: null, status:200 };
         }
         return Promise.resolve(res).then(ok, fail);
       },

@@ -8,14 +8,15 @@
    it better. Sending it phrase by phrase while still talking (2026-12-18,
    with quick guesses in between) cut speech into 1–3 s pieces read without
    the words around them, and the user found it heard them worse — it went.
-   Nothing is saved by itself, except that the field's own button («ثبت ایده»,
+   Nothing is saved by itself, except that the field's own button («ثبت»,
    «افزودن تسک», the quick add) tapped while the microphone is on stops it,
    waits for the text and then saves (voiceThenSave). The fields:
      quick  «افزودن تسک سریع» on امروز (phone and desktop)
      task   «عنوان تسک» in «تسک جدید» — a new, still empty task is read like
             the TV reads speech (tvParseSpoken): «فردا ساعت ۵ دندون‌پزشکی» =
             tomorrow, a reminder at 17:00
-     idea   the new-idea box on ایده‌ها
+     idea   the quick box of دفتر («هرچی توی ذهنته…»)
+     note   the open note of دفتر: the words go where the caret was (ui-notes.js nbSpoken)
      project the writing box on پروژه‌ها (ui-projects.js)
    The phone widget's microphone opens the site at ?view=voice-task (or tells
    the page that is already open, ui-lock.js): a new task with the microphone
@@ -48,9 +49,9 @@ function voiceMic(field, box){
   return `<button type="button" data-voice="${field}" onclick="voiceToggle('${field}')" ${phase === 'wait' || phase === 'open' ? 'disabled' : ''} aria-label="${label}" title="${label}" class="${box} ${tone} flex items-center justify-center shrink-0 transition-colors">${inner}</button>`;
 }
 
-const VOICE_FIELD_ID = { quick:'today-quick-add', task:'editor-title', idea:'new-idea-body', project:'project-quick-body' };
+const VOICE_FIELD_ID = { quick:'today-quick-add', task:'editor-title', idea:'new-idea-body', note:'nb-ed', project:'project-quick-body' };
 // by state, not by the DOM: the widget's microphone starts listening before the first load has drawn anything
-const VOICE_FIELD_OPEN = { quick:() => state.view === 'today', task:() => !!state.taskEditor, idea:() => state.view === 'ideas', project:() => state.view === 'projects' && !!currentProject() && (isDesk() || state.projectStage === 'new') };
+const VOICE_FIELD_OPEN = { quick:() => state.view === 'today', task:() => !!state.taskEditor, idea:() => state.view === 'ideas', note:() => state.view === 'ideas' && !!nbCur(), project:() => state.view === 'projects' && !!currentProject() && (isDesk() || state.projectStage === 'new') };
 
 async function voiceToggle(field){
   if(state.voice && (state.voice.phase === 'wait' || state.voice.phase === 'open')) return;
@@ -261,12 +262,13 @@ async function voiceTranscribe(audio, mime){
 const voiceJoin = (was, text) => (String(was || '').trim() ? String(was).trim() + ' ' : '') + text;
 
 function voiceInsert(r, text){
+  if(r.field === 'note') return nbSpoken(text);
   const id = VOICE_FIELD_ID[r.field];
   const box = document.getElementById(id);
   if(r.field === 'quick'){
     state.quickAddTitle = voiceJoin(box ? box.value : state.quickAddTitle, text);
   } else if(r.field === 'idea'){
-    state.newIdeaBody = voiceJoin(box ? box.value : state.newIdeaBody, text);
+    state.nbCap = voiceJoin(box ? box.value : state.nbCap, text);
   } else if(r.field === 'project'){
     state.projectQuick.body = voiceJoin(box ? box.value : state.projectQuick.body, text);
   } else if(r.field === 'task'){
@@ -280,7 +282,7 @@ function voiceInsert(r, text){
   render();
   const el = document.getElementById(id);
   if(!el) return;
-  el.value = r.field === 'quick' ? state.quickAddTitle : r.field === 'idea' ? state.newIdeaBody : r.field === 'project' ? state.projectQuick.body : state.taskEditor.draft.title;
+  el.value = r.field === 'quick' ? state.quickAddTitle : r.field === 'idea' ? state.nbCap : r.field === 'project' ? state.projectQuick.body : state.taskEditor.draft.title;
   voiceScrollEnd(el);
   if(r.thenSave) return; // saved next: no keyboard for a field that is about to be emptied
   el.focus();

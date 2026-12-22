@@ -164,7 +164,7 @@ function versionLine(){
    Without a ticked section only counts go. It is copied, never sent. */
 const REPORT_LABELS = {
   tags:'تگ‌ها', tasks:'کارها', recurringTemplates:'کارهای تکراری', tagGoals:'اهداف هفتگی', purchases:'خریدها',
-  ideas:'ایده‌ها', projects:'پروژه‌ها', projectItems:'موردهای پروژه‌ها', subscriptions:'اشتراک‌ها', reminders:'یادآورها', prompts:'پرامپت‌ها',
+  ideas:'دفتر', projects:'پروژه‌ها', projectItems:'موردهای پروژه‌ها', subscriptions:'اشتراک‌ها', reminders:'یادآورها', prompts:'پرامپت‌ها',
   wins:'تونستم', motherItems:'مادر — ملاحظه‌ها', motherSettings:'مادر — تنظیمات', homeRepairs:'تعمیرات', homeParts:'قطعه‌های تعمیر',
   homeMaint:'نگهداری خونه', englishSettings:'انگلیسی — تنظیمات', englishHomework:'تکلیف‌های انگلیسی', englishChunks:'ریزکارهای انگلیسی',
   englishPractice:'نسخهٔ حداقل انگلیسی', englishSessions:'جلسه‌های انگلیسی', englishMisses:'«کجا گیر کرد؟»', tvSettings:'تلویزیون',

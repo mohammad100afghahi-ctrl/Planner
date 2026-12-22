@@ -348,7 +348,7 @@ function taskEditorBody(){
     ${ed.calendarOpen && !recurringCreate ? renderTaskCalendarPicker() : ''}
     ${subtasks}
     <section class="space-y-6 pt-8 border-t border-slate-800">${repeat}${renderTaskReminderFields(ed)}</section>`;
-  return desk ? desktopBody : mobileBody;
+  return (ed.taskId ? nbSourceBtn('task:' + ed.taskId) : '') + (desk ? desktopBody : mobileBody);
 }
 function renderTaskEditor({ inline } = {}){
   const ed = state.taskEditor;

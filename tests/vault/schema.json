@@ -13,7 +13,7 @@
   "hooshavar_night": ["mood", "did", "tomorrow", "step"],
   "hooshavar_night_prefs": ["notify_at"],
   "idea_images": ["data_url"],
-  "ideas": ["body"],
+  "ideas": ["body", "title", "doc", "rev"],
   "mcp_history": ["action", "section", "label", "detail", "client", "entries"],
   "mother_care": ["why"],
   "mother_care_items": ["kind", "category", "body"],

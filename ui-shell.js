@@ -71,7 +71,7 @@ const fmtMin = m => `${fd(m || 0)} دقیقه`;
 const IN_ANDROID_APP = /android/i.test(navigator.userAgent) && (window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true);
 const NAV_GROUPS = [
   { label:'برنامه‌ریزی', items:[['today','امروز','calendar-day'], ['brief','بریف','sun'], ['tasks','تسک‌ها','list-check'], ['calendar','تقویم جلالی','calendar-days'], ['english','انگلیسی','language']] },
-  { label:'محتوا', items:[['ideas','ایده‌ها','lightbulb'], ['projects','پروژه‌ها','folder-open'], ['prompts','پرامپت‌ها','terminal']] },
+  { label:'محتوا', items:[['ideas','دفتر','book-open'], ['projects','پروژه‌ها','folder-open'], ['prompts','پرامپت‌ها','terminal']] },
   { label:'مالی', items:[['purchases','خریدها','cart-shopping'], ['subscriptions','اشتراک‌ها','credit-card']] },
   { label:'شخصی', items:[['wins','تونستم','trophy'], ['mother','مادر','heart'], ['repairs','تعمیرات','hammer'], ['hooshavar','هوشاور','seedling'], ...(IN_ANDROID_APP ? [['lock','قفل','lock']] : [])] },
   { label:'سیستم', items:[['settings','تنظیمات','gear'], ['archive','آرشیو','box-archive']] },
@@ -726,7 +726,7 @@ function renderInfoToast(){
 /* ---------- render ---------- */
 const DESKTOP_VIEWS = {
   today:() => renderTodayDesktop(), brief:() => renderBriefDesktop(), tasks:() => renderTasksDesktop(), calendar:() => renderCalendarDesktop(),
-  english:() => renderEnglishDesktop(), ideas:() => renderIdeasDesktop(), projects:() => renderProjectsDesktop(), prompts:() => renderPromptsDesktop(),
+  english:() => renderEnglishDesktop(), ideas:() => renderDaftarDesktop(), projects:() => renderProjectsDesktop(), prompts:() => renderPromptsDesktop(),
   purchases:() => renderPurchasesDesktop(), subscriptions:() => renderSubscriptionsDesktop(), wins:() => renderWinsDesktop(),
   mother:() => renderMotherDesktop(), repairs:() => renderRepairsDesktop(), settings:() => renderSettingsDesktop(),
   archive:() => renderArchiveDesktop(), hooshavar:() => renderHooshavarDesktop(),
@@ -734,7 +734,7 @@ const DESKTOP_VIEWS = {
 };
 const MOBILE_VIEWS = {
   today:() => renderTodayMobile(), brief:() => renderBriefMobile(), tasks:() => renderTasksMobile(), calendar:() => renderCalendarMobile(),
-  english:() => renderEnglishMobile(), ideas:() => renderIdeasMobile(), projects:() => renderProjectsMobile(), prompts:() => renderPromptsMobile(),
+  english:() => renderEnglishMobile(), ideas:() => renderDaftarMobile(), projects:() => renderProjectsMobile(), prompts:() => renderPromptsMobile(),
   purchases:() => renderPurchasesMobile(), subscriptions:() => renderSubscriptionsMobile(), wins:() => renderWinsMobile(),
   mother:() => renderMotherMobile(), repairs:() => renderRepairsMobile(), settings:() => renderSettingsMobile(),
   archive:() => renderArchiveMobile(), hooshavar:() => renderHooshavarMobile(),
@@ -743,13 +743,13 @@ const MOBILE_VIEWS = {
 function renderOverlays(){
   const desk = isDesk();
   return [
+    nbOverlays(), // «دفتر»: under the rest, a task made from a line opens over it
     // on the tasks page the desktop editor is part of the page, not a drawer
     state.taskEditor && (!desk || state.view !== 'tasks') && !tasksLocked() ? renderTaskEditor() : '',
     state.recurringEditor && !tasksLocked() ? renderRecurringEditorModal() : '',
     state.subscriptionEditor && !vaultHides('subscriptions') ? renderSubscriptionEditorModal() : '',
     state.purchaseEditor && !vaultHides('purchases') ? renderPurchaseEditorModal() : '',
     state.newPurchaseOpen ? renderNewPurchaseModal() : '',
-    state.ideaEditor && !vaultHides('ideas') ? renderIdeaEditorModal() : '',
     projectOverlays(),
     state.promptEditor && !vaultHides('prompts') ? renderPromptEditorModal() : '',
     state.winEditor && !vaultHides('wins') ? renderWinEditorModal() : '',
@@ -854,11 +854,13 @@ function render(){
   const focusId = ae && ae.id && /^(INPUT|TEXTAREA)$/.test(ae.tagName) ? ae.id : null;
   let caret = null;
   try{ if(focusId) caret = [ae.selectionStart, ae.selectionEnd]; }catch(_e){}
+  const note = nbBeforeRender(); // «دفتر» (ui-notes.js): its editor outlives the repaint
   // vaultScreen: the last check that no sealed value (صندوق رمزدار) is ever drawn
   app.innerHTML = vaultScreen(desk
     ? `<div class="flex h-screen">${renderSidebar()}${view()}</div>${renderOverlays()}${state.view === 'today' ? renderTodayPrintSheet() : ''}`
     : `${view()}${state.taskEditor && !tasksLocked() ? '' : renderMobileNav()}${renderOverlays()}${state.view === 'today' ? renderTodayPrintSheet() : ''}`);
   restoreScrolls(scrolls);
+  nbAfterRender(note);
   syncBackGuard();
   if(focusId){
     const el = document.getElementById(focusId);

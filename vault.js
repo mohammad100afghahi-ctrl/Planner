@@ -28,9 +28,9 @@ const VAULT_FIELDS = {
   mother_care_items: { key:'id', cols:['category', 'body'], state:'motherItems', label:'مادر' },
   // «تونستم» (2026-12-20). happened_on and tag_ids stay plain: the page sorts and filters by them
   wins:              { key:'id', cols:['title', 'hardship', 'why'], state:'wins', label:'تونستم' },
-  // ایده‌ها، پرامپت‌ها، پروژه‌ها (2026-12-20). The pictures come embedded in their idea / item (select '*, idea_images(…)')
-  ideas:               { key:'id', cols:['body'], state:'ideas', label:'ایده‌ها' },
-  idea_images:         { key:'id', cols:['data_url'], state:'ideas', label:'ایده‌ها' },
+  // دفتر (was ایده‌ها)، پرامپت‌ها، پروژه‌ها (2026-12-20). doc is a note's lines, body the same as plain text. The pictures come embedded in their idea / item (select '*, idea_images(…)')
+  ideas:               { key:'id', cols:['title', 'body', 'doc'], state:'ideas', label:'دفتر' },
+  idea_images:         { key:'id', cols:['data_url'], state:'ideas', label:'دفتر' },
   prompts:             { key:'id', cols:['title', 'body', 'category', 'note'], state:'prompts', label:'پرامپت‌ها' },
   projects:            { key:'id', cols:['name'], state:'projects', label:'پروژه‌ها' },
   project_items:       { key:'id', cols:['body', 'note'], state:'projectItems', label:'پروژه‌ها' },
@@ -74,6 +74,7 @@ const VAULT_FIELDS = {
 const VAULT_PLAIN = {
   mother_care_items: ['kind'], // 'do' | 'dont': the morning push says «نکن:»
   streak_settings: ['warn_time', 'ring_time', 'ring2_time'], // HH:MM: send-push and the phone's alarm work with them
+  ideas: ['rev'], // a random mark of the last write (ui-notes.js)
   projects: ['color'],
   project_items: ['kind', 'stage'], // 'bug' | 'idea' | 'question', 'new' | 'ai' | 'done': the database checks them
   purchases: ['priority'], // 'high' | 'medium' | 'low'
@@ -107,7 +108,7 @@ const VAULT_SYSTEM = ['vault_keys', 'backups', 'push_subscriptions', 'device_ses
    closing it seals it again (vaultSealSoon). Pictures stay sealed; «مادر» and the TV's settings are never offered. */
 const VAULT_AI_AREAS = {
   tasks:         { label:'کارها', tables:['tasks', 'subtasks', 'recurring_templates', 'tags', 'tag_goals'] },
-  ideas:         { label:'ایده‌ها', tables:['ideas'] },
+  ideas:         { label:'دفتر', tables:['ideas'] },
   projects:      { label:'پروژه‌ها', tables:['projects', 'project_items'] },
   prompts:       { label:'پرامپت‌ها', tables:['prompts'] },
   purchases:     { label:'خریدها', tables:['purchases'] },
@@ -649,6 +650,7 @@ async function vaultSealAll(){
       let q = sb.from(table).update(patch).eq(spec.key || 'user_id', spec.key ? row[spec.key] : row.user_id);
       // only if it is still what was read; a long value (a picture's data_url, a long prompt) can't go into the address
       for(const c of Object.keys(patch)) if(row[c].length <= 500) q = q.eq(c, row[c]);
+      if(row.rev) q = q.eq('rev', row.rev); // «دفتر»: a note saved meanwhile wins
       const echo = vaultEchoKey(table, row);
       vault.echoes.set(echo, { at: Date.now(), text: { ...patch } });
       const { error: e } = await q;
@@ -707,6 +709,7 @@ async function vaultUnsealAll(){
       let q = vault.realFrom(table).update(patch).eq(spec.key || 'user_id', spec.key ? row[spec.key] : row.user_id);
       // only if it is still what was read (an edit meanwhile on another device wins)
       for(const c of Object.keys(patch)) if(row[c].length <= 500) q = q.eq(c, row[c]);
+      if(row.rev) q = q.eq('rev', row.rev); // «دفتر»: a note saved meanwhile wins
       const echo = vaultEchoKey(table, row);
       vault.echoes.set(echo, { at: Date.now(), text: { ...patch } });
       const { error: e } = await q;
