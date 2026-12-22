@@ -26,7 +26,7 @@ const NB_SELECT = '*, idea_tags(tag_id), idea_images(id, data_url, position)';
 const NB_PENDING = 'notes-pending'; // offlineDB kv: the notes the server hasn't confirmed yet
 const nbB = (t, html, o) => ({ id:uid(), t, lv:0, html:html || '', ...o });
 const nb = { ed:null, noteId:null, undo:[], redo:[], lastKind:'', lastAt:0, range:null, hover:null,
-  me:null, srcs:new Map(), dirty:new Set(), unsure:new Set(), busy:new Set(), mine:new Set(), kept:false, recovered:false };
+  me:null, srcs:new Map(), dirty:new Set(), unsure:new Set(), busy:new Set(), mine:new Set(), kept:false, recovered:false, left:false };
 
 /* ---------- a row ← → a note ---------- */
 const nbNote = id => (state.ideas || []).find(n => n.id === id);
@@ -185,20 +185,28 @@ function nbDirty(...notes){
 /* what the server hasn't confirmed stays on the device too, so closing the app mid-sentence loses nothing */
 function nbKeep(){
   clearTimeout(nbKeepTimer);
-  if(IN_TV_APP || IN_WIDGET_APP) return;
+  if(IN_TV_APP || IN_WIDGET_APP || nb.left) return;
+  if(!nb.me){ nbWho().then(me => { if(me) nbKeep(); }); return; }
   const list = state.ideas.filter(n => (nb.dirty.has(n.id) || nb.unsure.has(n.id)) && !(n.isNew && nbBlank(n)))
     .map(n => ({ ...n, unsure:!nb.dirty.has(n.id), blocks:n.blocks.map(b => b.t === 'img' && n.imgs.includes(b.id) ? { ...b, src:'' } : b) }));
   if(!list.length && !nb.kept) return;
   nb.kept = !!list.length;
-  (list.length ? offlineDB.put('kv', list, NB_PENDING) : offlineDB.del('kv', NB_PENDING)).catch(e => console.error('keep notes', e));
+  (list.length ? offlineDB.put('kv', { me:nb.me, list }, NB_PENDING) : offlineDB.del('kv', NB_PENDING)).catch(e => console.error('keep notes', e));
+}
+// signing out: nothing half-written stays on the device for the next account, and nothing is written after this
+function nbForget(){
+  nb.left = true;
+  clearTimeout(nbTimer); clearTimeout(nbKeepTimer);
+  nb.dirty.clear(); nb.unsure.clear();
 }
 // once, before the first notes are shown: what was left unconfirmed when the page last closed
 async function nbRecover(){
-  if(nb.recovered || IN_TV_APP || IN_WIDGET_APP) return;
+  if(nb.recovered || !nb.me || IN_TV_APP || IN_WIDGET_APP) return;
   nb.recovered = true;
-  let list = null;
-  try{ list = await offlineDB.get('kv', NB_PENDING); }catch(_e){}
-  for(const n of Array.isArray(list) ? list : []){
+  let kept = null;
+  try{ kept = await offlineDB.get('kv', NB_PENDING); }catch(_e){}
+  if(kept && kept.me !== nb.me){ offlineDB.del('kv', NB_PENDING).catch(() => {}); return; } // another account's
+  for(const n of kept ? kept.list : []){
     nb.kept = true;
     n.blocks.forEach(b => { if(b.src) nb.srcs.set(b.id, b.src); });
     (n.sent || []).forEach(r => nb.mine.add(r));
@@ -209,7 +217,7 @@ async function nbRecover(){
 }
 function nbFlush(){
   clearTimeout(nbTimer);
-  if(!dataLoaded || (usingLocalCopy && navigator.onLine && !lastSyncNetworkFailed)) return; // the server's rows are on their way: nbApplyRows first
+  if(nb.left || !dataLoaded || (usingLocalCopy && navigator.onLine && !lastSyncNetworkFailed)) return; // the server's rows are on their way: nbApplyRows first
   [...nb.dirty].forEach(nbPush);
 }
 document.addEventListener('visibilitychange', () => { if(nb.dirty.size){ if(document.hidden) nbKeep(); nbFlush(); } });
@@ -716,13 +724,14 @@ function nbFromText(text, own){
   });
 }
 function nbFromHtml(html){
+  // everything stays in doc, which is inert: a pasted node that enters the live page can run its onerror before nbClean sees it
   const doc = new DOMParser().parseFromString(html, 'text/html'), out = [];
   const BLOCK = /^(P|DIV|SECTION|ARTICLE|MAIN|HEADER|FOOTER|H[1-6]|UL|OL|LI|BLOCKQUOTE|PRE|TABLE|TBODY|THEAD|TR|HR|FIGURE|BODY)$/;
   const hasBlock = n => [...n.children].some(c => BLOCK.test(c.tagName) || hasBlock(c));
   const push = (t, node, lv) => { const h = nbHtmlOf(node).replace(/\s*\n\s*/g, ' ').trim(); if(nbText(h).trim()) out.push(nbB(t, h, { lv })); };
   const walk = (node, t, lv) => {
-    let run = document.createElement('span');
-    const flush = () => { if(run.childNodes.length) push(t, run, lv); run = document.createElement('span'); };
+    let run = doc.createElement('span');
+    const flush = () => { if(run.childNodes.length) push(t, run, lv); run = doc.createElement('span'); };
     [...node.childNodes].forEach(c => {
       if(c.nodeType === 1 && /^(SCRIPT|STYLE|META|LINK|TITLE)$/.test(c.tagName)) return;
       if(c.nodeType !== 1 || (!BLOCK.test(c.tagName) && !hasBlock(c))){ run.append(c.cloneNode(true)); return; }
@@ -731,7 +740,7 @@ function nbFromHtml(html){
       if(g === 'HR') out.push(nbB('hr'));
       else if(/^H[1-6]$/.test(g)){ const n = c.cloneNode(true); n.querySelectorAll('b,strong').forEach(b => b.replaceWith(...b.childNodes)); push(+g[1] < 3 ? 'h1' : 'h2', n, 0); }
       else if(g === 'UL' || g === 'OL') walk(c, g.toLowerCase(), t === 'ul' || t === 'ol' ? Math.min(3, lv + 1) : lv);
-      else if(g === 'TR') push('p', Object.assign(document.createElement('span'), { innerHTML:[...c.children].map(x => nbHtmlOf(x)).join(' | ') }), 0);
+      else if(g === 'TR') push('p', Object.assign(doc.createElement('span'), { innerHTML:[...c.children].map(x => nbHtmlOf(x)).join(' | ') }), 0);
       else if(g === 'PRE') c.textContent.split('\n').forEach(l => l.trim() && out.push(nbB('p', esc(l))));
       else walk(c, g === 'BLOCKQUOTE' ? 'quote' : t, lv);
     });

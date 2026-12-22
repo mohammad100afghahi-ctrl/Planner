@@ -5736,10 +5736,12 @@ async function submitLogin(e){
   // on success onAuthStateChange boots the app
 }
 async function signOut(){
-  const unsynced = outbox.length
-    ? `\n\n${toFaDigits(outbox.length)} تغییر هنوز روی سرور ذخیره نشده و با خروج از بین می‌ره.`
+  const waiting = outbox.length + nb.dirty.size;
+  const unsynced = waiting
+    ? `\n\n${toFaDigits(waiting)} تغییر هنوز روی سرور ذخیره نشده و با خروج از بین می‌ره.`
     : '';
   if(!confirm('از حسابت خارج بشی؟' + unsynced)) return;
+  nbForget(); // «دفتر» (ui-notes.js)
   await widgetSignOut();
   // the outbox and the snapshot belong to this account — don't leave them for the next one
   dataLoaded = false;
