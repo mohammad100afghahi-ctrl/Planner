@@ -1340,9 +1340,9 @@ function nbPaper(n){
     ${n.inbox ? `<h2 class="nb-title">${nbName(n)}</h2>` : `<textarea id="nb-title" class="nb-title" rows="1" dir="auto" data-preserve placeholder="عنوان" oninput="nbTitleInput(this)" onkeydown="nbTitleKey(event)">${esc(n.title)}</textarea>`}
     <div class="nb-meta">${n.inbox ? '<span>هرچی سریع ثبت کنی میاد اینجا، تازه‌ها بالا.</span>' : `
       <span>${jDate(dateKey(new Date(n.createdAt)), true)}</span>
-      ${n.tagIds.map(id => { const t = tagById(id); return t ? `<button type="button" class="nb-chip" style="${tagTint(t.color)}" onclick="state.nbTagEdit=!state.nbTagEdit; render()">${esc(t.name)}</button>` : ''; }).join('')}
-      <button type="button" class="nb-chip" onclick="state.nbTagEdit=!state.nbTagEdit; render()">${fa(state.nbTagEdit ? 'check' : 'tag')} ${state.nbTagEdit ? 'تموم' : 'تگ'}</button>
-      ${state.nbTagEdit ? `<div class="nb-all" style="width:100%">${state.tags.filter(t => !n.tagIds.includes(t.id)).map(t => nbChip('+ ' + esc(t.name), false, `nbToggleTag('${t.id}')`)).join('')}${n.tagIds.map(id => tagById(id)).filter(Boolean).map(t => nbChip(`${fa('xmark')} ${esc(t.name)}`, true, `nbToggleTag('${t.id}')`)).join('')}</div>` : ''}`}</div>
+      ${state.nbTagEdit ? '' : n.tagIds.map(id => { const t = tagById(id); return t ? `<button type="button" class="nb-chip" style="${tagTint(t.color)}" onclick="state.nbTagEdit=true; render()">${esc(t.name)}</button>` : ''; }).join('')}
+      ${state.nbTagEdit ? '' : `<button type="button" class="nb-chip" onclick="state.nbTagEdit=true; render()">${fa('tag')} تگ</button>`}
+      ${state.nbTagEdit ? `<div class="nb-tags"><div class="nb-tags-l">${state.tags.map(t => { const on = n.tagIds.includes(t.id); return `<button type="button" class="nb-chip" aria-pressed="${on}" ${on ? `style="${tagTint(t.color)}"` : ''} onclick="nbToggleTag('${t.id}')">${esc(t.name)}</button>`; }).join('')}</div><button type="button" class="nb-tags-ok" onclick="state.nbTagEdit=false; render()">تموم</button></div>` : ''}`}</div>
     <div id="nb-slot"></div>
     <div class="nb-hand" id="nb-hand"><button type="button" class="g" data-nbmenu title="بکش تا جابه‌جا بشه" aria-label="جابه‌جا کردن خط" onpointerdown="nbGrab(event)">${fa('grip-vertical')}</button><button type="button" data-nbmenu title="فرستادن" aria-label="فرستادن این خط" onmousedown="event.preventDefault()" onclick="nbAskSend(nb.hover, this)">${fa('paper-plane')}</button></div>
     <div class="nb-drop" id="nb-drop"></div>
