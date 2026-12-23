@@ -27,7 +27,6 @@ class BlockActivity : Activity() {
 
   private lateinit var pkg: String
   private lateinit var why: String
-  private val night = app.madar.tv.Night.Watch(this) // the night hours let the screen sleep here too
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -48,13 +47,11 @@ class BlockActivity : Activity() {
   override fun onResume() {
     super.onResume()
     onScreen = true
-    night.start()
   }
 
   override fun onPause() {
     super.onPause()
     onScreen = false
-    night.stop()
   }
 
   @Deprecated("Deprecated in Java")

@@ -22,9 +22,6 @@
   <!-- a task by voice (TvActivity.listen): Google TV's voice input checks that the app asking may record -->
   <uses-permission android:name="android.permission.RECORD_AUDIO" />
   <uses-feature android:name="android.hardware.microphone" android:required="false" />
-  <!-- «خاموشی شب» (Night): the screen back on at the end of the night hours the user chose -->
-  <uses-permission android:name="android.permission.WAKE_LOCK" />
-  <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
   <application
     android:allowBackup="false"
@@ -89,10 +86,6 @@
 
     <receiver
       android:name=".InstallResultReceiver"
-      android:exported="false" />
-
-    <receiver
-      android:name=".Night$WakeReceiver"
       android:exported="false" />
   </application>
 </manifest>

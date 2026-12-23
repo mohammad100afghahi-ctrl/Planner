@@ -8,8 +8,8 @@
    rows of بریف); the arrows move to the nearest thing that way. A button by
    the clock turns on guest mode (the clock alone). From settings (tv_settings)
    it also shows the age and one town's temperature, and it looks after the
-   screen: the stage drifts a few pixels and the night hours turn the screen
-   off. Everything else stays on the phone.
+   screen: the whole stage drifts around slowly (tvShift).
+   Everything else stays on the phone.
    The screen is drawn on a 960×540 stage — what Android TV gives a WebView on
    every TV (960×540 dp) — and zoomed to fit if a TV reports another size.
    «مادر» and the backup reminder are left out: a TV is seen by the whole room.
@@ -26,7 +26,7 @@ const TV_PAGE_MS = 20000; // the due list turns a page this often while the remo
 const TV_GUEST_MS = 3 * 3600_000; // guest mode goes back to the dashboard by itself after this (OK ends it sooner)
 const TV_GUEST_KEY = 'madar-tv-guest'; // when guest mode ends (ms); kept on the TV so a reload keeps it
 const TV_TIMER_DONE_MS = 30_000; // «جلسه تموم شد» stays this long before the dashboard comes back
-const TV_SHIFT_MS = 3 * 60_000; // the stage moves to its next few-pixel offset this often (tvShift)
+const TV_SHIFT_MS = 3 * 60_000; // the stage moves to its next offset this often (tvShift)
 const TV_WEATHER_MS = 30 * 60_000; // the temperature is asked for again this often (tvWeatherFetch)
 const TV_WEATHER_KEY = 'madar-tv-weather'; // the last temperature, kept on the TV across a reload
 
@@ -407,14 +407,13 @@ function renderTvGuest(){
     </div>`;
 }
 
-/* ---------- سن، دما و خاموشی شب (sql/tv_settings.sql) ----------
+/* ---------- سن و دما (sql/tv_settings.sql) ----------
    Set in settings on the phone or the desktop (tvSettingsSection), shown on
-   the TV: the exact age under the date, one town's temperature by the clock,
-   and the night hours the app lets the screen go off (TvActivity, Night.kt).
+   the TV: the exact age under the date, and one town's temperature by the clock.
    The birthday and the town are personal: they live in tv_settings only.
    The temperature comes from Open-Meteo (no key, no account): only the town's
    coordinates go there, from the TV. */
-const TV_SETTINGS_EMPTY = { birthDate:'', placeName:'', placeLat:null, placeLon:null, sleepFrom:'', sleepTo:'' };
+const TV_SETTINGS_EMPTY = { birthDate:'', placeName:'', placeLat:null, placeLon:null };
 const tvSettings = () => state.tvSettings || TV_SETTINGS_EMPTY;
 // the birthday and the town are locked (صندوق رمزدار): the coordinates come back as text
 const tvCoord = v => v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
@@ -422,7 +421,6 @@ function tvSettingsFromRow(r){
   return {
     birthDate:r.birth_date || '', placeName:r.place_name || '',
     placeLat:tvCoord(r.place_lat), placeLon:tvCoord(r.place_lon),
-    sleepFrom:r.sleep_from || '', sleepTo:r.sleep_to || '',
   };
 }
 // one write at a time, like saveEnglishSettings: an older upsert landing last would win
@@ -433,11 +431,9 @@ async function saveTvSettings(patch){
   state.tvSettings = next;
   render();
   const place = !!(next.placeName && next.placeLat !== null && next.placeLon !== null);
-  const sleep = !!(next.sleepFrom && next.sleepTo && next.sleepFrom !== next.sleepTo);
   const row = {
     birth_date:next.birthDate || null,
     place_name:place ? next.placeName : null, place_lat:place ? next.placeLat : null, place_lon:place ? next.placeLon : null,
-    sleep_from:sleep ? next.sleepFrom : null, sleep_to:sleep ? next.sleepTo : null,
     updated_at:new Date().toISOString(),
   };
   tvSettingsPending++;
@@ -521,29 +517,23 @@ async function tvWeatherFetch(){
 
 /* ---------- the screen's care ----------
    A TV that's always on: nothing should sit on the same pixels for hours.
-   - tvShift: the whole stage drifts a few pixels around a small circle.
+   tvShift: the whole stage drifts, up to 16px sideways and 9px up and down
+   (inside its own overscan padding, wider than the strokes of the clock), a
+   few pixels at a time; the two waves have different lengths, so it takes
+   7 hours to come back to the same path.
    No dark idle screen: the dashboard is there to be seen (the user took
    «حالت آرام» out, 2026-12-19); on an LCD a black picture barely saves the
-   backlight anyway.
-   - the night hours (tv_settings, chosen by the user only): the app is told
-     (tvSyncNative) and stops holding the screen on, so the TV goes to sleep;
-     at their end the app wakes the screen (Night.kt). */
-const TV_SHIFTS = [[0, 0], [3, 1], [2, 3], [-1, 3], [-3, 1], [-3, -2], [-1, -3], [2, -3]];
+   backlight anyway. No night hours either («خاموشی شب», out 2026-12-23). */
 function tvShift(){
-  const [x, y] = TV_SHIFTS[Math.floor(Date.now() / TV_SHIFT_MS) % TV_SHIFTS.length];
+  const n = Math.floor(Date.now() / TV_SHIFT_MS);
+  const x = Math.round(16 * Math.sin(2 * Math.PI * n / 28)), y = Math.round(9 * Math.sin(2 * Math.PI * n / 20));
   const v = `${x}px ${y}px`;
   if(document.documentElement.style.getPropertyValue('--tv-shift') !== v) document.documentElement.style.setProperty('--tv-shift', v);
-}
-const tvMinutes = t => { const m = /^(\d\d):(\d\d)$/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : -1; };
-function tvNight(){
-  const s = tvSettings(), from = tvMinutes(s.sleepFrom), to = tvMinutes(s.sleepTo);
-  return from < 0 || to < 0 || from === to ? null : { from, to };
 }
 
 /* ---------- «تلویزیون» در تنظیمات (گوشی و دسکتاپ) ----------
    The birthday, the town for the temperature (Open-Meteo's place search; pick
-   one of what it finds), and the night hours: both times filled = on, either
-   one cleared = never off. */
+   one of what it finds). */
 async function tvPlaceSearch(){
   const input = document.getElementById('tv-place');
   const q = (input ? input.value : '').trim();
@@ -575,17 +565,6 @@ function tvPlaceClear(){
   saveTvSettings({ placeName:'', placeLat:null, placeLon:null });
   showUndoToast('دما از تلویزیون برداشته شد', () => saveTvSettings({ placeName:before.placeName, placeLat:before.placeLat, placeLon:before.placeLon }));
 }
-/* «از» and «تا» are saved as a pair (the table takes both or neither). The first one
-   picked waits in state.tvSleepDraft: saved alone it would go up as null, and the
-   realtime echo of that row would wipe it off the screen. */
-const tvSleepValue = key => tvSettings()[key] || (state.tvSleepDraft || {})[key] || '';
-function tvSleepSet(key, value){
-  const next = { sleepFrom:tvSleepValue('sleepFrom'), sleepTo:tvSleepValue('sleepTo'), [key]:value || '' };
-  if(next.sleepFrom && next.sleepTo && next.sleepFrom === next.sleepTo){ render(); return showInfoToast('شروع و پایان خاموشی یکی‌ان — یکی رو عوض کن.', { tone:'warn' }); }
-  if(!next.sleepFrom || !next.sleepTo){ state.tvSleepDraft = next; return render(); }
-  state.tvSleepDraft = null;
-  saveTvSettings(next);
-}
 // the birthday as a Jalali date: three lists, saved once all three are picked
 function tvBirthParts(){
   if(state.tvBirthDraft) return state.tvBirthDraft;
@@ -604,14 +583,6 @@ function tvBirthSet(part, value){
   if(key > dateKey(new Date())){ state.tvBirthDraft = null; render(); return showInfoToast('تاریخ تولد نمی‌تونه آینده باشه.', { tone:'warn' }); }
   state.tvBirthDraft = null;
   saveTvSettings({ birthDate:key });
-}
-function tvSleepToggle(){
-  const s = tvSettings();
-  state.tvSleepDraft = null;
-  if(!s.sleepFrom && !s.sleepTo){ state.tvSleepOpen = !state.tvSleepOpen; return render(); }
-  state.tvSleepOpen = false;
-  saveTvSettings({ sleepFrom:'', sleepTo:'' });
-  showUndoToast('خاموشی شب برداشته شد', () => saveTvSettings({ sleepFrom:s.sleepFrom, sleepTo:s.sleepTo }));
 }
 function tvSettingsSection(mob){
   // the birthday and the town are locked: not opened on this device, the section is its lock card
@@ -641,12 +612,9 @@ function tvSettingsSection(mob){
       ${results}
       ${s.placeName ? `<button type="button" onclick="tvPlaceClear()" class="set-danger">برداشتن دما</button>` : ''}
     </div>`;
-  const sleepOn = !!(s.sleepFrom || s.sleepTo || state.tvSleepOpen);
   return setCard(
     setRow({ name:'تاریخ تولد', sub: age ? `سن روی تلویزیون: ${age}` : '', value: birth ? `${fd(birth.jd)} ${MONTHS_JALALI[birth.jm - 1]} ${toFaDigits(birth.jy)}` : 'ثبت نشده', key:'tvBirth', body:birthBody })
-    + setRow({ name:'دمای شهر', value: s.placeName ? esc(s.placeName) : 'خاموش', key:'tvPlace', body:placeBody })
-    + setRow({ name:'خاموشی شب', sub:'تلویزیون خاموش می‌شه و آخرش خودش روشن می‌شه', control:switchBtn(sleepOn, 'tvSleepToggle()', 'خاموشی شب') })
-    + (sleepOn ? `<div class="set-sublist">${setRow({ name:'از', control:timeBtn('sleepFrom') })}${setRow({ name:'تا', control:timeBtn('sleepTo') })}</div>` : ''), mob);
+    + setRow({ name:'دمای شهر', value: s.placeName ? esc(s.placeName) : 'خاموش', key:'tvPlace', body:placeBody }), mob);
 }
 
 /* ---------- the English session, big ----------
@@ -1158,12 +1126,8 @@ function tvSyncNative(){
   const items = tvUpcoming(30).map(x => x.id.startsWith('class:')
     ? { id:x.id, at:x.at - 10 * 60_000, title:x.title, sub:`ساعت ${hhmm(new Date(x.at))}، ۱۰ دقیقهٔ دیگه`, icon:x.icon }
     : { id:x.id, at:x.at, title:x.title, sub:`ساعت ${hhmm(new Date(x.at))}`, icon:x.icon });
-  const body = { items, guestUntil:tvGuestUntil(), next:tvNextLine() };
-  // the night hours, once they're known (a failed load mustn't switch the app's copy off); -1 = never off
-  if(tvSettingsTableReady || state.tvSettings){
-    const n = tvNight();
-    Object.assign(body, { sleepFrom:n ? n.from : -1, sleepTo:n ? n.to : -1 });
-  }
+  const body = { items, guestUntil:tvGuestUntil(), next:tvNextLine(),
+    sleepFrom:-1, sleepTo:-1 }; // app 1.13 and older had night hours that let the screen sleep: always off
   const key = JSON.stringify(body);
   if(key === tvApp.synced) return;
   tvApp.synced = key;

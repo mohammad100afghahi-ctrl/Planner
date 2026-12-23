@@ -32,8 +32,6 @@ const TIME_FIELDS = {
   warnTime:['هشدار زنجیره', () => streakSettings().warnTime, v => saveStreakSettings({ warnTime:v })],
   ringTime:['زنگ زنجیره', () => streakSettings().ringTime, v => saveStreakSettings({ ringTime:v })],
   ring2Time:['زنگ دوم', () => streakSettings().ring2Time, v => saveStreakSettings({ ring2Time:v })],
-  sleepFrom:['شروع خاموشی', () => tvSleepValue('sleepFrom'), v => tvSleepSet('sleepFrom', v)],
-  sleepTo:['پایان خاموشی', () => tvSleepValue('sleepTo'), v => tvSleepSet('sleepTo', v)],
 };
 // a stored value goes on screen only if it reads as a time
 const timeHM = v => /^([01]\d|2[0-3]):[0-5]\d/.test(v || '') ? v.slice(0, 5) : '';

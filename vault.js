@@ -91,7 +91,7 @@ const VAULT_PLAIN = {
   recurring_templates: ['priority'],
   tags: ['color'], // #rrggbb
   reminders: ['kind'], // 'once' | 'deadline' | 'yearly' | 'always'
-  tv_settings: ['sleep_from', 'sleep_to'], // HH:MM: the TV's app turns the screen off by them; only the user sets them
+  tv_settings: ['sleep_from', 'sleep_to'], // no longer used (null); an older backup can still carry them
 };
 // still readable on the server, waiting for the user's word (docs/security.md). No AI reads either of them now («no ai»)
 const VAULT_LATER = [

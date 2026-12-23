@@ -92,7 +92,6 @@ class StayService : Service() {
     main.postDelayed(updateCheck, FIRST_UPDATE_MS)
     main.post(reminderTick)
     main.postDelayed(clockCheck, 5_000)
-    Night.schedule(this) // after a boot or an update the night's end has no alarm yet
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

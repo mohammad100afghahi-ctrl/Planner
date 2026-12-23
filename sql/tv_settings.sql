@@ -7,6 +7,7 @@
 --
 -- ✅ اجرا شده روی پروژهٔ Planner (migration tv_settings، ۲۰۲۶-۱۲-۱۹).
 --    این فایل فقط سند ساختاره؛ لازم نیست دوباره اجراش کنی.
+-- ⚠️ sleep_from / sleep_to: no longer used since 2026-12-23 («خاموشی شب» was removed); kept, empty, so older backups restore.
 
 create table if not exists public.tv_settings (
   user_id     uuid primary key default auth.uid() references auth.users(id) on delete cascade,
