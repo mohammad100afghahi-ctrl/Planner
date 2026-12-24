@@ -50,5 +50,14 @@ export async function run(){
   // unsafe text stays text
   g(`openToolEntry('tl-sleep'); closeToolEntry(); tlAddEntry('tl-books', { v:{ t:'<img src=x onerror=window.__xss=1>' } }); openTool('tl-books')`);
   await wait(200); ok('text is never markup', !window.__xss && !document.querySelector('#app img[src=x]'));
+  // a row someone tampered with: bad ids, days and numbers never reach the page
+  const bad = `x');window.__xss=1;('`, tag = '<img src=y onerror=window.__xss=1>';
+  state.tools.push(g('toolFromRow')({ id:'tl-bad', name:tag, config:JSON.stringify({ mode:tag, color:tag, icon:tag, remind:tag, cycle:{ days:tag }, views:['list', 'board', 'constructor'],
+    fields:[{ id:bad, type:'text', label:'a' }, { id:'r', type:'rate', label:tag }, { id:'h', type:'time', label:tag }, { id:'c', type:'choice', label:'c', options:[{ id:bad, label:'o' }, { id:'k', label:tag, color:tag }] }] }) }));
+  state.toolEntries.push(g('toolEntryFromRow')({ id:'te-bad', tool_id:'tl-bad', created_at:new Date().toISOString(), data:JSON.stringify({ v:{ r:tag, h:tag, c:'k', [bad]:1 }, day:tag, every:tag, last:tag, past:[tag] }) }));
+  g(`openTool('tl-bad'); tlSetUi('tl-bad', { view:'board' }); openToolEntry('tl-bad', 'te-bad')`);
+  await wait(200); const form = document.querySelector('#app').innerHTML; g(`closeToolEntry(); editTool('tl-bad')`);
+  await wait(200); const both = form + document.querySelector('#app').innerHTML;
+  ok('a tampered row runs nothing', !window.__xss && !both.includes('__xss=1;(') && !document.querySelector('#app img[src=y]'));
   return out;
 }

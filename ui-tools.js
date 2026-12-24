@@ -139,18 +139,34 @@ function tlPossible(cfg){
     chart:cfg.mode === 'log' && tlOfType(cfg, 'number', 'rate').length > 0 };
 }
 const TL_VIEW_NEEDS = { board:'اول یه «انتخاب» اضافه کن', month:'اول یه «تاریخ» اضافه کن', chart:'نمودار برای ثبت روزانه‌ایه که «عدد» یا «امتیاز» داره' };
+/* What comes back from the server or a restored backup is data, not trusted markup: ids go into onclick="…",
+   so only plain ids, days, times and numbers get past here and toolEntryFromRow. */
+const tlSafeId = id => typeof id === 'string' && /^[a-z0-9]{1,24}$/i.test(id);
+const tlSafeDay = d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null;
+const tlSafeNum = (n, or = null) => typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : or;
 function tlFix(raw){
   const cfg = { icon:'shapes', color:TL_COLORS[0], mode:'list', ...(raw || {}) };
-  cfg.fields = (Array.isArray(cfg.fields) ? cfg.fields : []).filter(f => f && f.id && TL_TYPES[f.type]);
+  cfg.mode = cfg.mode === 'log' ? 'log' : 'list';
+  cfg.color = tlColor(cfg.color); cfg.icon = tlIcon(cfg.icon);
+  cfg.fields = (Array.isArray(cfg.fields) ? cfg.fields : []).filter(f => f && tlSafeId(f.id) && Object.hasOwn(TL_TYPES, f.type));
+  cfg.fields.forEach(f => {
+    f.label = String(f.label == null ? '' : f.label);
+    if(f.type === 'choice') f.options = (Array.isArray(f.options) ? f.options : []).filter(o => o && tlSafeId(o.id)).map(o => ({ ...o, label:String(o.label == null ? '' : o.label), color:tlColor(o.color) }));
+    if(f.type === 'date') f.lead = tlSafeNum(f.lead);
+  });
+  cfg.remind = /^([01]\d|2[0-3]):[0-5]\d$/.test(cfg.remind || '') ? cfg.remind : null;
+  if(cfg.cycle) cfg.cycle = { days:Math.max(1, Math.round(tlSafeNum(cfg.cycle.days, 7))) };
+  if(cfg.quick) cfg.quick = { field:cfg.quick.field, step:tlSafeNum(cfg.quick.step, 1) || 1 };
+  if(cfg.goal) cfg.goal = { field:cfg.goal.field || null, target:tlSafeNum(cfg.goal.target, 1), period:Object.hasOwn(TL_PERIOD, cfg.goal.period) ? cfg.goal.period : 'day', dir:cfg.goal.dir === 'max' ? 'max' : 'min' };
   const can = tlPossible(cfg), list = cfg.mode === 'list';
-  cfg.views = [...new Set(cfg.views || [])].filter(v => TL_VIEWS[v] && can[v]); // the first one is what the page opens on
+  cfg.views = [...new Set(cfg.views || [])].filter(v => Object.hasOwn(TL_VIEWS, v) && can[v]); // the first one is what the page opens on
   if(!cfg.views.length) cfg.views = ['list'];
   if(list){ cfg.once = false; cfg.quick = null; if(cfg.cycle) cfg.done = false; if(!cfg.done) cfg.reset = false; }
   else { cfg.done = cfg.reset = cfg.task = false; cfg.cycle = null; }
   if(cfg.quick && !(tlField(cfg, cfg.quick.field) && ['number', 'check'].includes(tlField(cfg, cfg.quick.field).type))) cfg.quick = null;
   if(cfg.goal && cfg.goal.field && !tlField(cfg, cfg.goal.field)) cfg.goal = { ...cfg.goal, field:null };
   if(cfg.goal && list && !cfg.done) cfg.goal = null; // a list counts what was finished
-  cfg.stats = (cfg.stats || []).filter(s => TL_AGG[s.agg] && (['count', 'streak'].includes(s.agg) || tlField(cfg, s.field)) && (s.agg !== 'streak' || !list));
+  cfg.stats = (Array.isArray(cfg.stats) ? cfg.stats : []).filter(s => s && Object.hasOwn(TL_AGG, s.agg) && (['count', 'streak'].includes(s.agg) || tlField(cfg, s.field)) && (s.agg !== 'streak' || !list));
   return cfg;
 }
 
@@ -159,9 +175,11 @@ let toolsTableReady = false;
 function tlJson(s){ try{ return typeof s === 'string' ? JSON.parse(s) : s; }catch(_e){ return null; } }
 const toolFromRow = r => ({ id:r.id, name:r.name || '', cfg:tlFix(tlJson(r.config)), position:r.position || 0, createdAt:r.created_at });
 function toolEntryFromRow(r){
-  const d = tlJson(r.data) || {};
-  return { id:r.id, toolId:r.tool_id, createdAt:r.created_at, v:d.v || {}, day:d.day || null, done:!!d.done, doneDay:d.doneDay || null,
-    every:d.every || null, last:d.last || null, past:d.past || [], taskId:d.taskId || null };
+  const d = tlJson(r.data) || {}, v = {};
+  // a value is a line of text, a number or a tick; nothing else is ever drawn
+  Object.entries(d.v || {}).forEach(([k, x]) => { if(tlSafeId(k) && ['string', 'number', 'boolean'].includes(typeof x)) v[k] = x; });
+  return { id:r.id, toolId:r.tool_id, createdAt:r.created_at, v, day:tlSafeDay(d.day), done:!!d.done, doneDay:tlSafeDay(d.doneDay),
+    every:Math.round(tlSafeNum(d.every, 0)) || null, last:tlSafeDay(d.last), past:(Array.isArray(d.past) ? d.past : []).filter(tlSafeDay), taskId:d.taskId || null };
 }
 const toolRow = t => ({ name:t.name, config:JSON.stringify(t.cfg), position:t.position, remind_at:t.cfg.remind || null });
 function toolEntryRow(e){
@@ -398,7 +416,7 @@ function tlInput(f, v){
   if(f.type === 'number') return `<div class="flex items-center gap-3"><input id="${id}" type="text" inputmode="decimal" value="${ea(v == null ? '' : fd(v))}" oninput="tlEdSet('${f.id}', this.value)" onkeydown="if(event.key==='Enter') saveToolEntry()" class="${inputCls}">${f.unit ? `<span class="text-xs font-bold text-slate-500 shrink-0">${esc(f.unit)}</span>` : ''}</div>`;
   if(f.type === 'choice') return `<div class="flex flex-wrap gap-2">${tlOpts(f).map(o => tlOptChip(o, v === o.id, `tlEdPick('${f.id}', '${o.id}')`)).join('')}</div>`;
   if(f.type === 'rate') return tlStars(v || 0, i => `tlEdPick('${f.id}', ${i})`);
-  if(f.type === 'time') return `<div class="flex gap-2">${tlPickBtn(v ? fd(v) : 'انتخاب ساعت', v, false, `tlTime('entry', '${f.id}')`, 'clock')}${v ? tlClearBtn(`tlEdSet('${f.id}', null, true)`) : ''}</div>`;
+  if(f.type === 'time') return `<div class="flex gap-2">${tlPickBtn(v ? esc(fd(v)) : 'انتخاب ساعت', v, false, `tlTime('entry', '${f.id}')`, 'clock')}${v ? tlClearBtn(`tlEdSet('${f.id}', null, true)`) : ''}</div>`;
   if(f.type === 'date') return `<div class="flex gap-2">${tlPickBtn(v ? jDate(v, true) : 'انتخاب تاریخ', v, state.tlEd.cal && state.tlEd.cal.which === f.id, `tlCalToggle('${f.id}')`)}${v ? tlClearBtn(`tlEdSet('${f.id}', null, true)`) : ''}</div>${tlCalBox(f.id)}`;
   return '';
 }
@@ -471,7 +489,7 @@ function tlMeta(tool, e, skip = []){
   return tlFields(tool.cfg).filter(f => !skip.includes(f.id) && f.type !== 'long' && tlHas(e.v[f.id])).map(f => {
     const v = e.v[f.id];
     if(f.type === 'choice'){ const o = (f.options || []).find(x => x.id === v); return o ? `<span class="px-2 py-0.5 rounded-lg text-[10px] font-black border" style="${tagTint(o.color)}">${esc(o.label)}</span>` : ''; }
-    if(f.type === 'rate') return `<span class="flex items-center gap-1 text-[10px] font-black text-slate-300" title="${ea(f.label)}">${fa('star', 'text-[9px] text-amber-500')}${fd(v)}</span>`;
+    if(f.type === 'rate') return `<span class="flex items-center gap-1 text-[10px] font-black text-slate-300" title="${ea(f.label)}">${fa('star', 'text-[9px] text-amber-500')}${esc(fd(v))}</span>`;
     if(f.type === 'check') return `<span class="flex items-center gap-1 text-[10px] font-bold text-emerald-400">${fa('check', 'text-[9px]')}${esc(f.label)}</span>`;
     if(f.type === 'number') return `<span class="text-[11px] font-black text-slate-300" title="${ea(f.label)}">${tlUnit(v, f)}</span>`;
     if(f.type === 'text') return `<span class="text-[11px] font-bold text-slate-400" dir="auto">${esc(v)}</span>`;
