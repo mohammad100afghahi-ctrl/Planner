@@ -66,6 +66,9 @@ const VAULT_FIELDS = {
   tags:                { key:'id', cols:['name'], state:'tags', label:'کارها' },
   tag_goals:           { key:'tag_id', cols:['reason'], state:'tagGoals', label:'کارها' },
   reminders:           { key:'id', cols:['title', 'note'], state:'reminders', label:'کارها' }, // the old یادآورها, before they became tasks
+  // ابزارها (sql/tools.sql): a tool's name and shape, and everything written in it. due_on and remind_at stay plain
+  tools:               { key:'id', cols:['name', 'config'], state:'tools', label:'ابزارها' },
+  tool_entries:        { key:'id', cols:['data'], state:'toolEntries', label:'ابزارها' },
   // تلویزیون: the birthday and the town (place_lat, place_lon and birth_date are text on the server since). The TV opens
   // them with the key it got from the phone (ui-tv.js, «کلید با QR»); sleep_from and sleep_to stay plain
   tv_settings:         { key:null, cols:['birth_date', 'place_name', 'place_lat', 'place_lon'], state:'tvSettings', label:'تلویزیون' },
@@ -90,6 +93,7 @@ const VAULT_PLAIN = {
   tasks: ['priority', 'difficulty', 'reminder_kind'], // kinds: the database checks them; send-push and the streak use reminder_kind
   recurring_templates: ['priority'],
   tags: ['color'], // #rrggbb
+  tools: ['remind_at'], // HH:MM
   reminders: ['kind'], // 'once' | 'deadline' | 'yearly' | 'always'
   tv_settings: ['sleep_from', 'sleep_to'], // no longer used (null); an older backup can still carry them
 };

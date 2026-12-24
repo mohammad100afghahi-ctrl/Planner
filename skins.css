@@ -21,7 +21,7 @@
 :root #app .rounded-3xl { border-radius: 16px; }
 /* هر ردیف کار، خرید، اشتراک، ایده… یه نوار زرشکی کنارش (سایهٔ داخلی، نه حاشیه، تا چیزی
    جابه‌جا نشه)؛ انجام‌شده‌ها خاکستری. !important چون قانون کلی سطح‌ها (بالا) دقیق‌تره. */
-:root #app :is(.task-item, .task-list-item, .repair-item, .purchase-item, .sub-card, .prompt-card, .win-card, .care-item, .archive-item, .tv-task) {
+:root #app :is(.task-item, .task-list-item, .repair-item, .purchase-item, .sub-card, .prompt-card, .win-card, .care-item, .archive-item, .tv-task, .tool-item) {
   box-shadow: inset -4px 0 0 rgb(var(--c-indigo-600)), inset 0 1px 0 rgb(255 255 255 / .05), 0 2px 0 rgb(0 0 0 / .45), 0 14px 26px -16px rgb(0 0 0 / .9) !important;
 }
 :root #app :is(.task-item, .archive-item, .care-item, .tv-task):is(.opacity-40, .opacity-50, .opacity-60) {

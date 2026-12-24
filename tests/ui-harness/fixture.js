@@ -160,9 +160,25 @@
     pi('p9', 'pr-shop', 'bug', 'new', 'سبد خرید بعد از رفرش خالی می‌شه'),
     pi('p10', 'pr-shop', 'idea', 'ai', 'فیلتر بر اساس قیمت'),
   ];
+  // «ابزارها» (ui-tools.js): made-up tools
+  const tool = (id, name, position, config) => ({ id, name, position, config:JSON.stringify(config), remind_at:null, created_at:at(-40, 9 + position) });
+  const op = (id, label, color) => ({ id, label, color });
+  const tools = [
+    tool('tl-water', 'لیوان آب', 0, { icon:'droplet', color:'#22c7dd', mode:'log', once:true, fields:[{ id:'n', type:'number', label:'آب', unit:'لیوان' }], views:['chart', 'month'], quick:{ field:'n', step:1 }, goal:{ period:'day', field:'n', target:8, dir:'min' }, stats:[] }),
+    tool('tl-books', 'کتاب‌ها', 1, { icon:'book', color:'#8b8cf0', mode:'list', fields:[{ id:'t', type:'text', label:'اسم کتاب' }, { id:'w', type:'text', label:'نویسنده' }, { id:'s', type:'choice', label:'وضعیت', options:[op('a', 'می‌خوام بخونم', '#c9c9d1'), op('b', 'دارم می‌خونم', '#ffb700'), op('c', 'خوندم', '#7fbf6a')] }, { id:'r', type:'rate', label:'امتیاز' }], views:['list', 'board'], stats:[] }),
+    tool('tl-plants', 'گل‌ها', 2, { icon:'seedling', color:'#7fbf6a', mode:'list', cycle:{ days:7 }, task:true, brief:true, fields:[{ id:'t', type:'text', label:'اسم گل' }, { id:'p', type:'choice', label:'جاش', options:[op('a', 'پذیرایی', '#22c7dd'), op('b', 'بالکن', '#ffb700')] }], views:['list'], stats:[] }),
+    tool('tl-sleep', 'خواب', 3, { icon:'moon', color:'#e06bb0', mode:'log', once:true, fields:[{ id:'h', type:'number', label:'خواب', unit:'ساعت', avg:true }, { id:'q', type:'rate', label:'کیفیت' }], views:['chart', 'month', 'list'], stats:[{ agg:'avg', field:'h', scope:'week' }, { agg:'avg', field:'h', scope:'month' }] }),
+  ];
+  const te = (id, tool_id, n, data) => ({ id, tool_id, due_on:null, created_at:at(n, 9), data:JSON.stringify(data) });
+  const tool_entries = [
+    ...[3, 7, 8, 5, 9, 6, 8, 4, 7, 8, 6, 5].map((n, i) => te('te-w' + i, 'tl-water', -i, { day:day(-i), v:{ n } })),
+    ...[7.5, 6, 8, 7, 5.5, 8.5, 7, 6.5, 7, 8].map((h, i) => te('te-s' + i, 'tl-sleep', -i, { day:day(-i), v:{ h, q:h > 7 ? 4 : 3 } })),
+    ...[['شازده کوچولو', 'اگزوپری', 'c', 5], ['بوف کور', 'صادق هدایت', 'b', null], ['Sapiens', 'Yuval Noah Harari', 'a', null], ['کلیدر', 'محمود دولت‌آبادی', 'a', null]].map(([t, w, s, r], i) => te('te-b' + i, 'tl-books', -9 + i, { v:{ t, w, s, r } })),
+    ...[['پتوس', 'a', 7, -7], ['کاکتوس', 'b', 30, -12], ['سانسوریا', 'a', 14, -16]].map(([t, p, every, last], i) => te('te-p' + i, 'tl-plants', -30 + i, { v:{ t, p }, every, last:day(last) })),
+  ];
   window.FIXTURE = {
     encouragement:'هر گام کوچک، بخشی از یک مسیر بزرگ است. تو از دیروزت بهتری.',
-    tables:{ tags, tasks, recurring_templates, tag_goals:[{ tag_id:T.design, weekly_minutes:600, reason:'به دلیل ددلاین پروژه مدار' }, { tag_id:T.en, weekly_minutes:300, reason:'برای حفظ زنجیره یادگیری' }],
+    tables:{ tools, tool_entries, tags, tasks, recurring_templates, tag_goals:[{ tag_id:T.design, weekly_minutes:600, reason:'به دلیل ددلاین پروژه مدار' }, { tag_id:T.en, weekly_minutes:300, reason:'برای حفظ زنجیره یادگیری' }],
       purchases, ideas, projects, project_items, subscriptions, reminders, prompts, wins, mother_care_items, mother_care:[mother_care],
       home_repairs, home_repair_parts, home_maintenance, english_settings:[english_settings], tv_settings:[{ birth_date:'1995-03-21', place_name:'تهران', place_lat:35.6944, place_lon:51.4215, sleep_from:null, sleep_to:null }], english_homework, english_chunks, english_practice, english_sessions, english_misses, backups, hooshavar_night, streak_settings:[] },
   };

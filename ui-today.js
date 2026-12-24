@@ -770,6 +770,9 @@ function briefSections({ quiet = true } = {}){
   const en = briefEnglishRow(today);
   if(en) day.push(en);
 
+  const own = toolBriefRows(); // «ابزارها» with «توی بریف» on
+  day.push(...own.today);
+
   // dated things, the most urgent first (send-push: reminders, renewals, upkeep)
   const dated = [
     ...(state.reminders || []).filter(r => reminderVisible(r) && r.kind !== 'always' && r.date)
@@ -778,6 +781,7 @@ function briefSections({ quiet = true } = {}){
       .map(s => ({ n:daysUntil(s.nextRenewal), icon:'credit-card', text: vaultHides('subscriptions') ? 'یه اشتراک' : esc(s.name), sub:subDueLabel(s).text, go:"navigateTo('subscriptions')" })),
     ...(state.homeMaint || []).filter(m => m.nextDue && daysUntil(m.nextDue) <= BRIEF_MAINT_DAYS)
       .map(m => ({ n:daysUntil(m.nextDue), icon:'screwdriver-wrench', text: vaultHides('home_maintenance') ? 'یه کار دوره‌ای خونه' : esc(m.title), sub:maintDueLabel(m), go:"navigateTo('repairs')" })),
+    ...own.dated,
   ].sort((a, b) => a.n - b.n).map(x => ({ ...x, tone: x.n <= 0 ? 'text-rose-400' : 'text-indigo-400', subTone: x.n <= 0 ? 'text-rose-400' : '' }));
   const urgent = (state.homeRepairs || []).filter(r => r.urgency === 'urgent' && r.status !== 'done');
   const repairsHidden = vaultHides('home_repairs'); // locked on this device: how many, not what

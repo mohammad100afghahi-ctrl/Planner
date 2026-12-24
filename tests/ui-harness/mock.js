@@ -268,6 +268,20 @@
   const realtime = [];
   window.__rtFire = (tbl, event, payload) => realtime.filter(h => h.table === tbl && h.event === event).forEach(h => h.cb(payload));
   function table(name){ return (window.FIXTURE.tables[name] || []); }
+  // keep=1: a preview the user plays with — what is written to these tables stays, also after a reload
+  const KEPT = ['tools', 'tool_entries', 'tasks'], KEEP_KEY = 'madar-preview-v1';
+  function keepWrite(name, op, payload, filters){
+    if(!KEPT.includes(name)) return;
+    const t = window.FIXTURE.tables, hit = r => filters.every(([k, v]) => Array.isArray(v) ? v.includes(r[k]) : r[k] === v);
+    if(op === 'insert') t[name] = [...(t[name] || []), ...[].concat(payload).map(p => ({ created_at:new Date().toISOString(), ...(name === 'tasks' ? { subtasks:[], task_tags:[] } : {}), ...p }))];
+    if(op === 'update') (t[name] || []).filter(hit).forEach(r => Object.assign(r, payload));
+    if(op === 'delete'){
+      const gone = t[name].filter(hit).map(r => r.id);
+      t[name] = t[name].filter(r => !hit(r));
+      if(name === 'tools') t.tool_entries = t.tool_entries.filter(r => !gone.includes(r.tool_id));
+    }
+    localStorage.setItem(KEEP_KEY, JSON.stringify(Object.fromEntries(KEPT.map(k => [k, t[k]]))));
+  }
   function chain(name){
     let op = 'select', payload = null, single = null; const filters = [];
     const q = {
@@ -288,6 +302,7 @@
           res = { data: single ? (rows[0] || null) : rows, error: null };
         } else {
           writes.push({ table:name, op, payload, filters });
+          if(opts.keep === '1') keepWrite(name, op, payload, filters);
           console.log('[mock write]', name, op, JSON.stringify(payload || filters).slice(0, 300));
           // update(…).select(): the rows it changed. __noMatch lists tables whose next update finds none (another device was first)
           const missed = op === 'update' && (window.__noMatch || []).includes(name);
@@ -424,12 +439,15 @@
   // ?view=…&edit=taskId&js=… open a given screen once the app has booted
   window.addEventListener('load', () => setTimeout(() => {
     if(!signedIn) return;
+    if(opts.keep === '1'){ window.enMaybeAskMisses = () => {}; state.enMissAsk = null; } // no made-up question in the user's way
     if(opts.view) state.view = opts.view;
     if(opts.edit) openTaskEditorEdit(opts.edit);
     if(opts.js) (0, eval)(opts.js);
     render();
   }, 400));
-  try{ localStorage.clear(); }catch(_e){}
+  if(opts.keep === '1'){
+    try{ const kept = JSON.parse(localStorage.getItem(KEEP_KEY) || 'null'); if(kept) Object.assign(window.FIXTURE.tables, kept); }catch(_e){}
+  } else try{ localStorage.clear(); }catch(_e){}
   // oldsnap: a stored login, so the page paints its device copy before the server answers
   if(opts.oldsnap === '1') try{ localStorage.setItem('sb-mock-auth', '{"mock":true}'); }catch(_e){}
 })();

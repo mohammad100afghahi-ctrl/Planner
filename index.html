@@ -411,6 +411,7 @@ window.addEventListener('unhandledrejection', e => noteError('promise', e.reason
 <script src="./ui-pages.js"></script>
 <script src="./ui-projects.js"></script>
 <script src="./ui-notes.js"></script>
+<script src="./ui-tools.js"></script>
 <script src="./ui-system.js"></script>
 <script src="./ui-security.js"></script>
 <script src="./ui-lock.js"></script>
@@ -611,7 +612,7 @@ window.addEventListener('offline', () => { lastSyncNetworkFailed = true; renderS
 setInterval(() => { if(outbox.length && navigator.onLine) goOnline(); }, 30000);
 
 /* ---------- offline snapshot of loaded data ---------- */
-const SNAPSHOT_KEYS = ['tags','tasks','recurringTemplates','tagGoals','purchases','ideas','projects','projectItems','subscriptions','reminders','prompts','wins','motherItems','motherSettings','homeRepairs','homeParts','homeMaint','englishSettings','englishHomework','englishChunks','englishPractice','englishSessions','englishMisses','tvSettings'];
+const SNAPSHOT_KEYS = ['tags','tasks','recurringTemplates','tagGoals','purchases','ideas','projects','projectItems','subscriptions','reminders','prompts','wins','motherItems','motherSettings','homeRepairs','homeParts','homeMaint','englishSettings','englishHomework','englishChunks','englishPractice','englishSessions','englishMisses','tvSettings','tools','toolEntries'];
 let dataLoaded = false; // state holds real data (server or snapshot), safe to snapshot
 let snapshotTimer = null;
 function scheduleSnapshot(){
@@ -888,6 +889,8 @@ function applyEmptyDefaults(){
   if(!state.projects) state.projects = [];
   if(!state.projectItems) state.projectItems = [];
   if(!state.subscriptions) state.subscriptions = [];
+  if(!state.tools) state.tools = [];
+  if(!state.toolEntries) state.toolEntries = [];
 }
 
 /* Every table is asked for at once — one round trip's wait instead of fourteen
@@ -917,7 +920,7 @@ async function loadAll(attempt){
   const writesBefore = restWriteSeq;
   // a query that throws instead of answering counts as a failed one, not a crash
   const ask = q => Promise.resolve(q).catch(error => ({ data:null, error }));
-  const [core, remindersRes, promptsRes, winsRes, motherRes, homeRes, englishRes, projectsRes, tvRes, streakRes, strong] = await Promise.all([
+  const [core, remindersRes, promptsRes, winsRes, motherRes, homeRes, englishRes, projectsRes, tvRes, streakRes, strong, toolsRes] = await Promise.all([
     Promise.all([
       sb.from('tags').select('*').order('created_at'),
       selectAllRows(() => sb.from('tasks')
@@ -957,6 +960,7 @@ async function loadAll(attempt){
     ask(sb.from('tv_settings').select('*').maybeSingle()),
     ask(sb.from('streak_settings').select('*').maybeSingle()),
     sessionStrong(),
+    loadToolRows(),
   ]);
   // the tables answered a weak session with no rows: not the user's data — keep the copy, ask for the code
   if(strong === false) return sessionNotStrong();
@@ -1064,6 +1068,7 @@ async function loadAll(attempt){
     if(!state.homeMaint) state.homeMaint = [];
   }
   applyProjectRows(projectsRes);
+  applyToolRows(toolsRes);
   try{
     if(tvRes.error) throw tvRes.error;
     state.tvSettings = tvRes.data ? tvSettingsFromRow(tvRes.data) : null;
@@ -1148,7 +1153,7 @@ function registerRealtimeSync(channel, table, handlers){
   return channel;
 }
 function realtimeFlags(){
-  return [remindersTableReady, promptsTableReady, winsTableReady, motherTableReady, homeTableReady, englishTableReady, projectsTableReady, tvSettingsTableReady, streakSettingsTableReady].join();
+  return [remindersTableReady, promptsTableReady, winsTableReady, motherTableReady, homeTableReady, englishTableReady, projectsTableReady, tvSettingsTableReady, streakSettingsTableReady, toolsTableReady].join();
 }
 function ensureRealtimeSync(){
   if(syncChannel && syncChannelFlags === realtimeFlags()) return;
@@ -1475,6 +1480,7 @@ function startRealtimeSync(){
     },
   });
 
+  if(toolsTableReady) registerToolsSync(channel);
   if(winsTableReady) registerRealtimeSync(channel, 'wins', {
     onInsert(row){
       if(state.wins.some(w => w.id === row.id)) return;
@@ -4134,6 +4140,7 @@ async function sendHomeJobToToday(kind, id){
 // what upkeep looked like before a task finished it, so un-ticking the task puts it back
 const maintBeforeTask = {};
 function syncHomeJobsFromTask(t){
+  tlTaskSync(t); // «ابزارها» (ui-tools.js)
   const r = (state.homeRepairs || []).find(x => x.taskId === t.id);
   if(r) setRepairDone(r, t.done);
   const m = (state.homeMaint || []).find(x => x.taskId === t.id);
@@ -5481,6 +5488,7 @@ const BACKUP_TABLE_LABELS = {
   english_sessions:'جلسه‌های تمرین انگلیسی', english_misses:'جواب‌های «دیروز کجا گیر کرد؟»',
   tv_settings:'تنظیمات تلویزیون',
   streak_settings:'تنظیمات زنجیره',
+  tools:'ابزارها', tool_entries:'ثبت‌های ابزارها',
 };
 const BACKUP_KIND_LABELS = { auto:'خودکار هفتگی', download:'دانلود دستی', 'pre-restore':'قبل از بازیابی' };
 const BACKUP_OVERDUE_DAYS = 30;
@@ -5612,6 +5620,7 @@ function currentBackupCounts(){
     english_settings: state.englishSettings ? 1 : 0, english_homework: n(state.englishHomework), english_chunks: n(state.englishChunks), english_practice: n(state.englishPractice), english_sessions: n(state.englishSessions), english_misses: n(state.englishMisses),
     tv_settings: state.tvSettings ? 1 : 0,
     streak_settings: state.streakSettings ? 1 : 0,
+    tools: n(state.tools), tool_entries: n(state.toolEntries),
     vault_keys: vault.row ? 1 : 0,
   };
 }

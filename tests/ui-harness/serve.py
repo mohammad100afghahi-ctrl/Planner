@@ -36,6 +36,12 @@ class H(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         u = urlsplit(self.path)
+        # MADAR_START=/app?… : what the bare address opens (a preview for the user, not the harness's own root)
+        if (u.path == '/' or (u.path == '/app' and not u.query)) and os.environ.get('MADAR_START'): # the app drops the query from its address, so a reload comes bare
+            self.send_response(302)
+            self.send_header('Location', os.environ['MADAR_START'])
+            self.send_header('Content-Length', '0')
+            return self.end_headers()
         if u.path == '/app':
             html = (ROOT / 'index.html').read_text()
             opts = {k: v[0] for k, v in parse_qs(u.query).items()}

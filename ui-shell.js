@@ -72,6 +72,7 @@ const IN_ANDROID_APP = /android/i.test(navigator.userAgent) && (window.matchMedi
 const NAV_GROUPS = [
   { label:'برنامه‌ریزی', items:[['today','امروز','calendar-day'], ['brief','بریف','sun'], ['tasks','تسک‌ها','list-check'], ['calendar','تقویم جلالی','calendar-days'], ['english','انگلیسی','language']] },
   { label:'محتوا', items:[['ideas','دفتر','book-open'], ['projects','پروژه‌ها','folder-open'], ['prompts','پرامپت‌ها','terminal']] },
+  { label:'ابزارهای من', items:[['tools','ابزارها','shapes']], more:() => toolsNavItems() },
   { label:'مالی', items:[['purchases','خریدها','cart-shopping'], ['subscriptions','اشتراک‌ها','credit-card']] },
   { label:'شخصی', items:[['wins','تونستم','trophy'], ['mother','مادر','heart'], ['repairs','تعمیرات','hammer'], ['hooshavar','هوشاور','seedling'], ...(IN_ANDROID_APP ? [['lock','قفل','lock']] : [])] },
   { label:'سیستم', items:[['settings','تنظیمات','gear'], ['archive','آرشیو','box-archive']] },
@@ -113,14 +114,14 @@ function renderSidebar(){
               <p class="text-[10px] font-black text-slate-600 mb-3 px-4 uppercase tracking-widest">${g.label}</p>
               <div class="space-y-1">
                 ${g.items.map(([id, label, ic]) => {
-                  const on = state.view === id;
+                  const on = state.view === id && !(id === 'tools' && state.tlOpen);
                   const [act, tint] = NAV_ACTIVE[id] || ['bg-indigo-500/10 text-indigo-400 border-indigo-500/20', NAV_ICON_TINT.has(id) ? 'text-indigo-500' : ''];
-                  return `<button type="button" onclick="navigateTo('${id}')" ${on ? 'aria-current="page"' : ''}
+                  return `<button type="button" onclick="${id === 'tools' ? 'state.tlOpen=null; ' : ''}navigateTo('${id}')" ${on ? 'aria-current="page"' : ''}
                     class="w-full flex items-center gap-3 px-4 py-2 ${on ? `${act} rounded-xl font-bold transition-all border` : 'text-slate-400 hover:bg-slate-900 hover:text-white rounded-xl transition-all'}">
                     ${fa(ic, `w-5 text-center ${on ? tint : ''}`)}
                     <span class="text-sm">${label}</span>${navBadge(id)}
                   </button>`;
-                }).join('')}
+                }).join('')}${g.more ? g.more() : ''}
               </div>
             </div>`).join('')}
         </nav>
@@ -730,7 +731,7 @@ const DESKTOP_VIEWS = {
   purchases:() => renderPurchasesDesktop(), subscriptions:() => renderSubscriptionsDesktop(), wins:() => renderWinsDesktop(),
   mother:() => renderMotherDesktop(), repairs:() => renderRepairsDesktop(), settings:() => renderSettingsDesktop(),
   archive:() => renderArchiveDesktop(), hooshavar:() => renderHooshavarDesktop(),
-  lock:() => renderLockDesktop(),
+  lock:() => renderLockDesktop(), tools:() => renderToolsDesktop(),
 };
 const MOBILE_VIEWS = {
   today:() => renderTodayMobile(), brief:() => renderBriefMobile(), tasks:() => renderTasksMobile(), calendar:() => renderCalendarMobile(),
@@ -738,7 +739,7 @@ const MOBILE_VIEWS = {
   purchases:() => renderPurchasesMobile(), subscriptions:() => renderSubscriptionsMobile(), wins:() => renderWinsMobile(),
   mother:() => renderMotherMobile(), repairs:() => renderRepairsMobile(), settings:() => renderSettingsMobile(),
   archive:() => renderArchiveMobile(), hooshavar:() => renderHooshavarMobile(),
-  lock:() => renderLockMobile(),
+  lock:() => renderLockMobile(), tools:() => renderToolsMobile(),
 };
 function renderOverlays(){
   const desk = isDesk();
@@ -770,6 +771,7 @@ function renderOverlays(){
     state.streakPanel ? renderStreakPanel() : '',
     state.winSos && !vaultHides('wins') ? renderWinSos() : '',
     hooshavarOverlays(),
+    toolOverlays(),
     lockOverlays(),
     !desk && state.moreMenuOpen ? renderMoreMenu() : '',
     state.undoToast ? renderUndoToast() : '',
