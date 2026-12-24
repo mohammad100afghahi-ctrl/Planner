@@ -3,7 +3,7 @@
 body { font-family: 'Vazirmatn', sans-serif; background-color: rgb(var(--page)); -webkit-tap-highlight-color: transparent; }
 /* real titles can be one long unbroken word (a URL, an English term); let them wrap instead of widening the page */
 #app :is(h1, h2, h3, h4, p) { overflow-wrap: anywhere; }
-.custom-scrollbar::-webkit-scrollbar { width: 4px; }
+.custom-scrollbar::-webkit-scrollbar { width: 4px; height: 4px; }
 .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background: rgb(var(--b-slate-800)); border-radius: 10px; }
 .no-scrollbar::-webkit-scrollbar { display: none; }

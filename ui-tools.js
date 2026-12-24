@@ -44,6 +44,8 @@ function tlNum(n){
   const [a, b] = String(Math.round(Math.abs(n) * 10) / 10).split('.');
   return (n < 0 ? '−' : '') + fd(a.replace(/\B(?=(\d{3})+(?!\d))/g, '٬') + (b ? '٫' + b : ''));
 }
+// a calendar day is about 36px wide: big sums are cut to thousands (ه) and millions (م); the day's own list has the full number
+const tlShort = n => n >= 999500 ? `${tlNum(Math.round(n / 1e5) / 10)}\u202fم` : n >= 10000 ? `${fd(Math.round(n / 1000))}\u202fه` : tlNum(n >= 100 ? Math.round(n) : Math.round(n * 10) / 10);
 const tlUnit = (n, f) => `${tlNum(n)}${f && f.unit ? ' ' + esc(f.unit) : ''}`;
 function tlDayName(key){
   const n = daysUntil(key);
@@ -91,7 +93,7 @@ function tlDue(tool, e){
   if(tool.cfg.cycle && e.every) out.push({ day:tlNextDue(e), lead:0, cycle:true });
   tlOfType(tool.cfg, 'date').forEach(f => { if(f.lead != null && e.v[f.id]) out.push({ day:e.v[f.id], lead:f.lead, field:f.id }); });
   if(!out.length) return null;
-  return out.map(d => ({ ...d, n:daysUntil(d.day) })).sort((a, b) => a.n - b.n)[0];
+  return out.map(d => ({ ...d, n:daysUntil(d.day) })).sort((a, b) => (a.n - a.lead) - (b.n - b.lead))[0];
 }
 const tlIsDue = d => !!d && d.n <= d.lead;
 const tlDueText = d => d.n < 0 ? `${fd(-d.n)} روز گذشته` : d.n === 0 ? 'امروز' : d.n === 1 ? 'فردا' : `${fd(d.n)} روز دیگه`;
@@ -179,13 +181,30 @@ function toolEntryFromRow(r){
   // a value is a line of text, a number or a tick; nothing else is ever drawn
   Object.entries(d.v || {}).forEach(([k, x]) => { if(tlSafeId(k) && ['string', 'number', 'boolean'].includes(typeof x)) v[k] = x; });
   return { id:r.id, toolId:r.tool_id, createdAt:r.created_at, v, day:tlSafeDay(d.day), done:!!d.done, doneDay:tlSafeDay(d.doneDay),
-    every:Math.round(tlSafeNum(d.every, 0)) || null, last:tlSafeDay(d.last), past:(Array.isArray(d.past) ? d.past : []).filter(tlSafeDay), taskId:d.taskId || null };
+    every:Math.round(tlSafeNum(d.every, 0)) || null, last:tlSafeDay(d.last), past:(Array.isArray(d.past) ? d.past : []).filter(tlSafeDay), taskId:d.taskId || null, onDay:tlSafeDay(r.on_day) };
 }
-const toolRow = t => ({ name:t.name, config:JSON.stringify(t.cfg), position:t.position, remind_at:t.cfg.remind || null });
+// kind, brief, remind_at and an entry's on_day are all the server may know (send-push/tools-today.ts): when, never what
+const toolRow = t => ({ name:t.name, config:JSON.stringify(t.cfg), position:t.position, remind_at:t.cfg.remind || null, kind:t.cfg.mode, brief:!!t.cfg.brief });
+// a list: the day the entry's turn starts; a log: its day, once it counts as kept
+function tlOnDay(tool, e){
+  if(!tool) return null;
+  if(tool.cfg.mode === 'log') return e.day && tlDayKept(tool, [e], e.day) ? e.day : null;
+  const due = tlDue(tool, e);
+  return due ? addDaysKey(due.day, -due.lead) : null;
+}
 function toolEntryRow(e){
-  const { v, day, done, doneDay, every, last, past, taskId } = e, tool = tlTool(e.toolId), due = tool && tlDue(tool, e);
-  // due_on: the one thing the server may know, so the morning notice can count what is waiting
-  return { data:JSON.stringify({ v, day, done, doneDay, every, last, past, taskId }), due_on: due ? addDaysKey(due.day, -due.lead) : null };
+  const { v, day, done, doneDay, every, last, past, taskId } = e;
+  e.onDay = tlOnDay(tlTool(e.toolId), e);
+  return { data:JSON.stringify({ v, day, done, doneDay, every, last, past, taskId }), on_day:e.onDay };
+}
+// a tool's new shape can move the day its old entries wait for
+function tlOnDaySync(tool){
+  tlEntriesOf(tool.id).forEach(e => {
+    const on_day = tlOnDay(tool, e), was = e.onDay || null;
+    if(on_day === was) return;
+    e.onDay = on_day;
+    tlSend(() => sb.from('tool_entries').update({ on_day }).eq('id', e.id), () => { const x = tlEntry(e.id); if(x) x.onDay = was; });
+  });
 }
 function loadToolRows(){
   const ask = q => Promise.resolve(q).catch(error => ({ data:null, error }));
@@ -403,7 +422,7 @@ function tlCalBox(which){
   return renderPickCalendar({ jy:c.jy, jm:c.jm, date: which === 'day' ? ed.day : which === 'last' ? ed.last : ed.v[which], prev:'tlCalPrev', next:'tlCalNext', pick:'tlCalPick' });
 }
 function tlStars(n, onclickFor, size = 'text-xl'){
-  return `<div class="flex items-center gap-1">${[1, 2, 3, 4, 5].map(i => onclickFor
+  return `<div class="flex items-center gap-1 ${onclickFor ? '-mr-2' : ''}">${[1, 2, 3, 4, 5].map(i => onclickFor
     ? `<button type="button" onclick="${onclickFor(i)}" aria-label="${fd(i)} از ۵" class="w-10 h-10 flex items-center justify-center ${i <= n ? 'text-amber-500' : 'text-slate-700'}">${fa('star', size)}</button>`
     : fa('star', `${size} ${i <= n ? 'text-amber-500' : 'text-slate-700'}`)).join('')}</div>`;
 }
@@ -431,14 +450,14 @@ function renderToolEntryDialog(){
       ? toggleRow(esc(f.label), '', !!ed.v[f.id], `tlEdSet('${f.id}', ${!ed.v[f.id]}, true)`)
       : field(esc(f.label), tlInput(f, ed.v[f.id]))).join('')}
     ${tool.cfg.cycle ? field('هر چند روز یه بار', tlStepper(ed.every || 7, 1, 730, 'tlEdEvery', 'روز')) + field('آخرین بار', `<div class="flex gap-2">${tlPickBtn(ed.last ? tlDayName(ed.last) : 'هنوز نه', ed.last, ed.cal && ed.cal.which === 'last', "tlCalToggle('last')")}</div>${tlCalBox('last')}`) : ''}`;
-  return renderDialog({ title: ed.id ? 'ویرایش' : `${esc(tool.name)}: ثبت تازه`, wide:true, onClose:'closeToolEntry()', body,
-    footer: `${dlgPrimary('ذخیره', 'saveToolEntry()')}${ed.id ? `<button type="button" onclick="tlDeleteEntry('${ed.id}')" aria-label="حذف" class="w-12 h-10 flex items-center justify-center text-rose-500 bg-rose-500/10 rounded-xl border border-rose-500/20">${fa('trash-can', 'text-xs')}</button>` : ''}` });
+  return renderDialog({ title: ed.id ? 'ویرایش' : `${esc(tool.name)}: ثبت تازه`, wide:true, line:true, onClose:'closeToolEntry()', body,
+    footer: `${dlgPrimary('ذخیره', 'saveToolEntry()')}${ed.id ? `<button type="button" onclick="tlDeleteEntry('${ed.id}')" aria-label="حذف" class="w-12 shrink-0 self-stretch flex items-center justify-center text-rose-500 bg-rose-500/10 rounded-xl border border-rose-500/20">${fa('trash-can', 'text-xs')}</button>` : ''}` });
 }
 function tlEdEvery(n){ state.tlEd.every = n; render(); }
 function tlStepper(n, min, max, fn, unit){
   const b = (ic, to, label) => `<button type="button" onclick="${fn}(${Math.min(max, Math.max(min, to))})" aria-label="${label}" class="w-11 h-11 flex items-center justify-center bg-slate-800 text-slate-300 rounded-xl border border-slate-700">${fa(ic, 'text-xs')}</button>`;
-  return `<div class="flex items-center gap-3">${b('minus', n - 1, 'کمتر')}<span class="min-w-[70px] text-center text-sm font-black text-white">${fd(n)} ${unit}</span>${b('plus', n + 1, 'بیشتر')}
-    <span class="flex gap-1.5 flex-wrap">${[7, 14, 30, 90].filter(x => x !== n && x <= max).map(x => choiceChip(fd(x), false, `${fn}(${x})`)).join('')}</span></div>`;
+  return `<div class="space-y-3"><div class="flex items-center gap-3">${b('minus', n - 1, 'کمتر')}<span class="min-w-[70px] text-center text-sm font-black text-white">${fd(n)} ${unit}</span>${b('plus', n + 1, 'بیشتر')}</div>
+    <div class="flex gap-1.5 flex-wrap">${[7, 14, 30, 90].filter(x => x <= max).map(x => choiceChip(fd(x), x === n, `${fn}(${x})`)).join('')}</div></div>`;
 }
 /* a time goes through the settings' own 24-hour dialog (ui-system.js, TIME_FIELDS) */
 function tlTime(kind, fid){
@@ -467,8 +486,8 @@ function tlGoalBar(tool, entries){
 function tlStatTiles(tool, entries){
   const list = tool.cfg.stats;
   if(!list.length) return '';
-  return `<div class="grid ${list.length > 1 ? 'grid-cols-2' : 'grid-cols-1'} gap-3">${list.map(s => { const x = tlStat(tool, entries, s);
-    return `<div class="${TL_CARD} p-4 min-w-0"><p class="text-lg font-black text-white truncate">${x.text}</p><p class="text-[10px] font-bold text-slate-500 mt-1 truncate">${x.label}</p></div>`; }).join('')}</div>`;
+  return `<div class="grid ${list.length > 1 ? 'grid-cols-2' : 'grid-cols-1'} gap-3">${list.map((s, i) => { const x = tlStat(tool, entries, s);
+    return `<div class="${TL_CARD} p-4 min-w-0 ${list.length > 1 && list.length % 2 && i === list.length - 1 ? 'col-span-2' : ''}"><p class="text-lg font-black text-white truncate">${x.text}</p><p class="text-[10px] font-bold text-slate-500 mt-1 leading-relaxed">${x.label}</p></div>`; }).join('')}</div>`;
 }
 function tlQuickCard(tool, entries){
   const q = tool.cfg.quick, f = q && tlField(tool.cfg, q.field);
@@ -488,40 +507,43 @@ function tlQuickCard(tool, entries){
 function tlMeta(tool, e, skip = []){
   return tlFields(tool.cfg).filter(f => !skip.includes(f.id) && f.type !== 'long' && tlHas(e.v[f.id])).map(f => {
     const v = e.v[f.id];
-    if(f.type === 'choice'){ const o = (f.options || []).find(x => x.id === v); return o ? `<span class="px-2 py-0.5 rounded-lg text-[10px] font-black border" style="${tagTint(o.color)}">${esc(o.label)}</span>` : ''; }
-    if(f.type === 'rate') return `<span class="flex items-center gap-1 text-[10px] font-black text-slate-300" title="${ea(f.label)}">${fa('star', 'text-[9px] text-amber-500')}${esc(fd(v))}</span>`;
-    if(f.type === 'check') return `<span class="flex items-center gap-1 text-[10px] font-bold text-emerald-400">${fa('check', 'text-[9px]')}${esc(f.label)}</span>`;
-    if(f.type === 'number') return `<span class="text-[11px] font-black text-slate-300" title="${ea(f.label)}">${tlUnit(v, f)}</span>`;
-    if(f.type === 'text') return `<span class="text-[11px] font-bold text-slate-400" dir="auto">${esc(v)}</span>`;
-    return `<span class="flex items-center gap-1 text-[10px] font-bold text-slate-500">${fa(TL_TYPES[f.type][1], 'text-[9px]')}${esc(tlWords(f, v))}</span>`;
+    if(f.type === 'choice'){ const o = (f.options || []).find(x => x.id === v); return o ? `<span class="h-6 inline-flex items-center px-2 rounded-lg text-[10px] font-black border" style="${tagTint(o.color)}">${esc(o.label)}</span>` : ''; }
+    if(f.type === 'rate') return `<span class="h-6 inline-flex items-center gap-1 text-[11px] font-black text-slate-300" title="${ea(f.label)}">${fa('star', 'text-[9px] text-amber-500')}${esc(fd(v))}</span>`;
+    if(f.type === 'check') return `<span class="h-6 inline-flex items-center gap-1 text-[11px] font-bold text-emerald-400">${fa('check', 'text-[9px]')}${esc(f.label)}</span>`;
+    if(f.type === 'number') return `<span class="h-6 inline-flex items-center text-[11px] font-black text-slate-300" title="${ea(f.label)}">${f.unit ? '' : esc(f.label) + ' '}${tlUnit(v, f)}</span>`;
+    if(f.type === 'text') return `<span class="min-w-0 text-[11px] leading-6 font-bold text-slate-400 break-words" dir="auto">${esc(v)}</span>`;
+    return `<span class="h-6 inline-flex items-center gap-1 text-[11px] font-bold text-slate-500">${fa(TL_TYPES[f.type][1], 'text-[9px]')}${esc(tlWords(f, v))}</span>`;
   }).join('');
 }
-const tlNote = (tool, e) => tlOfType(tool.cfg, 'long').filter(f => tlHas(e.v[f.id])).map(f => `<p class="text-[11px] text-slate-500 leading-relaxed line-clamp-2 mt-2" dir="auto">${esc(e.v[f.id])}</p>`).join('');
+const tlNote = (tool, e) => tlOfType(tool.cfg, 'long').filter(f => tlHas(e.v[f.id])).map(f => `<p class="text-right text-[11px] text-slate-500 leading-relaxed line-clamp-2 mt-1.5" dir="auto">${esc(e.v[f.id])}</p>`).join('');
 const tlOpen = (tool, e) => `role="button" tabindex="0" onclick="openToolEntry('${tool.id}', '${e.id}')" onkeydown="if(event.target===this && event.key==='Enter') openToolEntry('${tool.id}', '${e.id}')"`;
 const tlMini = (ic, label, onclick, cls = 'bg-slate-800 text-slate-400 border-slate-700') => `<button type="button" onclick="event.stopPropagation(); ${onclick}" aria-label="${label}" title="${label}" class="w-10 h-10 flex items-center justify-center rounded-xl border shrink-0 ${cls}">${fa(ic, 'text-xs')}</button>`;
-function tlItemCard(tool, e, { board } = {}){
+// the tick and the title share the card's first line (24px each), so they stay level however long the card grows
+function tlItemCard(tool, e, { board, foot = '' } = {}){
   const cfg = tool.cfg, tf = tlTitleField(cfg, e), due = tlDue(tool, e), hot = tlIsDue(due), task = linkedOpenTask(e.taskId);
   const skip = [tf && tf.id, board, due && due.field].filter(Boolean); // the due label already says that date
+  const acts = `${cfg.task && !e.done ? tlMini(task ? 'calendar-check' : 'calendar-plus', task ? 'توی امروزه' : 'بفرست به امروز', `tlToToday('${e.id}')`, task ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' : undefined) : ''}${cfg.cycle ? tlMini('check', 'انجام شد', `tlCycleDone('${e.id}')`, hot ? 'bg-indigo-600 text-white border-indigo-500/20' : undefined) : ''}`;
   return `
     <div ${tlOpen(tool, e)} class="tool-item ${TL_CARD} p-4 cursor-pointer ${e.done ? 'opacity-60' : ''}">
-      <div class="flex items-center gap-3">
+      <div class="flex items-start gap-3">
         ${cfg.done ? `<button type="button" onclick="event.stopPropagation(); tlToggleDone('${e.id}')" aria-pressed="${e.done}" aria-label="${e.done ? 'باز کردن دوباره' : 'انجام شد'}" class="w-10 h-10 -m-2 flex items-center justify-center shrink-0"><span class="w-6 h-6 rounded-full border-2 flex items-center justify-center ${e.done ? 'bg-emerald-500 border-emerald-500 text-slate-950' : 'border-slate-600'}">${e.done ? fa('check', 'text-[10px]') : ''}</span></button>` : ''}
         <div class="flex-1 min-w-0 ${cfg.done ? 'mr-1' : ''}">
-          <p class="text-sm font-black ${e.done ? 'text-slate-500 line-through' : 'text-slate-200'} leading-relaxed" dir="auto">${esc(tlTitle(tool, e))}</p>
-          <div class="flex items-center gap-x-3 gap-y-1.5 flex-wrap mt-1.5 empty:hidden">${due ? `<span class="flex items-center gap-1 text-[10px] font-black ${hot ? 'text-rose-400' : 'text-slate-400'}">${fa(due.cycle ? 'arrows-rotate' : 'bell', 'text-[9px]')}${tlDueText(due)}</span>` : ''}${tf ? tlMeta(tool, e, skip) : ''}</div>
+          <p class="text-right text-sm leading-6 font-black ${e.done ? 'text-slate-500 line-through' : 'text-slate-200'} break-words" dir="auto">${esc(tlTitle(tool, e))}</p>
+          <div class="flex items-start gap-x-3 gap-y-1 flex-wrap mt-1 empty:hidden">${due ? `<span class="h-6 inline-flex items-center gap-1 text-[11px] font-black ${hot ? 'text-rose-400' : 'text-slate-400'}">${fa(due.cycle ? 'arrows-rotate' : 'bell', 'text-[9px]')}${tlDueText(due)}</span>` : ''}${tf ? tlMeta(tool, e, skip) : ''}</div>
           ${tlNote(tool, e)}
         </div>
-        ${cfg.task && !e.done ? tlMini(task ? 'calendar-check' : 'calendar-plus', task ? 'توی امروزه' : 'بفرست به امروز', `tlToToday('${e.id}')`, task ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' : undefined) : ''}
-        ${cfg.cycle ? tlMini('check', 'انجام شد', `tlCycleDone('${e.id}')`, hot ? 'bg-indigo-600 text-white border-indigo-500/20' : undefined) : ''}
+        ${acts && !board ? `<div class="flex gap-2 self-center shrink-0">${acts}</div>` : ''}
       </div>
+      ${board && (acts || foot) ? `<div class="flex items-center gap-2 mt-3">${acts}${foot}</div>` : ''}
     </div>`;
 }
-function tlLogRow(tool, e){
+function tlLogRow(tool, e, foot = ''){
   const tf = tlTitleField(tool.cfg, e);
   return `
     <div ${tlOpen(tool, e)} class="tool-item ${TL_CARD} px-4 py-3 cursor-pointer">
-      ${tf ? `<p class="text-xs font-black text-slate-200 leading-relaxed mb-1" dir="auto">${esc(e.v[tf.id])}</p>` : ''}
-      <div class="flex items-center gap-x-3 gap-y-1.5 flex-wrap">${tlMeta(tool, e, tf ? [tf.id] : []) || (tf ? '' : '<span class="text-[11px] text-slate-600">خالی</span>')}</div>${tlNote(tool, e)}
+      ${tf ? `<p class="text-right text-xs leading-6 font-black text-slate-200 break-words" dir="auto">${esc(e.v[tf.id])}</p>` : ''}
+      <div class="flex items-start gap-x-3 gap-y-1 flex-wrap ${tf ? 'mt-1' : ''} empty:hidden">${tlMeta(tool, e, tf ? [tf.id] : []) || (tf ? '' : '<span class="h-6 inline-flex items-center text-[11px] text-slate-600">خالی</span>')}</div>${tlNote(tool, e)}
+      ${foot ? `<div class="flex items-center mt-3">${foot}</div>` : ''}
     </div>`;
 }
 /* filters and order: kept per tool while the page is open */
@@ -540,16 +562,15 @@ function tlListView(tool, entries, pv){
   const q = ui.q.trim().toLowerCase(), on = used.find(o => o.id === ui.opt);
   const hit = e => (!on || e.v[on.f] === on.id) && (!q || tlFields(tool.cfg).some(f => tlHas(e.v[f.id]) && tlWords(f, e.v[f.id]).toLowerCase().includes(q)));
   const shown = entries.filter(hit), sorts = tlSorts(tool), sort = sorts[ui.sort % sorts.length];
+  const chips = used.length > 1 ? used.map(o => `<button type="button" onclick="tlSetUi('${id}', { opt:${ui.opt === o.id ? 'null' : `'${o.id}'`} })" aria-pressed="${ui.opt === o.id}" class="h-8 px-3 shrink-0 rounded-lg text-[10px] font-black border ${ui.opt === o.id ? '' : 'bg-slate-800 text-slate-500 border-slate-700'}" ${ui.opt === o.id ? `style="${tagTint(o.color, '33', '66')}"` : ''}>${esc(o.label)}</button>`).join('') : '';
+  const order = tool.cfg.mode === 'list' ? `<button type="button" onclick="tlSetUi('${id}', { sort:${(ui.sort + 1) % sorts.length} })" class="mr-auto h-8 shrink-0 flex items-center gap-1.5 text-[10px] font-black text-slate-400">${fa('arrow-down-wide-short', 'text-[10px]')}${esc(sort[0])}</button>` : '';
   const tools = pv || entries.length < 4 ? '' : `
-    <div class="flex items-center gap-2 flex-wrap">
-      ${entries.length > 8 ? `<input id="tl-search" type="search" dir="auto" placeholder="جست‌وجو" value="${ea(ui.q)}" oninput="tlSetUi('${id}', { q:this.value })" class="flex-1 min-w-[130px] bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none">` : ''}
-      ${used.length > 1 ? used.map(o => `<button type="button" onclick="tlSetUi('${id}', { opt:${ui.opt === o.id ? 'null' : `'${o.id}'`} })" aria-pressed="${ui.opt === o.id}" class="px-2 py-1.5 rounded-lg text-[10px] font-black border ${ui.opt === o.id ? '' : 'bg-slate-800 text-slate-500 border-slate-700'}" ${ui.opt === o.id ? `style="${tagTint(o.color, '33', '66')}"` : ''}>${esc(o.label)}</button>`).join('') : ''}
-      ${tool.cfg.mode === 'list' ? `<button type="button" onclick="tlSetUi('${id}', { sort:${(ui.sort + 1) % sorts.length} })" class="mr-auto flex items-center gap-1.5 px-2 py-1.5 text-[10px] font-black text-slate-400">${fa('arrow-down-wide-short', 'text-[10px]')}${esc(sort[0])}</button>` : ''}
-    </div>`;
+    ${entries.length > 8 ? `<input id="tl-search" type="search" dir="auto" placeholder="جست‌وجو" value="${ea(ui.q)}" oninput="tlSetUi('${id}', { q:this.value })" class="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-xs text-slate-200 focus:outline-none">` : ''}
+    ${chips || order ? `<div class="flex items-center gap-3">${chips ? `<div class="flex-1 min-w-0 flex gap-2 overflow-x-auto no-scrollbar pb-0.5" data-scroll="tl-chips">${chips}</div>` : ''}${order}</div>` : ''}`;
   if(tool.cfg.mode === 'log'){
     const days = [...new Set(shown.map(e => e.day))].sort().reverse(), cut = days.slice(0, pv ? 4 : ui.more * 30);
     return `<div class="space-y-4">${tools}${!cut.length ? emptyNote(entries.length ? 'با این فیلتر چیزی نیست' : 'هنوز چیزی ثبت نشده', tlIcon(tool.cfg.icon)) : cut.map(d => `
-      <div class="flex items-start gap-3"><p class="w-16 shrink-0 text-[10px] font-black text-slate-500 pt-3.5">${tlDayName(d)}</p><div class="flex-1 min-w-0 space-y-2">${shown.filter(e => e.day === d).map(e => tlLogRow(tool, e)).join('')}</div></div>`).join('')}
+      <div class="flex items-start gap-3"><p class="w-16 shrink-0 text-[11px] leading-6 font-black text-slate-500 pt-[13px]">${tlDayName(d)}</p><div class="flex-1 min-w-0 space-y-2">${shown.filter(e => e.day === d).map(e => tlLogRow(tool, e)).join('')}</div></div>`).join('')}
       ${days.length > cut.length && !pv ? `<button type="button" onclick="tlSetUi('${id}', { more:${ui.more + 1} })" class="w-full py-3 text-[11px] font-black text-slate-500">روزهای قبل‌تر</button>` : ''}</div>`;
   }
   const open = shown.filter(e => !e.done).sort(sort[1]), done = shown.filter(e => e.done).sort((a, b) => String(b.doneDay).localeCompare(String(a.doneDay)));
@@ -564,19 +585,19 @@ function tlListView(tool, entries, pv){
 function tlBoardView(tool, entries, pv){
   const f = tlOfType(tool.cfg, 'choice')[0];
   const cols = [...tlOpts(f), ...(entries.some(e => !tlOpts(f).some(o => o.id === e.v[f.id])) ? [{ id:'', label:'بدون انتخاب', color:'#c9c9d1' }] : [])];
-  return `<div class="flex gap-3 overflow-x-auto custom-scrollbar pb-3 snap-x" data-scroll="tl-board">${cols.map(o => {
+  return `<div class="flex items-start gap-3 overflow-x-auto custom-scrollbar pb-4 snap-x" data-scroll="tl-board">${cols.map(o => {
     const rows = entries.filter(e => o.id ? e.v[f.id] === o.id : !tlOpts(f).some(x => x.id === e.v[f.id])).sort((a, b) => a.done - b.done);
-    return `<section class="w-64 shrink-0 snap-start space-y-3">
-      <div class="flex items-center gap-2 px-1"><span class="w-2 h-2 rounded-full" style="background-color:${tlColor(o.color)}"></span><h3 class="text-xs font-black text-white">${esc(o.label)}</h3><span class="text-[10px] font-bold text-slate-500">${fd(rows.length)}</span>
-        ${o.id && !pv ? `<button type="button" onclick="openToolEntry('${tool.id}', null, { v:{ '${f.id}':'${o.id}' } })" aria-label="اضافه به ${ea(o.label)}" class="mr-auto w-9 h-9 flex items-center justify-center text-slate-500">${fa('plus', 'text-xs')}</button>` : ''}</div>
-      ${rows.map(e => `${tlItemOrRow(tool, e, f.id)}`).join('') || `<div class="border border-dashed border-slate-800 rounded-2xl py-6 text-center text-[10px] font-bold text-slate-600">خالی</div>`}
+    return `<section class="flex-1 min-w-[240px] snap-start space-y-3">
+      <div class="h-10 flex items-center gap-2 px-1"><span class="w-2 h-2 rounded-full shrink-0" style="background-color:${tlColor(o.color)}"></span><h3 class="text-xs font-black text-white truncate">${esc(o.label)}</h3><span class="text-[11px] font-bold text-slate-500">${fd(rows.length)}</span>
+        ${o.id && !pv ? `<button type="button" onclick="openToolEntry('${tool.id}', null, { v:{ '${f.id}':'${o.id}' } })" aria-label="اضافه به ${ea(o.label)}" class="mr-auto -ml-1 w-10 h-10 shrink-0 flex items-center justify-center text-slate-500">${fa('plus', 'text-xs')}</button>` : ''}</div>
+      ${rows.map(e => tlItemOrRow(tool, e, f.id)).join('') || `<div class="border border-dashed border-slate-800 rounded-2xl py-6 text-center text-[10px] font-bold text-slate-600">خالی</div>`}
     </section>`; }).join('')}</div>`;
 }
 // on the board a card also carries «next column», so it can be moved without a drag
 function tlItemOrRow(tool, e, fid){
-  const opts = tlOpts(tlField(tool.cfg, fid)), i = opts.findIndex(o => o.id === e.v[fid]), next = opts[i + 1];
-  const card = tool.cfg.mode === 'log' ? tlLogRow(tool, e) : tlItemCard(tool, e, { board:fid });
-  return `<div>${card}${next ? `<button type="button" onclick="tlMoveTo('${e.id}', '${fid}', '${next.id}')" class="w-full py-2 text-[10px] font-black text-slate-500 flex items-center justify-center gap-1.5">${esc(next.label)}${fa('arrow-left', 'text-[9px]')}</button>` : ''}</div>`;
+  const opts = tlOpts(tlField(tool.cfg, fid)), next = opts[opts.findIndex(o => o.id === e.v[fid]) + 1];
+  const foot = next ? `<button type="button" onclick="event.stopPropagation(); tlMoveTo('${e.id}', '${fid}', '${next.id}')" aria-label="ببر به ${ea(next.label)}" class="mr-auto h-10 -my-2 min-w-0 flex items-center gap-1.5 text-[11px] font-black text-slate-400"><span class="truncate">${esc(next.label)}</span>${fa('arrow-left', 'text-[9px]')}</button>` : '';
+  return tool.cfg.mode === 'log' ? tlLogRow(tool, e, foot) : tlItemCard(tool, e, { board:fid, foot });
 }
 function tlMoveTo(id, fid, opt){
   const e = tlEntry(id);
@@ -613,18 +634,19 @@ function tlMonthView(tool, entries, pv){
     const kept = rows.length && tool.cfg.mode === 'log' && !f && ticks.length ? tlDayKept(tool, entries, key) : rows.length > 0;
     return { key, d:i + 1, rows, kept, n: f && rows.length ? tlAgg(tlMeasureAgg(f), f.id, rows) : null };
   });
-  const top = Math.max(1, ...days.map(x => x.n || 0));
+  const top = Math.max(1, ...days.map(x => x.n || 0)), many = x => x.n == null && x.rows.length > 1 && !ticks.length;
+  const two = days.some(x => x.n != null || many(x)); // one day with a number under it: every day keeps that second line, so the dates stay level
   const nav = (ic, n, label) => pv ? '<span class="w-10"></span>' : `<button type="button" onclick="tlMonthMove('${tool.id}', ${n}, ${jy}, ${jm})" aria-label="${label}" class="w-10 h-10 flex items-center justify-center text-slate-400 bg-slate-800 rounded-xl border border-slate-700">${fa(ic, 'text-xs')}</button>`;
   const cell = x => {
     const alpha = !x.kept ? 0 : x.n != null ? 0.18 + 0.62 * (x.n / top) : 0.6; // one hue, stronger = more
     const hex = Math.round(alpha * 255).toString(16).padStart(2, '0');
-    return `<button type="button" onclick="tlDayTap('${tool.id}', '${x.key}')" aria-label="${jDate(x.key)}${x.n != null ? `: ${tlNum(x.n)}` : ''}" class="aspect-square rounded-xl flex flex-col items-center justify-center gap-0.5 min-w-0 ${x.key === today ? 'ring-1 ring-slate-500' : ''} ${x.kept ? '' : 'bg-slate-800/40'}" ${x.kept ? `style="background-color:${c}${hex}"` : ''}>
-      <span class="${x.n != null || (x.rows.length > 1 && !ticks.length) ? 'text-[9px] opacity-70 leading-none' : 'text-[11px]'} font-bold ${x.kept ? 'text-white' : x.key > today ? 'text-slate-600' : 'text-slate-400'}">${fd(x.d)}</span>
-      ${x.n != null ? `<span class="text-xs font-black text-white truncate max-w-full leading-none">${x.n >= 10000 ? tlNum(x.n / 1000) + ' ه' : tlNum(x.n)}</span>` : x.rows.length > 1 && !ticks.length ? `<span class="text-[10px] font-black text-white">${fd(x.rows.length)}</span>` : ''}</button>`; };
+    return `<button type="button" onclick="tlDayTap('${tool.id}', '${x.key}')" aria-label="${jDate(x.key)}${x.n != null ? `: ${tlNum(x.n)}` : ''}" class="aspect-square rounded-xl flex flex-col items-center justify-center gap-0.5 min-w-0 overflow-hidden ${x.key === today ? 'ring-1 ring-slate-500' : ''} ${x.kept ? '' : 'bg-slate-800/40'}" ${x.kept ? `style="background-color:${c}${hex}"` : ''}>
+      <span class="${two ? 'text-[10px] opacity-75' : 'text-xs'} leading-none font-bold ${x.kept ? 'text-white' : x.key > today ? 'text-slate-600' : 'text-slate-400'}">${fd(x.d)}</span>
+      ${two ? `<span class="h-4 ${isDesk() ? 'text-sm' : 'text-[11px]'} leading-4 font-black text-white whitespace-nowrap">${x.n != null ? tlShort(x.n) : many(x) ? fd(x.rows.length) : ''}</span>` : ''}</button>`; };
   return `<div class="${TL_CARD} p-4">
     <div class="flex items-center justify-between mb-4">${nav('chevron-right', -1, 'ماه قبل')}<span class="text-sm font-black text-white">${MONTHS_JALALI[jm - 1]} ${fd(jy)}</span>${nav('chevron-left', 1, 'ماه بعد')}</div>
-    <div class="grid grid-cols-7 gap-1.5 text-center mb-2">${['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'].map(w => `<span class="text-[10px] font-black text-slate-600">${w}</span>`).join('')}</div>
-    <div class="grid grid-cols-7 gap-1.5">${'<span></span>'.repeat((first.getDay() + 1) % 7)}${days.map(cell).join('')}</div></div>`;
+    <div class="grid grid-cols-7 gap-1 text-center mb-2">${['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'].map(w => `<span class="text-[10px] font-black text-slate-600">${w}</span>`).join('')}</div>
+    <div class="grid grid-cols-7 gap-1">${'<span></span>'.repeat((first.getDay() + 1) % 7)}${days.map(cell).join('')}</div></div>`;
 }
 /* one measure, one hue, bars from zero; a tap on a bar reads it out above */
 function tlBuckets(range){
@@ -643,9 +665,9 @@ function tlChartView(tool, entries, pv){
   return `<div class="${TL_CARD} p-4 space-y-4">
     ${pv ? '' : segmented([['d', 'روزها'], ['w', 'هفته‌ها'], ['m', 'ماه‌ها']], range, k => `tlSetUi('${tool.id}', { range:'${k}', bar:null })`)}
     ${nums.length > 1 && !pv ? `<div class="flex gap-1.5 flex-wrap">${nums.map(x => choiceChip(esc(x.label), x.id === f.id, `tlSetUi('${tool.id}', { measure:'${x.id}' })`)).join('')}</div>` : ''}
-    <div><p class="text-xl font-black text-white">${bars[at].n == null ? '—' : f.type === 'rate' ? `${tlNum(bars[at].n)} از ۵` : tlUnit(bars[at].n, f)}</p><p class="text-[10px] font-bold text-slate-500 mt-1">${bars[at].label} · ${range !== 'd' && tlMeasureAgg(f) === 'avg' ? 'میانگین ' : ''}${esc(f.label)}</p></div>
+    <div class="flex items-end justify-between gap-3"><div class="min-w-0"><p class="text-xl font-black text-white">${bars[at].n == null ? '—' : f.type === 'rate' ? `${tlNum(bars[at].n)} از ۵` : tlUnit(bars[at].n, f)}</p><p class="text-[10px] font-bold text-slate-500 mt-1">${bars[at].label} · ${range !== 'd' && tlMeasureAgg(f) === 'avg' ? 'میانگین ' : ''}${esc(f.label)}</p></div>${goal ? `<span class="shrink-0 flex items-center gap-1.5 text-[10px] font-bold text-slate-400"><span class="w-4 border-t border-dashed border-slate-500"></span>هدف ${tlNum(goal)}</span>` : ''}</div>
     <div class="relative h-36 border-b border-slate-700 flex items-stretch gap-0.5">
-      ${goal ? `<div class="absolute inset-x-0 border-t border-dashed border-slate-500 pointer-events-none z-10" style="bottom:${goal / top * 100}%"><span class="absolute left-0 -top-4 text-[9px] font-bold text-slate-400">هدف ${tlNum(goal)}</span></div>` : ''}
+      ${goal ? `<div class="absolute inset-x-0 border-t border-dashed border-slate-500 pointer-events-none z-10" style="bottom:${goal / top * 100}%"></div>` : ''}
       ${bars.map((b, i) => `<button type="button" onclick="tlSetUi('${tool.id}', { bar:${i} })" title="${ea(b.label)}: ${b.n == null ? '—' : tlNum(b.n)}" aria-label="${ea(b.label)}: ${b.n == null ? 'بدون ثبت' : tlNum(b.n)}" class="flex-1 min-w-0 flex items-end justify-center">${b.n != null ? `<span class="w-full max-w-[24px]" style="height:${Math.max(1.5, b.n / top * 100)}%;background-color:${c};opacity:${i === at ? 1 : .55};border-radius:4px 4px 0 0"></span>` : ''}</button>`).join('')}
     </div>
     <div class="flex gap-0.5 !mt-2">${bars.map((b, i) => `<span class="flex-1 min-w-0 text-center text-[9px] font-bold ${i === at ? 'text-white' : 'text-slate-600'}">${b.tick}</span>`).join('')}</div>
@@ -688,11 +710,11 @@ function tlTile(tool){
   const now = f && tlQuickNow(tool, entries);
   const side = state.tlArrange
     ? `${tlMini('arrow-up', 'جلوتر', `tlMove('${tool.id}', -1)`)}${tlMini('arrow-down', 'عقب‌تر', `tlMove('${tool.id}', 1)`)}`
-    : f ? (f.type === 'check' ? `<button type="button" onclick="event.stopPropagation(); tlQuick('${tool.id}')" aria-pressed="${!!now}" aria-label="${ea(f.label)}، امروز" class="w-11 h-11 rounded-full border-2 flex items-center justify-center shrink-0" style="border-color:${c};${now ? `background-color:${c};color:#0a0a0a` : `color:${c}`}">${fa('check', now ? '' : 'opacity-30')}</button>`
+    : f ? (f.type === 'check' ? `<button type="button" onclick="event.stopPropagation(); tlQuick('${tool.id}')" aria-pressed="${!!now}" aria-label="${ea(f.label)}، امروز" class="w-10 h-10 rounded-full border-2 flex items-center justify-center shrink-0" style="border-color:${c};${now ? `background-color:${c};color:#0a0a0a` : `color:${c}`}">${fa('check', now ? '' : 'opacity-30')}</button>`
       : tlMini('plus', 'اضافه کردن', `tlQuick('${tool.id}')`, 'bg-indigo-600 text-white border-indigo-500/20'))
     : '';
   return `<div role="button" tabindex="0" onclick="openTool('${tool.id}')" onkeydown="if(event.target===this && event.key==='Enter') openTool('${tool.id}')" class="${TL_CARD} p-4 flex items-center gap-4 cursor-pointer min-w-0">
-    ${icon}<div class="flex-1 min-w-0"><h3 class="text-sm font-black text-white truncate" dir="auto">${esc(tool.name)}</h3><p class="text-[11px] font-bold ${cls} mt-1 truncate">${line}</p></div>${side}</div>`;
+    ${icon}<div class="flex-1 min-w-0"><h3 class="text-right text-sm font-black text-white truncate" dir="auto">${esc(tool.name)}</h3><p class="text-[11px] font-bold ${cls} mt-1 truncate">${line}</p></div>${side}</div>`;
 }
 function tlMove(id, dir){
   const i = state.tools.findIndex(t => t.id === id), j = i + dir;
@@ -713,7 +735,7 @@ function renderToolsDesktop(){
   if(!tool) return deskMain({ header:deskHeader({ icon:'shapes', title:'ابزارها' }), body:tlHome(), fab:deskFab('openToolGallery()', 'indigo', 'ابزار تازه') });
   const back = `<button type="button" onclick="closeTool()" aria-label="همهٔ ابزارها" class="w-10 h-10 flex items-center justify-center text-slate-400 bg-slate-900 rounded-xl border border-slate-800">${fa('arrow-right', 'text-xs')}</button>`;
   return deskMain({ header:deskHeader({ icon:tlIcon(tool.cfg.icon), title:esc(tool.name),
-    right:`<button type="button" onclick="editTool('${tool.id}')" class="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-xs font-black text-slate-300">${fa('sliders', 'text-xs')}تغییر ابزار</button>${back}` }),
+    right:`<button type="button" onclick="editTool('${tool.id}')" class="h-10 flex items-center gap-2 px-4 rounded-xl bg-slate-900 border border-slate-800 text-xs font-black text-slate-300">${fa('sliders', 'text-xs')}تغییر ابزار</button>${back}` }),
     body:`<div class="max-w-6xl mx-auto">${tlBody(tool, tlEntriesOf(tool.id))}</div>`, fab:deskFab(`openToolEntry('${tool.id}')`, 'indigo', 'ثبت تازه') });
 }
 function renderToolsMobile(){
@@ -730,7 +752,7 @@ function toolsNavItems(){
   return (state.tools || []).map(t => {
     const on = state.view === 'tools' && state.tlOpen === t.id;
     return `<button type="button" onclick="openTool('${t.id}')" ${on ? 'aria-current="page"' : ''} class="w-full flex items-center gap-3 px-4 py-2 rounded-xl transition-all ${on ? 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 font-bold' : 'text-slate-400 hover:bg-slate-900 hover:text-white'}">
-      <span style="color:${tlColor(t.cfg.color)}">${fa(tlIcon(t.cfg.icon), 'w-5 text-center')}</span><span class="text-sm truncate">${esc(t.name)}</span></button>`;
+      <span class="flex" style="color:${tlColor(t.cfg.color)}">${fa(tlIcon(t.cfg.icon), 'w-5 text-center')}</span><span class="text-sm truncate">${esc(t.name)}</span></button>`;
   }).join('');
 }
 
@@ -838,6 +860,8 @@ function tlStatDraft(){
   return { agg, field: ['count', 'streak'].includes(agg) ? null : (nums.find(f => f.id === d.field) || nums[0]).id, scope: scopes.includes(d.scope) ? d.scope : c.mode === 'log' ? 'month' : 'all' };
 }
 function tlStatSet(patch){ state.tlBuild.stat = { ...tlStatDraft(), ...patch }; render(); }
+// a reminder set for an hour that is already gone starts tomorrow
+const tlPassed = hm => { const n = new Date(); return hm && hm <= `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}` ? dateKey(n) : null; };
 function saveToolBuild(){
   const b = state.tlBuild, name = b.name.trim();
   if(!name){ b.tab = 'make'; render(); focusEl('tl-name'); return showInfoToast('یه اسم براش بذار', { icon:'pen', tone:'info' }); }
@@ -848,13 +872,14 @@ function saveToolBuild(){
   if(b.id){
     const t = tlTool(b.id), before = { name:t.name, cfg:t.cfg };
     Object.assign(t, { name, cfg });
-    const row = toolRow(t);
+    const row = { ...toolRow(t), ...(cfg.remind !== before.cfg.remind ? { reminded_on:tlPassed(cfg.remind) } : {}) };
     tlSend(() => sb.from('tools').update(row).eq('id', t.id), () => Object.assign(t, before));
+    tlOnDaySync(t);
     return render();
   }
   const t = { id:uid(), name, cfg, position:state.tools.reduce((m, x) => Math.max(m, x.position + 1), 0), createdAt:new Date().toISOString() };
   state.tools.push(t);
-  const row = { id:t.id, created_at:t.createdAt, ...toolRow(t) };
+  const row = { id:t.id, created_at:t.createdAt, ...toolRow(t), reminded_on:tlPassed(cfg.remind) };
   tlSend(() => sb.from('tools').insert(row), () => { state.tools = state.tools.filter(x => x.id !== t.id); });
   openTool(t.id);
 }
@@ -880,16 +905,16 @@ function tlFieldRow(f, i, n){
   let more = '';
   if(f.type === 'number') more = `<input id="tl-u-${f.id}" type="text" dir="auto" placeholder="واحد (لیوان، ساعت، دینار…)" value="${ea(f.unit)}" oninput="tlFSet('${f.id}', 'unit', this.value)" class="${tlSmall}">
     ${state.tlBuild.cfg.mode === 'log' ? segmented([['sum', 'روی هم جمع بشه'], ['avg', 'میانگین گرفته بشه']], f.avg ? 'avg' : 'sum', k => `tlFSet('${f.id}', 'avg', ${k === 'avg'}, true)`) : ''}`;
-  if(f.type === 'choice') more = `<div class="space-y-2">${tlOpts(f).map(o => `<div class="flex items-center gap-2"><button type="button" onclick="tlOColor('${f.id}', '${o.id}')" aria-label="رنگ ${ea(o.label)}" class="w-10 h-10 shrink-0 flex items-center justify-center"><span class="w-5 h-5 rounded-full" style="background-color:${tlColor(o.color)}"></span></button><input id="tl-o-${o.id}" type="text" dir="auto" aria-label="گزینه" value="${ea(o.label)}" oninput="tlOSet('${f.id}', '${o.id}', this.value)" class="${tlSmall}"><button type="button" onclick="tlOOff('${f.id}', '${o.id}')" aria-label="حذف گزینه" class="w-10 h-10 shrink-0 text-slate-600">${fa('xmark', 'text-xs')}</button></div>`).join('')}
+  if(f.type === 'choice') more = `<div class="space-y-2">${tlOpts(f).map(o => `<div class="flex items-center gap-2"><button type="button" onclick="tlOColor('${f.id}', '${o.id}')" aria-label="رنگ ${ea(o.label)}" class="w-10 h-10 shrink-0 flex items-center justify-center"><span class="w-5 h-5 rounded-full" style="background-color:${tlColor(o.color)}"></span></button><input id="tl-o-${o.id}" type="text" dir="auto" aria-label="گزینه" value="${ea(o.label)}" oninput="tlOSet('${f.id}', '${o.id}', this.value)" class="${tlSmall}"><button type="button" onclick="tlOOff('${f.id}', '${o.id}')" aria-label="حذف گزینه" class="w-10 h-10 -ml-2 shrink-0 text-slate-500">${fa('xmark', 'text-xs')}</button></div>`).join('')}
     <button type="button" onclick="tlOAdd('${f.id}')" class="py-2 text-[11px] font-black text-indigo-400">+ گزینه</button></div>`;
   if(f.type === 'date' && state.tlBuild.cfg.mode === 'list') more = field('خبر بده', `<div class="flex flex-wrap gap-1.5">${[[null, 'نه'], [0, 'همون روز'], [1, '۱ روز قبل'], [3, '۳ روز قبل'], [7, 'یه هفته قبل']].map(([v, l]) => choiceChip(l, (f.lead ?? null) === v, `tlFSet('${f.id}', 'lead', ${v}, true)`)).join('')}</div>`);
-  return `<div class="${TL_CARD} ${open ? 'p-3 space-y-3' : 'p-1.5'}">
+  return `<div class="${TL_CARD} p-1.5">
     <div class="flex items-center gap-1">
       <button type="button" onclick="tlB({ open:${open ? 'null' : `'${f.id}'`} })" aria-expanded="${open}" class="flex-1 min-w-0 flex items-center gap-3 px-2 py-2.5 text-right"><span class="text-indigo-400 w-4 text-center">${fa(TL_TYPES[f.type][1], 'text-xs')}</span><span class="text-xs font-black text-slate-200 truncate">${esc(f.label)}</span><span class="text-[10px] font-bold text-slate-600 shrink-0">${f.label === TL_TYPES[f.type][0] ? '' : TL_TYPES[f.type][0]}</span></button>
-      ${i ? `<button type="button" onclick="tlFMove('${f.id}', -1)" aria-label="بالاتر" class="w-9 h-10 text-slate-600">${fa('arrow-up', 'text-[10px]')}</button>` : ''}${i < n - 1 ? `<button type="button" onclick="tlFMove('${f.id}', 1)" aria-label="پایین‌تر" class="w-9 h-10 text-slate-600">${fa('arrow-down', 'text-[10px]')}</button>` : ''}
-      <button type="button" onclick="tlFOff('${f.id}')" aria-label="${saved ? 'کنار گذاشتن' : 'حذف'} ${ea(f.label)}" class="w-9 h-10 text-slate-600">${fa('xmark', 'text-xs')}</button>
+      ${n > 1 ? `<button type="button" onclick="tlFMove('${f.id}', -1)" ${i ? '' : 'disabled'} aria-label="بالاتر" class="w-9 h-10 shrink-0 text-slate-500 disabled:opacity-20">${fa('arrow-up', 'text-[10px]')}</button><button type="button" onclick="tlFMove('${f.id}', 1)" ${i < n - 1 ? '' : 'disabled'} aria-label="پایین‌تر" class="w-9 h-10 shrink-0 text-slate-500 disabled:opacity-20">${fa('arrow-down', 'text-[10px]')}</button>` : ''}
+      <button type="button" onclick="tlFOff('${f.id}')" aria-label="${saved ? 'کنار گذاشتن' : 'حذف'} ${ea(f.label)}" class="w-9 h-10 shrink-0 text-slate-500">${fa('xmark', 'text-xs')}</button>
     </div>
-    ${open ? `<input id="tl-l-${f.id}" type="text" dir="auto" aria-label="اسم" value="${ea(f.label)}" oninput="tlFSet('${f.id}', 'label', this.value)" class="${tlSmall}">${more}` : ''}</div>`;
+    ${open ? `<div class="p-1.5 pt-2 space-y-3"><input id="tl-l-${f.id}" type="text" dir="auto" aria-label="اسم" value="${ea(f.label)}" oninput="tlFSet('${f.id}', 'label', this.value)" class="${tlSmall}">${more}</div>` : ''}</div>`;
 }
 function tlBlock(title, on, onclick, inner = ''){
   return `<div class="${TL_CARD} p-4 space-y-4"><div class="flex items-center justify-between gap-4"><p class="text-xs font-black text-slate-200">${title}</p>${switchBtn(on, onclick, title)}</div>${on ? inner : ''}</div>`;
@@ -912,11 +937,11 @@ function tlBlocks(){
     out.push(tlBlock('هدف داشته باشه', on, `tlCfg({ goal:${on ? 'null' : `{ period:'${list ? 'month' : 'day'}', field:${!list && nums.length ? `'${nums[0].id}'` : 'null'}, target:${list ? 2 : nums.length ? 8 : 1}, dir:'min' }`} })`, on ? `
       ${segmented([['day', 'هر روز'], ['week', 'هر هفته'], ['month', 'هر ماه']], g.period, k => `tlGoalSet({ period:'${k}' })`)}
       ${nums.length ? `<div class="flex flex-wrap gap-1.5">${choiceChip(list ? 'تعداد انجام‌شده' : 'تعداد ثبت', !g.field, 'tlGoalSet({ field:null })')}${nums.map(f => choiceChip(esc(f.label), g.field === f.id, `tlGoalSet({ field:'${f.id}' })`)).join('')}</div>` : ''}
-      <div class="flex items-center gap-3"><div class="w-40 shrink-0">${segmented([['min', 'حداقل'], ['max', 'حداکثر']], g.dir, k => `tlGoalSet({ dir:'${k}' })`)}</div><input id="tl-goal" type="text" inputmode="decimal" aria-label="عدد هدف" value="${ea(fd(g.target))}" oninput="const n=tlParse(this.value); if(n>0){ state.tlBuild.cfg.goal.target=n; tlPvSoon(); }" class="${tlSmall}"></div>` : ''));
+      <div class="flex items-stretch gap-3"><div class="w-40 shrink-0">${segmented([['min', 'حداقل'], ['max', 'حداکثر']], g.dir, k => `tlGoalSet({ dir:'${k}' })`)}</div><input id="tl-goal" type="text" inputmode="decimal" aria-label="عدد هدف" value="${ea(fd(g.target))}" oninput="const n=tlParse(this.value); if(n>0){ state.tlBuild.cfg.goal.target=n; tlPvSoon(); }" class="${tlSmall}"></div>` : ''));
   }
   const s = tlStatDraft(), all = tlOfType(c, 'number', 'rate'), aggs = [...(all.length ? ['sum', 'avg', 'max'] : []), 'count', ...(list ? [] : ['streak'])], add = state.tlBuild.stat;
-  out.push(`<div class="${TL_CARD} p-4 space-y-3"><div class="flex items-center justify-between"><p class="text-xs font-black text-slate-200">عددهای بالای صفحه</p>${add ? '' : `<button type="button" onclick="tlStatSet({})" class="py-1 px-2 text-[11px] font-black text-indigo-400">+ عدد</button>`}</div>
-    ${c.stats.map((x, i) => { const f = tlField(c, x.field); return `<div class="flex items-center justify-between"><span class="text-[11px] font-bold text-slate-400">${TL_AGG[x.agg]}${f ? ' ' + esc(f.label) : ''}${x.agg === 'streak' ? '' : ' · ' + (TL_SCOPE[c.mode][x.scope] || '')}</span><button type="button" onclick="tlCfg({ stats:state.tlBuild.cfg.stats.filter((_, n) => n !== ${i}) })" aria-label="حذف" class="w-9 h-9 text-slate-600">${fa('xmark', 'text-xs')}</button></div>`; }).join('')}
+  out.push(`<div class="${TL_CARD} p-4 space-y-3"><div class="flex items-center justify-between"><p class="text-xs font-black text-slate-200">عددهای بالای صفحه</p>${add ? '' : `<button type="button" onclick="tlStatSet({})" class="py-1 pr-2 text-[11px] font-black text-indigo-400">+ عدد</button>`}</div>
+    ${c.stats.map((x, i) => { const f = tlField(c, x.field); return `<div class="flex items-center justify-between"><span class="text-[11px] font-bold text-slate-400">${TL_AGG[x.agg]}${f ? ' ' + esc(f.label) : ''}${x.agg === 'streak' ? '' : ' · ' + (TL_SCOPE[c.mode][x.scope] || '')}</span><button type="button" onclick="tlCfg({ stats:state.tlBuild.cfg.stats.filter((_, n) => n !== ${i}) })" aria-label="حذف" class="w-10 h-9 -ml-3 flex items-center justify-center text-slate-500">${fa('xmark', 'text-xs')}</button></div>`; }).join('')}
     ${add ? `<div class="space-y-3 pt-1"><div class="flex flex-wrap gap-1.5">${aggs.map(a => choiceChip(TL_AGG[a], s.agg === a, `tlStatSet({ agg:'${a}' })`)).join('')}</div>
       ${s.field && all.length > 1 ? `<div class="flex flex-wrap gap-1.5">${all.map(f => choiceChip(esc(f.label), s.field === f.id, `tlStatSet({ field:'${f.id}' })`)).join('')}</div>` : ''}
       ${s.agg === 'streak' ? '' : `<div class="flex flex-wrap gap-1.5">${Object.entries(TL_SCOPE[c.mode]).map(([k, l]) => choiceChip(l, s.scope === k, `tlStatSet({ scope:'${k}' })`)).join('')}</div>`}
@@ -963,7 +988,7 @@ function renderToolBuilder(){
       <div class="flex-1 overflow-y-auto custom-scrollbar p-8 border-r border-slate-800 bg-slate-900/30" data-scroll="tl-pv">${preview}</div></div></div>`;
   return `<div class="modal-overlay fixed inset-0 z-[60] bg-slate-950 flex flex-col" role="dialog" aria-label="${title}">${header}
     <div class="px-4 pt-3 shrink-0">${segmented([['make', 'ساختن'], ['see', 'این شکلی می‌شه']], b.tab, k => `tlB({ tab:'${k}' })`)}</div>
-    <div class="flex-1 overflow-y-auto p-4 pb-24" data-scroll="tl-${b.tab}">${b.tab === 'see' ? preview : `<div class="space-y-10">${tlBuildForm()}</div>`}</div></div>`;
+    <div class="flex-1 overflow-y-auto no-scrollbar p-4 pb-24" data-scroll="tl-${b.tab}">${b.tab === 'see' ? preview : `<div class="space-y-10">${tlBuildForm()}</div>`}</div></div>`;
 }
 function toolOverlays(){
   if(state.view !== 'tools' || vaultHides('tools')) return '';
@@ -971,7 +996,7 @@ function toolOverlays(){
     state.timeDlg && state.timeDlg.key === 'tool' ? timeDialog() : ''].join('');
 }
 
-/* ---------- outside its own page: بریف and the phone's alarms ---------- */
+/* ---------- outside its own page: بریف (its reminders are send-push's, toolRemindRun) ---------- */
 // { today: rows for «امروز», dated: rows for «سررسیدها» } (ui-today.js, briefSections)
 function toolBriefRows(){
   const out = { today:[], dated:[] };
@@ -986,15 +1011,4 @@ function toolBriefRows(){
     } else entries.forEach(e => { const d = tlDue(t, e); if(tlIsDue(d)) out.dated.push({ n:d.n, icon, text:esc(tlTitle(t, e)), sub:`${esc(t.name)} · ${tlDueText(d)}`, go }); });
   });
   return out;
-}
-// what the Android app rings for, next to the tasks' own alarms (ui-widget.js): [{ title, at }]
-function toolAlarms(){
-  if(vaultHides('tools')) return [];
-  const today = dateKey(new Date()), at = (day, hm) => new Date(`${day}T${hm}:00`).getTime(), out = [];
-  (state.tools || []).filter(t => timeHM(t.cfg.remind)).forEach(t => {
-    const entries = tlEntriesOf(t.id);
-    if(t.cfg.mode === 'log'){ for(let i = tlDayKept(t, entries, today) ? 1 : 0; i < 8; i++) out.push({ at:at(addDaysKey(today, i), t.cfg.remind), title:t.name }); return; }
-    entries.forEach(e => { const d = tlDue(t, e); if(!d) return; const day = addDaysKey(d.day, -d.lead); if(daysUntil(day) < 8) out.push({ at:at(day < today ? today : day, t.cfg.remind), title:`${t.name}: ${tlTitle(t, e)}` }); });
-  });
-  return out.filter(a => a.at > Date.now() - 6 * 3600000);
 }

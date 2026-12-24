@@ -161,7 +161,7 @@
     pi('p10', 'pr-shop', 'idea', 'ai', 'فیلتر بر اساس قیمت'),
   ];
   // «ابزارها» (ui-tools.js): made-up tools
-  const tool = (id, name, position, config) => ({ id, name, position, config:JSON.stringify(config), remind_at:null, created_at:at(-40, 9 + position) });
+  const tool = (id, name, position, config) => ({ id, name, position, config:JSON.stringify(config), remind_at:null, reminded_on:null, kind:config.mode, brief:!!config.brief, created_at:at(-40, 9 + position) });
   const op = (id, label, color) => ({ id, label, color });
   const tools = [
     tool('tl-water', 'لیوان آب', 0, { icon:'droplet', color:'#22c7dd', mode:'log', once:true, fields:[{ id:'n', type:'number', label:'آب', unit:'لیوان' }], views:['chart', 'month'], quick:{ field:'n', step:1 }, goal:{ period:'day', field:'n', target:8, dir:'min' }, stats:[] }),
@@ -169,7 +169,7 @@
     tool('tl-plants', 'گل‌ها', 2, { icon:'seedling', color:'#7fbf6a', mode:'list', cycle:{ days:7 }, task:true, brief:true, fields:[{ id:'t', type:'text', label:'اسم گل' }, { id:'p', type:'choice', label:'جاش', options:[op('a', 'پذیرایی', '#22c7dd'), op('b', 'بالکن', '#ffb700')] }], views:['list'], stats:[] }),
     tool('tl-sleep', 'خواب', 3, { icon:'moon', color:'#e06bb0', mode:'log', once:true, fields:[{ id:'h', type:'number', label:'خواب', unit:'ساعت', avg:true }, { id:'q', type:'rate', label:'کیفیت' }], views:['chart', 'month', 'list'], stats:[{ agg:'avg', field:'h', scope:'week' }, { agg:'avg', field:'h', scope:'month' }] }),
   ];
-  const te = (id, tool_id, n, data) => ({ id, tool_id, due_on:null, created_at:at(n, 9), data:JSON.stringify(data) });
+  const te = (id, tool_id, n, data) => ({ id, tool_id, on_day:null, created_at:at(n, 9), data:JSON.stringify(data) });
   const tool_entries = [
     ...[3, 7, 8, 5, 9, 6, 8, 4, 7, 8, 6, 5].map((n, i) => te('te-w' + i, 'tl-water', -i, { day:day(-i), v:{ n } })),
     ...[7.5, 6, 8, 7, 5.5, 8.5, 7, 6.5, 7, 8].map((h, i) => te('te-s' + i, 'tl-sleep', -i, { day:day(-i), v:{ h, q:h > 7 ? 4 : 3 } })),

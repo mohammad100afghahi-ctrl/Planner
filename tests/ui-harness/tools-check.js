@@ -50,6 +50,19 @@ export async function run(){
   // unsafe text stays text
   g(`openToolEntry('tl-sleep'); closeToolEntry(); tlAddEntry('tl-books', { v:{ t:'<img src=x onerror=window.__xss=1>' } }); openTool('tl-books')`);
   await wait(200); ok('text is never markup', !window.__xss && !document.querySelector('#app img[src=x]'));
+  // what the server is told (send-push/tools-today.ts): when, never what
+  const sent = (table, id) => window.__writes.filter(w => w.table === table && w.op !== 'delete' && (id ? JSON.stringify(w).includes(id) : true)).pop().payload;
+  g(`startTool(7); state.tlBuild.name = 'سرور'; tlCfg({ brief:true, remind:'00:00' }); saveToolBuild()`);
+  const sid = state.tlOpen; await wait(100);
+  let row = sent('tools', sid); row = Array.isArray(row) ? row[0] : row;
+  ok('tool row: kind, brief and hour for the server', row.kind === 'list' && row.brief === true && row.remind_at === '00:00');
+  ok('an hour already gone starts tomorrow', row.reminded_on === today);
+  const se = g(`tlAddEntry('${sid}', { v:{}, every:7, last:addDaysKey(dateKey(new Date()), -3) })`);
+  ok('list entry: the day of its turn', se.onDay === g('addDaysKey')(today, 4));
+  g(`editTool('${sid}'); tlCfg({ cycle:null, done:true }); saveToolBuild()`);
+  ok('no turn any more: the server forgets the day', se.onDay === null);
+  const wl = g(`tlEntriesOf('tl-water').find(e => e.day === dateKey(new Date()))`);
+  ok('log entry: its own day', g(`tlOnDay(tlTool('tl-water'), tlEntry('${wl.id}'))`) === today);
   // a row someone tampered with: bad ids, days and numbers never reach the page
   const bad = `x');window.__xss=1;('`, tag = '<img src=y onerror=window.__xss=1>';
   state.tools.push(g('toolFromRow')({ id:'tl-bad', name:tag, config:JSON.stringify({ mode:tag, color:tag, icon:tag, remind:tag, cycle:{ days:tag }, views:['list', 'board', 'constructor'],

@@ -668,7 +668,7 @@ function renderEditorFrame({ title, body, onClose, onSave, saveLabel = 'ذخیر
 const field = (label, inner, cls = 'space-y-2') => `<div class="${cls}">${label ? fieldLabel(label) : ''}${inner}</div>`;
 
 /* small question cards (time spent, cost, picker…): centred on desktop, a sheet on the phone */
-function renderDialog({ title, body, footer = '', onClose, wide }){
+function renderDialog({ title, body, footer = '', onClose, wide, line }){
   const d = isDesk();
   return `
     <div class="modal-overlay fixed inset-0 z-[70] bg-slate-950/70 backdrop-blur-sm ${d ? 'flex items-center justify-center p-8' : ''}" onclick="if(event.target===this) ${onClose}">
@@ -678,7 +678,7 @@ function renderDialog({ title, body, footer = '', onClose, wide }){
           <button type="button" onclick="${onClose}" aria-label="بستن" class="text-slate-600 hover:text-white transition-colors">${fa('xmark', 'text-lg')}</button>
         </header>
         <div class="p-6 overflow-y-auto custom-scrollbar space-y-6">${body}</div>
-        ${footer ? `<div class="px-6 pb-6 flex items-center gap-3 shrink-0">${footer}</div>` : ''}
+        ${footer ? `<div class="px-6 pb-6 ${line ? 'pt-4 border-t border-slate-800' : ''} flex items-center gap-3 shrink-0">${footer}</div>` : ''}
       </div>
     </div>`;
 }

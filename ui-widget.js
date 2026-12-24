@@ -61,7 +61,7 @@ function widgetSnapshot(){
     leftMin:open.reduce((s, t) => s + (t.durationMin || 0), 0),
     next:tvUpcoming(26).filter(x => x.at > now.getTime()).slice(0, 6).map(x => ({ t:x.title, at:x.at, icon:x.icon })),
     // without the key the alarms aren't sent at all: the app keeps ringing by the last list that had their names
-    ...(locked ? {} : { alarms:[...reminderAlarms(), ...streakAlarms(), ...toolAlarms()].sort((a, b) => a.at - b.at) }),
+    ...(locked ? {} : { alarms:[...reminderAlarms(), ...streakAlarms()].sort((a, b) => a.at - b.at) }),
     streak:{ days:sk.streak, atRisk:!!sk.atRisk },
     due,
   };

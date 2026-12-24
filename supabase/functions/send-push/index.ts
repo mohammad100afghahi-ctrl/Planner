@@ -4,25 +4,24 @@ import webpush from "npm:web-push@3.6.7";
 import jalaali from "npm:jalaali-js@1.2.8";
 import { hooshavarNightRun } from "./hooshavar-night.ts"; // هوشاور › گزارش شبانه — remove with it
 import { ringingToday, taskTitleAads, turnRingingToday } from "./reminders-today.ts";
+import { toolRings, ToolRow, toolWaits } from "./tools-today.ts";
 
 /* ---------- اعلان روی گوشی ----------
    Three ways in:
      x-cron-secret + {action:"digest"}  — the 08:00 pg_cron job: every account's morning digest
-     x-cron-secret + {action:"notify", user_id, title, body, tag}
-                                        — generate-ai-report: the weekly review is ready
      x-cron-secret + {action:"english"}  — the every-10-minutes pg_cron job: «انگلیسی» nudges
                                           that are due right now (see englishFor)
      x-cron-secret + {action:"tasks"}    — the every-minute pg_cron job: task reminders,
                                           English practice timers that ran out (englishTimerRun),
                                           the evening streak warning at the user's own time (streakWarnRun),
+                                          the reminders of «ابزارها» (toolRemindRun),
                                           and هوشاور › گزارش شبانه's nightly reminder (hooshavar-night.ts)
      user JWT + {action:"publicKey"}     — the app asks for the VAPID public key before subscribing
      user JWT + {action:"test"}          — «ارسال اعلان آزمایشی»: the caller's digest right now
    The morning digest is one notification for «بریف» (the app's brief page,
    which a tap opens): the most urgent row, «مادر» on its days, and how many
    more are waiting. Only what's important rings on its own: a subscription on
-   the warning day its user picked, and مرور هفته when it's back. Only the
-   first one makes a sound.
+   the warning day its user picked. Only the first one makes a sound.
    The VAPID pair is generated here on first use and kept in private.cron_secrets
    (via init_vapid_keys), so the private key never exists anywhere else. */
 
@@ -136,8 +135,6 @@ function motherItem(care: any, items: any[], today: string): any | null {
    shows up from MAINT_LEAD_DAYS before it's due, alongside the reminders. Their
    titles are locked (صندوق رمزدار): they go in the push sealed. */
 const MAINT_LEAD_DAYS = 7;
-// an unfinished مرور هفته is mentioned in the morning digest for this many days
-const REVIEW_NUDGE_DAYS = 3;
 function maintLabel(n: number): string {
   if (n < 0) return `${fa(-n)} روز از موعدش گذشته`;
   if (n === 0) return "موعدش امروزه";
@@ -435,13 +432,11 @@ async function remindersFor(sb: SupabaseClient, uid: string, today: string) {
 
 async function digestFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
   const today = localToday();
-  const [rem, subs, tasks, overdue, review, care, careItems, repairs, maint] = await Promise.all([
+  const [rem, subs, tasks, overdue, care, careItems, repairs, maint] = await Promise.all([
     sb.from("reminders").select("id, title, kind, date, lead_days").eq("user_id", uid).eq("done", false).is("migrated_task_id", null).neq("kind", "always").not("date", "is", null),
     sb.from("subscriptions").select("id, name, cycle, next_renewal, notify_days_before").eq("user_id", uid).eq("active", true).not("next_renewal", "is", null),
     sb.from("tasks").select("id", { count: "exact", head: true }).eq("user_id", uid).eq("date", today).eq("done", false).is("shelved_at", null),
     sb.from("tasks").select("id", { count: "exact", head: true }).eq("user_id", uid).lt("date", today).eq("done", false).is("shelved_at", null),
-    sb.from("ai_reports").select("id").eq("user_id", uid).not("ritual", "is", null).is("completed_at", null)
-      .gt("created_at", new Date(Date.now() - REVIEW_NUDGE_DAYS * 86400_000).toISOString()).limit(1),
     sb.from("mother_care").select("remind_days, push").eq("user_id", uid).maybeSingle(),
     sb.from("mother_care_items").select("id, kind, body").eq("user_id", uid).order("created_at", { ascending: true }).order("id", { ascending: true }),
     sb.from("home_repairs").select("id, title").eq("user_id", uid).eq("urgency", "urgent").neq("status", "done").order("created_at", { ascending: true }),
@@ -502,6 +497,17 @@ async function digestFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
   ];
   // due today or late goes first; what's still coming waits behind the day's own rows
   for (const d of dated) rows.push({ ...d, rank: d.n <= 0 ? 0 : 5 });
+  // «ابزارها» that بریف has: one line a tool, and every entry of a list counts as a row like in the app
+  try {
+    const { data: tools, error } = await sb.from("tools").select("id, name, kind").eq("user_id", uid).eq("brief", true);
+    if (error) throw error;
+    for (const t of tools || []) {
+      const n = await toolCount(sb, uid, t as ToolRow, today), waits = toolWaits(t.kind, n);
+      if (!waits) continue;
+      rows.push({ line: `${sealedText(sealed, t.name, `tools:name:${t.id}`, 40, "یکی از ابزارها")} — ${waits}`, rank: t.kind === "list" ? 0 : 5, n: 0 });
+      for (let i = 1; t.kind === "list" && i < n; i++) rows.push({ line: "", rank: 5, pushed: true });
+    }
+  } catch (e) { console.error("tools digest", e); }
   const repairLine = repairs.error ? "" : urgentRepairsLine(repairs.data || [], sealed);
   if (repairLine) rows.push({ line: repairLine, rank: 1 });
   const item = care.error || careItems.error ? null : motherItem(care.data, careItems.data || [], today);
@@ -520,13 +526,39 @@ async function digestFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
   }
   out.push(...subNotes);
 
-  // مرور هفته (parked) was prepared but not done yet — one quiet line the next mornings
-  if (!review.error && review.data?.length) {
-    // same tag as generate-ai-report's «مرور هفته آماده‌ست», so this takes its place
-    out.push({ title: "مدار — مرور هفته‌ت مونده", body: "۵ دقیقه: هفته رو بچین و یه تعهد انتخاب کن.", tag: "medar-review", silent: true });
-  }
   if (out.length) out[0].silent = false; // whichever comes first is the one that rings
   return out;
+}
+
+/* ---------- «ابزارها» ----------
+   «یادم بنداز» of a tool: once a day at its own time, a plain notification. A list says how many entries' turn
+   has come, a log that today is still empty; nothing waiting, nothing sent. */
+async function toolCount(sb: SupabaseClient, uid: string, t: ToolRow, today: string): Promise<number> {
+  const q = sb.from("tool_entries").select("id", { count: "exact", head: true }).eq("user_id", uid).eq("tool_id", t.id);
+  const { count, error } = await (t.kind === "log" ? q.eq("on_day", today) : q.lte("on_day", today));
+  if (error) throw error;
+  return count || 0;
+}
+async function toolRemindRun(sb: SupabaseClient) {
+  const local = new Date(Date.now() + TZ_OFFSET_HOURS * 3600_000).toISOString(), today = local.slice(0, 10), hm = local.slice(11, 16);
+  const { data, error } = await sb.from("tools").select("id, user_id, name, kind, remind_at, reminded_on").not("remind_at", "is", null);
+  if (error) throw error;
+  const results: any[] = [];
+  for (const t of (data || []) as (ToolRow & { user_id: string })[]) {
+    if (!toolRings(t, today, hm)) continue;
+    try {
+      const waits = toolWaits(t.kind, await toolCount(sb, t.user_id, t, today));
+      // the day is marked first: of two runs over the same minute only one gets the row back
+      const { data: mine, error: e2 } = await sb.from("tools").update({ reminded_on: today }).eq("id", t.id)
+        .or(`reminded_on.is.null,reminded_on.lt.${today}`).select("id");
+      if (e2) throw e2;
+      if (!waits || !mine?.length) continue;
+      const sealed: Sealed[] = [];
+      const title = sealedText(sealed, t.name, `tools:name:${t.id}`, 40, "یکی از ابزارها");
+      results.push(await sendTo(sb, t.user_id, { title, body: `${waits}.`, tag: `medar-tool-${t.id}`, view: "tools", ...(sealed.length ? { sealed } : {}) }));
+    } catch (e) { console.error("tool reminder", t.id, e); results.push({ error: String((e as any)?.message ?? e) }); }
+  }
+  return results;
 }
 
 /* Several notifications for one account: the endpoints are read once per send,
@@ -633,8 +665,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     let action = "digest";
-    let body: any = null;
-    try { body = await req.json(); action = body?.action || action; } catch (_e) { /* no body */ }
+    try { action = (await req.json())?.action || action; } catch (_e) { /* no body */ }
 
     const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     const keys = await vapidKeys(sb);
@@ -644,11 +675,6 @@ Deno.serve(async (req: Request) => {
     if (cronSecret) {
       const { data: ok } = await sb.rpc("check_cron_secret", { s: cronSecret });
       if (!ok) return json({ error: "unauthorized" }, 401);
-      // generate-ai-report: «مرور هفته آماده‌ست» for one account
-      if (action === "notify") {
-        if (!body?.user_id || !body?.title) return json({ error: "user_id and title required" }, 400);
-        return json(await sendTo(sb, body.user_id, { title: body.title, body: body.body || "", tag: body.tag || "medar-notify" }));
-      }
       const { data: rows, error } = await sb.from("push_subscriptions").select("user_id");
       if (error) throw error;
       if (action === "tasks") {
@@ -659,9 +685,11 @@ Deno.serve(async (req: Request) => {
         try { englishTimers = await englishTimerRun(sb); } catch (e) { console.error(e); englishTimers = { error: String((e as any)?.message ?? e) }; }
         let streakWarn: any;
         try { streakWarn = await streakWarnRun(sb); } catch (e) { console.error(e); streakWarn = { error: String((e as any)?.message ?? e) }; }
+        let tools: any;
+        try { tools = await toolRemindRun(sb); } catch (e) { console.error(e); tools = { error: String((e as any)?.message ?? e) }; }
         let night: any; // هوشاور › گزارش شبانه — remove with it
         try { night = await hooshavarNightRun(sb, sendTo); } catch (e) { console.error(e); night = { error: String((e as any)?.message ?? e) }; }
-        return json({ ...tasks, englishTimers, streakWarn, night });
+        return json({ ...tasks, englishTimers, streakWarn, tools, night });
       }
       if (action !== "digest" && action !== "english") return json({ error: "unknown action" }, 400);
       const results: any[] = [];

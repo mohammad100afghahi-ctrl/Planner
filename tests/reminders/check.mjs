@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { stripTypeScriptTypes } from 'node:module';
 import { ringingToday } from '../../supabase/functions/send-push/reminders-today.ts';
+import { toolRings, toolWaits } from '../../supabase/functions/send-push/tools-today.ts';
 import * as mcpReminders from '../../supabase/functions/madar-mcp/reminders.ts';
 
 process.env.TZ = 'Asia/Baghdad';
@@ -251,6 +252,18 @@ r = await ai('get_today', { date:'2099-12-17' });
 check('MCP: get_today lists the coming turn of a weekly task', r.weekly_next_7_days?.map(x => `${x.title} ${x.date} ${x.reminder_local}`), ['every week 2099-12-19 2099-12-19 07:05']);
 check('MCP: get_today gives reminders in the user\'s time', r.reminders_next_7_days?.find(x => x.title === 'no zone')?.reminder_local, '2099-12-19 19:30');
 check('MCP: get_today leaves out a shelved task\'s reminder', r.reminders_next_7_days?.some(x => x.title === 'parked'), false);
+
+/* ---------- «ابزارها»: when a tool's reminder goes out, and what it says ---------- */
+const tl = (p = {}) => ({ id:'t', name:'x', kind:'log', remind_at:'21:00', reminded_on:null, ...p });
+check('tool: rings on its minute', toolRings(tl(), '2099-12-17', '21:00'), true);
+check('tool: not before', toolRings(tl(), '2099-12-17', '20:59'), false);
+check('tool: a missed minute is made up', toolRings(tl(), '2099-12-17', '21:07'), true);
+check('tool: hours late is dropped', toolRings(tl(), '2099-12-17', '23:00'), false);
+check('tool: once a day', toolRings(tl({ reminded_on:'2099-12-17' }), '2099-12-17', '21:01'), false);
+check('tool: again the next day', toolRings(tl({ reminded_on:'2099-12-16' }), '2099-12-17', '21:00'), true);
+check('tool: no time, no reminder', toolRings(tl({ remind_at:null }), '2099-12-17', '21:00'), false);
+check('tool: a log says so only while the day is empty', [toolWaits('log', 0), toolWaits('log', 1)], ['امروز هنوز ثبت نشده', '']);
+check('tool: a list counts whose turn it is', [toolWaits('list', 0), toolWaits('list', 12)], ['', '۱۲ مورد نوبتشه']);
 
 console.log(failed ? `\n${failed} failed, ${passed} passed` : `reminders ok — ${passed} checks`);
 process.exit(failed ? 1 : 0);

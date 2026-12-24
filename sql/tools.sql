@@ -1,10 +1,8 @@
 -- «ابزارها» (ui-tools.js): the user's own small sections, put together from ready pieces.
 --   tools         one row per tool: its name and its shape (config, JSON) — both sealed (vault.js)
 --   tool_entries  what is written in it: data (JSON) sealed whole
--- remind_at (HH:MM) and due_on stay plain: when to remind and which day something is due, never what.
---
--- ⏳ هنوز اجرا نشده: منتظر تأیید کاربر روی پیش‌نمایش.
---    موقع اجرا: دو جدول بعد از هم به private.backup_tables() اضافه بشن، و send-push (بریف صبح و یادآوری) این دو ستون رو بخونه.
+-- Plain, for send-push (tools-today.ts) — when, never what: kind (list / log), brief, remind_at (HH:MM), reminded_on (the
+-- day its reminder last went out) and on_day (a list: the day the entry's turn starts; a log: the day it was kept).
 
 create table if not exists public.tools (
   id          uuid primary key default gen_random_uuid(),
@@ -12,7 +10,10 @@ create table if not exists public.tools (
   name        text not null,
   config      text not null,
   position    integer not null default 0,
+  kind        text not null default 'list' check (kind in ('list', 'log')),
+  brief       boolean not null default false,
   remind_at   text check (remind_at ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+  reminded_on date,
   created_at  timestamptz not null default now()
 );
 create table if not exists public.tool_entries (
@@ -20,12 +21,12 @@ create table if not exists public.tool_entries (
   user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
   tool_id     uuid not null references public.tools(id) on delete cascade,
   data        text not null,
-  due_on      date,
+  on_day      date,
   created_at  timestamptz not null default now()
 );
 create index if not exists tools_user_id_idx on public.tools (user_id);
 create index if not exists tool_entries_user_id_idx on public.tool_entries (user_id);
-create index if not exists tool_entries_tool_id_idx on public.tool_entries (tool_id);
+create index if not exists tool_entries_tool_day_idx on public.tool_entries (tool_id, on_day);
 
 do $$
 declare t text;
@@ -56,3 +57,19 @@ create trigger vault_guard before insert or update on public.tools
 drop trigger if exists vault_guard on public.tool_entries;
 create trigger vault_guard before insert or update on public.tool_entries
   for each row execute function private.vault_guard('data');
+
+-- both are in the weekly backup, a tool before its entries
+create or replace function private.backup_tables()
+returns text[] language sql immutable set search_path = '' as $$
+  select array['vault_keys',
+    'tags','recurring_templates','tasks','subtasks','task_tags','task_date_changes',
+    'tag_goals','recurring_template_tags','ideas','idea_tags','idea_images',
+    'purchases','subscriptions','reminders','prompts','wins',
+    'mother_care','mother_care_items',
+    'home_repairs','home_repair_parts','home_maintenance',
+    'english_settings','english_homework','english_chunks','english_practice',
+    'english_sessions','english_misses',
+    'projects','project_items','project_item_images',
+    'tv_settings','streak_settings',
+    'tools','tool_entries'];
+$$;
