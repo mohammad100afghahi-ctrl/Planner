@@ -106,10 +106,14 @@ declare
   c text;
   v text;
   o text;
-  sec_area text := private.ai_area_of(tg_table_name);
+  sec_area text;
   ever boolean := false;
 begin
-  if current_user <> 'authenticated' or not private.vault_exists(new.user_id) then return new; end if;
+  -- on its own and first: the server's role (send-push) may not even look into the schema private, so nothing
+  -- of it can be named before this line — not in declare, not in the same condition
+  if current_user <> 'authenticated' then return new; end if;
+  if not private.vault_exists(new.user_id) then return new; end if;
+  sec_area := private.ai_area_of(tg_table_name);
   -- an area open to AI lives in the open: the device writes it back readable, an AI writes it as it is
   if sec_area is not null and private.ai_level(new.user_id, sec_area) is not null then return new; end if;
   if sec_area is not null then ever := private.ai_area_ever(new.user_id, sec_area); end if;

@@ -243,10 +243,13 @@ Claude می‌فرسته. از `state` بازشدهٔ روی دستگاه و `VA
       الگوها و تگ‌ها باز شدن و بخش‌های دیگه قفل موندن؛ کانکتور مدار خوند، نوشتنش رد شد، «ایده‌ها» رد شد و خوندن‌ها توی `ai_reads` ثبت شدن.
 - [x] «دفتر» جای «ایده‌ها» (۲۰۲۶-۱۲-۲۲، sw v195، madar-mcp v29، migration `notes_daftar`): همون جدول `ideas` و همون policyها؛ ستون‌های
       `title`، `body` و `doc` قفلن (trigger `vault_guard`). باز: `pinned`، `updated_at` و `rev` (یه نشان تصادفی، بی محتوا). هوش `doc` رو نمی‌بینه.
-      madar-mcp از v29 یه فایل یک‌خطیه که `index.ts` همین مخزن رو از یه commit مشخص (آدرس raw گیت‌هاب با هش کامل) import می‌کنه: اول پوش، بعد deploy با هش تازه.
+      madar-mcp از v29 (و send-push از v40) یه فایل یک‌خطیه که `index.ts` همین مخزن رو از یه commit مشخص (آدرس raw گیت‌هاب با هش کامل) import می‌کنه: اول پوش، بعد deploy با هش تازه.
 - [x] «ابزارها» (۲۰۲۶-۱۲-۲۴، migration `tools`): جدول‌های `tools` و `tool_entries` با «owner only»، «strong session»، «no ai» و `vault_guard`.
       قفل: `name`، `config`، `data`. باز: `kind`، `brief`، `remind_at`، `reminded_on`، `on_day`، `position` (کِی، نه چی). روی دیتابیس واقعی با دو
       کاربر ساختگی توی یه تراکنش برگشت‌خورده چک شد: حساب دیگه، هوش، نشست بسته و anon هیچی ندیدن؛ متن باز رد شد. توی پشتیبان هفتگی هست.
+- [x] نوشتن سرور روی جدول‌های قفل‌دار (۲۰۲۶-۱۲-۲۴، migration `vault_guard_server_writes`): از `ai_access` (۲۰۲۶-۱۲-۲۰) `vault_guard` قبل از دیدن نقش
+      سراغ schema ِ `private` می‌رفت و نوشتن `service_role` رد می‌شد (یادآوری کارها فرستاده نمی‌شد). تریگرِ جدول‌هایی که send-push می‌نویسه
+      باید با `set local role service_role` توی یه اتصال سرد تست بشه: نوشتن قبلی postgres توی همون اتصال خطا رو قایم می‌کنه.
 - [–] مرحلهٔ ۴: کنار گذاشته شد (۲۰۲۶-۱۲-۲۰، تصمیم کاربر). دسترسی Claude به Supabase و GitHub می‌مونه؛ قانون `[vault]` سر جاشه.
 - [x] بررسی: `english-plan`، `daily-encouragement` و `ai-shape-test` (توی مخزن نبودن، هیچ‌چیز صداشون نمی‌زد) — ۲۰۲۶-۱۲-۲۰ خالی
       شدن: هر سه فقط «410 gone» جواب می‌دن و نه داده‌ای می‌خونن نه هوشی رو صدا می‌زنن. Supabase MCP تابع پاک نمی‌کنه، پس اسمشون
