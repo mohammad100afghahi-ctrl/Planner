@@ -163,7 +163,7 @@ const lockModesFor = r => r.kind === 'APP' && (lockLink.state.stores || []).incl
 function lockDescribe(r){
   if(r.mode === 'NO_INSTALL') return 'بدون نصب تازه';
   if(r.mode === 'LIMIT') return `${fd(r.usedMin)} از ${fd(r.minutes)} دقیقه`;
-  if(r.mode === 'HOURS') return `${lockClock(r.from)} تا ${lockClock(r.to)}`;
+  if(r.mode === 'HOURS') return `بسته از ${lockClock(r.from)} تا ${lockClock(r.to)}`;
   return 'همیشه';
 }
 
@@ -212,7 +212,7 @@ function lockEditRule(i){
   lockOpenDlg({ kind:'rule', isNew:false, rule:{ ...r, minutes:r.minutes || 20, from:r.mode === 'HOURS' ? r.from : 22 * 60, to:r.mode === 'HOURS' ? r.to : 7 * 60 } });
 }
 function lockRuleSet(key, value){
-  const r = state.lockDlg.rule;
+  const r = state.lockDlg.rule || state.lockDlg; // the «hours» dialog keeps its two times itself
   if(key === 'minutes') r.minutes = parseInt(toEnDigits(value), 10) || 0;
   else if(key === 'from' || key === 'to'){ const [h, m] = String(value).split(':').map(Number); if(!isNaN(h)) r[key] = h * 60 + (m || 0); }
   else { r[key] = value; render(); }
@@ -222,6 +222,28 @@ async function lockSaveRule(){
   if(rule.mode === 'LIMIT' && !(rule.minutes >= 1 && rule.minutes <= 1440)){ showSaveError('سقف روزانه بین ۱ تا ۱۴۴۰ دقیقه'); return; }
   const res = await lockDo('rule.put', { isNew, rule:{ kind:rule.kind, target:rule.target, label:rule.label, mode:rule.mode, minutes:rule.minutes, from:rule.from, to:rule.to } });
   if(res !== 'error') lockCloseDlg();
+}
+/* the same open hours for many closed apps and sites at once, for one password: an app from 1.36 on (versionCode 38).
+   The user picks when they are OPEN; a rule keeps when it is closed, so the two ends swap. */
+const lockManyRules = () => lockLink.code >= 38;
+function lockAllHours(){
+  const rules = lockLink.state.rules;
+  const had = rules.find(r => r.mode === 'HOURS' && r.from !== r.to);
+  // «بدون نصب تازه» is open already and would lose its guard: only when ticked by hand
+  lockOpenDlg({ kind:'hours', from: had ? had.to : 9 * 60, to: had ? had.from : 15 * 60, picked:rules.filter(r => r.mode !== 'NO_INSTALL').map(r => r.key) });
+}
+function lockHoursPick(key){
+  const picked = state.lockDlg.picked, i = picked.indexOf(key);
+  if(i >= 0) picked.splice(i, 1); else picked.push(key);
+  render();
+}
+async function lockSaveHours(){
+  const { from, to, picked } = state.lockDlg;
+  if(from === to){ showSaveError('شروع و پایان یکیه'); return; }
+  const old = lockLink.state.rules.filter(r => picked.includes(r.key));
+  if(!old.length) return;
+  const undo = () => showUndoToast(`ساعت ${fd(old.length)} مورد عوض شد`, () => lockDo('rules.put', { rules:old.map(({ key, mode, minutes, from, to }) => ({ key, mode, minutes, from, to })) }));
+  if(await lockDo('rules.put', { rules:old.map(r => ({ key:r.key, mode:'HOURS', from:to, to:from })) }, undo) !== 'error') lockCloseDlg();
 }
 async function lockRemoveRule(){
   const old = state.lockDlg.rule;
@@ -346,6 +368,7 @@ function lockOpenNowCard(st, mob){
       ${lockBtn('همین الان ببند', "lockDo('open.close')", true)}
     </div>`;
 }
+const lockHoursBtn = st => lockManyRules() && st.rules.length > 1 ? lockBtn(`${fa('clock', 'ml-1')} ساعت باز شدن همه با هم`, 'lockAllHours()') : '';
 function lockRulesCard(st, kind, mob){
   const rows = st.rules.map((r, i) => [r, i]).filter(([r]) => r.kind === kind);
   const app = kind === 'APP';
@@ -437,6 +460,7 @@ function renderLockMobile(){
         ${stops ? `<p class="text-[11px] font-bold text-slate-500 px-1 -mb-2">${stops}</p>` : ''}
         ${lockSetupCard(st, true)}
         ${lockOpenNowCard(st, true)}
+        ${lockHoursBtn(st)}
         ${lockRulesCard(st, 'APP', true)}
         ${lockRulesCard(st, 'SITE', true)}
         ${lockEnglishCard(st, true)}
@@ -453,6 +477,7 @@ function renderLockDesktop(){
       <div class="col-span-8 space-y-8">
         ${lockSetupCard(st, false)}
         ${lockOpenNowCard(st, false)}
+        ${lockHoursBtn(st)}
         ${lockRulesCard(st, 'APP', false)}
         ${lockRulesCard(st, 'SITE', false)}
       </div>
@@ -466,6 +491,10 @@ function renderLockDesktop(){
 }
 
 /* ---------- dialogs ---------- */
+const lockTick = on => on
+  ? `<span class="w-5 h-5 bg-indigo-600 text-white rounded-md flex items-center justify-center shrink-0">${fa('check', 'text-[10px]')}</span>`
+  : '<span class="w-5 h-5 border border-slate-700 bg-slate-950 rounded-md shrink-0"></span>';
+const lockTimeField = (o, key, label) => field(label, `<input type="time" id="lock-${key}" value="${String(Math.floor(o[key] / 60)).padStart(2, '0')}:${String(o[key] % 60).padStart(2, '0')}" onchange="lockRuleSet('${key}', this.value)" class="${inputCls}" dir="ltr">`);
 function lockOverlays(){
   const dlg = state.lockDlg;
   if(!dlg || state.view !== 'lock' || !lockLink.state) return '';
@@ -476,9 +505,7 @@ function lockOverlays(){
     const many = dlg.purpose === 'always' && lockManyAlways();
     const already = new Set(many ? lockLink.state.alwaysOpen.map(a => a.pkg) : []);
     const apps = (lockLink.apps || []).filter(a => !already.has(a.pkg) && (!q || a.label.toLowerCase().includes(q)));
-    const tick = pkg => !many ? '' : dlg.picked.includes(pkg)
-      ? `<span class="w-5 h-5 bg-indigo-600 text-white rounded-md flex items-center justify-center shrink-0">${fa('check', 'text-[10px]')}</span>`
-      : '<span class="w-5 h-5 border border-slate-700 bg-slate-950 rounded-md shrink-0"></span>';
+    const tick = pkg => many ? lockTick(dlg.picked.includes(pkg)) : '';
     const list = !lockLink.apps ? `<p class="py-6 text-[11px] font-bold text-slate-500 flex items-center justify-center gap-2">${fa('circle-notch', 'fa-spin')} در حال گرفتن فهرست اپ‌ها…</p>`
       : apps.length ? `<div class="-mx-2">${apps.map(a => `<button type="button" onclick="lockPickApp(this.dataset.pkg)" data-pkg="${ea(a.pkg)}" class="w-full flex items-center gap-3 px-2 py-2.5 rounded-xl hover:bg-slate-900 active:bg-slate-900 text-right">${lockAppIcon(a.icon)}<span class="flex-1 text-xs font-black text-slate-200 truncate" dir="auto">${esc(a.label)}</span>${tick(a.pkg)}</button>`).join('')}</div>`
       : `<p class="py-6 text-[11px] font-bold text-slate-600 text-center">اپی با این اسم نیست</p>`;
@@ -494,14 +521,20 @@ function lockOverlays(){
     footer: dlgPrimary('بعدی', 'lockSiteNext()') + dlgSecondary('بی‌خیال', close) });
   if(dlg.kind === 'rule'){
     const r = dlg.rule;
-    const time = (key, label) => field(label, `<input type="time" id="lock-${key}" value="${String(Math.floor(r[key] / 60)).padStart(2, '0')}:${String(r[key] % 60).padStart(2, '0')}" onchange="lockRuleSet('${key}', this.value)" class="${inputCls}" dir="ltr">`);
     return renderDialog({ title:`<span class="flex items-center gap-3">${r.kind === 'APP' ? lockAppIcon(r.icon, 'w-8 h-8') : lockSiteIcon('w-8 h-8')}<span dir="auto">${esc(r.label)}</span></span>`, onClose:close, body:`
       ${(modes => segmented(modes, r.mode, m => `lockRuleSet('mode', '${m}')`, modes.length > 3 && !isDesk() ? 'grid-cols-2' : ''))(lockModesFor(r))}
       ${r.mode === 'NO_INSTALL' ? '<p class="text-[11px] text-slate-500 leading-relaxed px-1">خودش بازه، با اشتراک‌ها و به‌روزرسانی‌ها؛ هر برنامهٔ تازه‌ای که ازش نصب بشه (حتی از سایتش) همون لحظه بسته می‌شه و باز کردنش رمز می‌خواد.</p>' : ''}
       ${r.mode === 'LIMIT' ? field('چند دقیقه در روز؟', `<input type="text" inputmode="numeric" id="lock-minutes" value="${ea(fd(r.minutes))}" oninput="lockRuleSet('minutes', this.value)" class="${inputCls}">`) : ''}
-      ${r.mode === 'HOURS' ? `<div class="grid grid-cols-2 gap-3">${time('from', 'از ساعت')}${time('to', 'تا ساعت')}</div>` : ''}
+      ${r.mode === 'HOURS' ? `<div class="grid grid-cols-2 gap-3">${lockTimeField(r, 'from', 'از ساعت')}${lockTimeField(r, 'to', 'تا ساعت')}</div>` : ''}
       ${dlg.isNew ? '' : `<button type="button" onclick="lockRemoveRule()" class="w-full py-3 bg-rose-500/10 text-rose-400 rounded-xl text-[10px] font-black border border-rose-500/20">${fa('trash-can', 'ml-1')} برداشتن از فهرست</button>`}`,
       footer: dlgPrimary('ذخیره', 'lockSaveRule()') + dlgSecondary('بی‌خیال', close) });
+  }
+  if(dlg.kind === 'hours'){
+    const n = dlg.picked.length;
+    return renderDialog({ title:'کی باز باشن؟', onClose:close, body:`
+      <div class="grid grid-cols-2 gap-3">${lockTimeField(dlg, 'from', 'باز از ساعت')}${lockTimeField(dlg, 'to', 'تا ساعت')}</div>
+      <div class="-mx-2">${lockLink.state.rules.map(r => `<button type="button" onclick="lockHoursPick(this.dataset.key)" data-key="${ea(r.key)}" aria-pressed="${dlg.picked.includes(r.key)}" class="w-full flex items-center gap-3 px-2 py-2.5 rounded-xl hover:bg-slate-900 active:bg-slate-900 text-right">${r.kind === 'APP' ? lockAppIcon(r.icon) : lockSiteIcon()}<span class="flex-1 min-w-0"><span class="block text-xs font-black text-slate-200 truncate" dir="auto">${esc(r.label)}</span><span class="block text-[10px] font-bold text-slate-500 mt-0.5">${lockDescribe(r)}</span></span>${lockTick(dlg.picked.includes(r.key))}</button>`).join('')}</div>`,
+      footer: dlgPrimary(n ? `ذخیره برای ${fd(n)} مورد` : 'ذخیره', 'lockSaveHours()', n ? '' : 'disabled') + dlgSecondary('بی‌خیال', close) });
   }
   if(dlg.kind === 'phone') return renderDialog({ title:'چند دقیقه قفل باشه؟', onClose:close, body:`
       <input type="text" inputmode="numeric" id="lock-phone-min" value="${ea(fd(dlg.minutes))}" oninput="state.lockDlg.minutes=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault(); lockPhoneNow();}" class="${inputCls}">`,

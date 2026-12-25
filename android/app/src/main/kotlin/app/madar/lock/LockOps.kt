@@ -36,6 +36,7 @@ object LockOps {
     "apps" -> JSONObject().put("apps", JSONArray(Phone.launchable(c).map { app(c, it.pkg, it.label) }))
     "site" -> JSONObject().put("host", siteHost(c, a.optString("text")))
     "rule.put" -> putRule(c, a)
+    "rules.put" -> putRules(c, a)
     "rule.remove" -> {
       val old = LockStore.rules(c).firstOrNull { it.key == a.getString("key") } ?: return state(c)
       gate(c, op, true, "«${plainName(old.label)}» از فهرست بسته‌ها برداشته بشه") { LockStore.remove(c, old); LockStore.yours(c, old) }
@@ -141,7 +142,6 @@ object LockOps {
   private fun putRule(c: Context, a: JSONObject): JSONObject {
     val r = a.getJSONObject("rule")
     val kind = Kind.valueOf(r.getString("kind"))
-    val mode = Mode.valueOf(r.getString("mode"))
     val target = if (kind == Kind.SITE) siteHost(c, r.getString("target"), allowListed = true) else r.getString("target")
     // the label also matches renamed and cloned copies of the app (Families.sameApp): it comes from
     // the phone, never from the page, or renaming a rule would quietly let a copy through
@@ -149,11 +149,7 @@ object LockOps {
       kind == Kind.SITE -> target
       else -> LockStore.rules(c).firstOrNull { it.kind == Kind.APP && it.target == target }?.label ?: appLabel(c, target)
     }
-    if (mode == Mode.NO_INSTALL && (kind != Kind.APP || target !in Stores.packages)) fail("این حالت فقط برای فروشگاه برنامه‌هاست")
-    val minutes = if (mode == Mode.LIMIT) minutes(r) else 0
-    val from = if (mode == Mode.HOURS) clock(r.getInt("from")) else 0
-    val to = if (mode == Mode.HOURS) clock(r.getInt("to")) else 0
-    val new = Rule(kind, target, label, mode, minutes, from, to)
+    val new = withMode(Rule(kind, target, label), r)
     val old = if (a.optBoolean("isNew")) null else LockStore.rules(c).firstOrNull { it.key == new.key }
     if (old == null && LockStore.rules(c).any { it.key == new.key }) {
       fail(if (kind == Kind.APP) "این اپ توی فهرست هست" else "این سایت توی فهرست هست")
@@ -170,6 +166,38 @@ object LockOps {
         }
       }
     }
+  }
+
+  /** Several rules that are already listed, changed at once (1.36+): one password for all of them. */
+  private fun putRules(c: Context, a: JSONObject): JSONObject {
+    val arr = a.getJSONArray("rules")
+    val listed = LockStore.rules(c).associateBy { it.key }
+    val changes = List(arr.length()) { i ->
+      val r = arr.getJSONObject(i)
+      val old = listed[r.getString("key")] ?: fail("این مورد دیگه توی فهرست نیست")
+      old to withMode(old, r)
+    }.filter { (old, new) -> old != new }
+    // the sheet names every one that loosens, those with the same change together
+    val loose = changes.filter { (old, new) -> loosens(old, new) }
+    val what = loose.groupBy({ (old, new) -> describe(new) to describe(old) }, { (old, _) -> "«${plainName(old.label)}»" })
+      .map { (change, names) -> "${names.joinToString("، ")} ${if (names.size == 1) "بشه" else "بشن"} ${change.first} (الان: ${change.second})" }
+      .joinToString("\n", prefix = if (loose.size > 1) "${Fa.digits(loose.size)} مورد با هم:\n" else "")
+    return gate(c, "rules.put", loose.isNotEmpty(), what) {
+      LockStore.putAll(c, changes.map { it.second })
+      changes.forEach { LockStore.yours(c, it.second) }
+    }
+  }
+
+  /** [rule] with the mode and times the page asks for, checked. */
+  private fun withMode(rule: Rule, r: JSONObject): Rule {
+    val mode = Mode.valueOf(r.getString("mode"))
+    if (mode == Mode.NO_INSTALL && (rule.kind != Kind.APP || rule.target !in Stores.packages)) fail("این حالت فقط برای فروشگاه برنامه‌هاست")
+    return rule.copy(
+      mode = mode,
+      minutes = if (mode == Mode.LIMIT) minutes(r) else 0,
+      from = if (mode == Mode.HOURS) clock(r.getInt("from")) else 0,
+      to = if (mode == Mode.HOURS) clock(r.getInt("to")) else 0,
+    )
   }
 
   private fun siteHost(c: Context, text: String, allowListed: Boolean = false): String {

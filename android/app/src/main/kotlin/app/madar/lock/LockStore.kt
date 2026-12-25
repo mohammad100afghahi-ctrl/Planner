@@ -59,6 +59,12 @@ object LockStore {
     save(context, if (now.any { it.key == rule.key }) now.map { if (it.key == rule.key) rule else it } else now + rule)
   }
 
+  /** Several listed rules changed at once; one that has left the list meanwhile stays out. */
+  fun putAll(context: Context, changed: List<Rule>) {
+    val new = changed.associateBy { it.key }
+    save(context, rules(context).map { new[it.key] ?: it })
+  }
+
   fun remove(context: Context, rule: Rule) = save(context, rules(context).filter { it.key != rule.key })
 
   /** The rules the page and the widget show: an uninstalled app StoreWatch closed is still closed, just not listed. */

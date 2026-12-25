@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
 import android.text.method.PasswordTransformationMethod
+import android.text.method.ScrollingMovementMethod
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -84,7 +85,11 @@ class LockLinkActivity : Activity() {
 
   /** Shows what will be let through, written on the phone (LockOps), so nobody types the password blind. */
   private fun askPassword(waiting: LockOps.Pending) {
-    val what = ui.text(waiting.what, 13f, Ui.MUTED)
+    // many rules at once (rules.put) make it long: it scrolls, so the field and the buttons stay on screen
+    val what = ui.text(waiting.what, 13f, Ui.MUTED).apply {
+      maxHeight = ui.dp(170)
+      movementMethod = ScrollingMovementMethod()
+    }
     val input = field("رمز")
     val error = note()
     sheet("رمز قفل", listOf(what, input, error), "باز کن", onCancel = { LockOps.pending = null }) { ok ->

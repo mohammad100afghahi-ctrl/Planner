@@ -164,6 +164,11 @@
         if(!old && st.rules.some(r => r.key === nr.key)) fail(n.kind === 'APP' ? 'این اپ توی فهرست هست' : 'این سایت توی فهرست هست');
         return gate(op, loosens(old, nr), false, () => { nr.usedMin = old ? old.usedMin : 0; st.rules = st.rules.filter(r => r.key !== nr.key).concat(nr); });
       }
+      // several listed rules at once, one password (LockOps.putRules)
+      if(op === 'rules.put'){
+        const ch = a.rules.map(n => { const o = st.rules.find(r => r.key === n.key) || fail('این مورد دیگه توی فهرست نیست'); return [o, { ...o, mode:n.mode, minutes:n.mode === 'LIMIT' ? n.minutes : 0, from:n.mode === 'HOURS' ? n.from : 0, to:n.mode === 'HOURS' ? n.to : 0 }]; });
+        return gate(op, ch.some(([o, n]) => loosens(o, n)), false, () => { st.rules = st.rules.map(r => (ch.find(([, n]) => n.key === r.key) || [0, r])[1]); });
+      }
       if(op === 'rule.remove') return gate(op, true, false, () => { st.rules = st.rules.filter(r => r.key !== a.key); });
       if(op === 'open.close'){ st.openUntil = 0; return snap(); }
       if(op === 'phone.lock'){ if(!st.service) fail('اول «اجازهٔ دیدن پنجره‌ها» رو روشن کن'); st.lockUntil = Date.now() + a.minutes * 60000; return snap(); }
@@ -215,7 +220,7 @@
     };
     // like Chrome: the port in an empty message, then a hello over it
     window.postMessage('', '*', [ch.port2]);
-    ch.port1.postMessage(JSON.stringify({ type:'hello', version: Number(opts.lockver) || 29 })); // lockver=27: an app from before picking many apps at once; 28: before picking how many «اپ‌های پرکار»
+    ch.port1.postMessage(JSON.stringify({ type:'hello', version: Number(opts.lockver) || 38 })); // lockver=37: before the same hours for many rules at once; lockver=27: an app from before picking many apps at once; 28: before picking how many «اپ‌های پرکار»
   }
   /* صندوق رمزدار (vault.js): vault=none (default) | locked | open. locked/open: the account has a vault
      whose رمز is «رمز آزمایشی صندوق مدار» (window.__vaultRecovery = its کلید نجات) and the fixture's
