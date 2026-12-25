@@ -1,8 +1,8 @@
 /* ---------- گفتن به‌جای نوشتن ----------
    A microphone by a text field: tap, speak, tap again. The whole recording
    (16 kHz mono WAV, made here from the microphone's samples) goes once to
-   supabase/functions/transcribe (a Google Gemini model through OpenRouter,
-   paid, on servers that don't train on it) and the text lands in the field,
+   supabase/functions/transcribe (ElevenLabs Scribe v3 through OpenRouter,
+   paid, on a server that keeps nothing) and the text lands in the field,
    after whatever is already there.
    All in one go, on purpose: the model hears the whole sentence, so it reads
    it better. Sending it phrase by phrase while still talking (2026-12-18,
