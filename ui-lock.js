@@ -156,14 +156,16 @@ function lockSpan(ms){
   if(m < 1440) return `${fd(Math.ceil(m / 60))} ساعت`;
   return `${fd(Math.ceil(m / 1440))} روز`;
 }
-const LOCK_MODES = [['ALWAYS', 'همیشه بسته'], ['LIMIT', 'سقف روزانه'], ['HOURS', 'ساعت‌های بسته']];
+const LOCK_MODES = [['ALWAYS', 'همیشه بسته'], ['LIMIT', 'سقف روزانه'], ['HOURS', 'ساعت باز']];
 // an app store can also stay open for everything but getting a new app (the app sends which: 1.16+)
 const lockModesFor = r => r.kind === 'APP' && (lockLink.state.stores || []).includes(r.target)
   ? [LOCK_MODES[0], ['NO_INSTALL', 'بدون نصب تازه'], ...LOCK_MODES.slice(1)] : LOCK_MODES;
+// a rule keeps when it is closed; the page always says when it is open
+const lockOpenHours = r => `باز ${lockClock(r.to)} تا ${lockClock(r.from)}`;
 function lockDescribe(r){
   if(r.mode === 'NO_INSTALL') return 'بدون نصب تازه';
   if(r.mode === 'LIMIT') return `${fd(r.usedMin)} از ${fd(r.minutes)} دقیقه`;
-  if(r.mode === 'HOURS') return `بسته از ${lockClock(r.from)} تا ${lockClock(r.to)}`;
+  if(r.mode === 'HOURS') return r.from === r.to ? 'همیشه' : lockOpenHours(r);
   return 'همیشه';
 }
 
@@ -172,7 +174,7 @@ function lockOpenDlg(dlg){ state.lockDlg = dlg; render(); }
 function lockCloseDlg(){ state.lockDlg = null; render(); }
 // several always-open apps at once, for one password: an app from 1.26 on (versionCode 28) takes a list
 const lockManyAlways = () => lockLink.code >= 28;
-// the closed hours more than half of the list shares («ساعت باز شدن همه با هم»), or null
+// the closed hours more than half of the list shares («ساعت همه»), or null
 function lockSharedHours(){
   const rules = lockLink.state.rules.filter(r => r.mode !== 'NO_INSTALL');
   return rules.find(r => r.mode === 'HOURS' && r.from !== r.to
@@ -231,17 +233,20 @@ function lockRuleSet(key, value){
 async function lockSaveRule(){
   const { rule, isNew } = state.lockDlg;
   if(rule.mode === 'LIMIT' && !(rule.minutes >= 1 && rule.minutes <= 1440)){ showSaveError('سقف روزانه بین ۱ تا ۱۴۴۰ دقیقه'); return; }
+  if(rule.mode === 'HOURS' && rule.from === rule.to){ showSaveError('شروع و پایان یکیه'); return; }
   const res = await lockDo('rule.put', { isNew, rule:{ kind:rule.kind, target:rule.target, label:rule.label, mode:rule.mode, minutes:rule.minutes, from:rule.from, to:rule.to } });
   if(res !== 'error') lockCloseDlg();
 }
 /* the same open hours for many closed apps and sites at once, for one password: an app from 1.36 on (versionCode 38).
    The user picks when they are OPEN; a rule keeps when it is closed, so the two ends swap. */
 const lockManyRules = () => lockLink.code >= 38;
-function lockAllHours(){
+// i: only the rules sharing the hours of rule i are ticked
+function lockAllHours(i){
   const rules = lockLink.state.rules;
-  const had = lockSharedHours() || rules.find(r => r.mode === 'HOURS' && r.from !== r.to);
+  const group = rules[i];
+  const had = group || lockSharedHours() || rules.find(r => r.mode === 'HOURS' && r.from !== r.to);
   // «بدون نصب تازه» is open already and would lose its guard: only when ticked by hand
-  lockOpenDlg({ kind:'hours', from: had ? had.to : 9 * 60, to: had ? had.from : 15 * 60, picked:rules.filter(r => r.mode !== 'NO_INSTALL').map(r => r.key) });
+  lockOpenDlg({ kind:'hours', from: had ? had.to : 9 * 60, to: had ? had.from : 15 * 60, picked:rules.filter(r => group ? r.mode === 'HOURS' && r.from === group.from && r.to === group.to : r.mode !== 'NO_INSTALL').map(r => r.key) });
 }
 function lockHoursPick(key){
   const picked = state.lockDlg.picked, i = picked.indexOf(key);
@@ -333,12 +338,6 @@ function lockCard(title, icon, inner, mob, tone = ''){
       ${inner}
     </div>`;
 }
-function lockRow({ icon, title, sub, subCls = 'text-slate-500', onclick, end }){
-  const inner = `${icon}<div class="flex-1 min-w-0 text-right"><p class="text-xs font-black text-slate-200 truncate" dir="auto">${title}</p>${sub ? `<p class="text-[10px] font-bold ${subCls} mt-0.5">${sub}</p>` : ''}</div>`;
-  return onclick
-    ? `<button type="button" onclick="${onclick}" class="w-full flex items-center gap-3 py-3 border-b border-slate-800/50 last:border-0">${inner}${end || fa('chevron-left', 'text-[10px] text-slate-600 shrink-0')}</button>`
-    : `<div class="flex items-center gap-3 py-3 border-b border-slate-800/50 last:border-0">${inner}${end || ''}</div>`;
-}
 
 // No channel. An app from before the channel (≤ 1.4, its own page instead of this view) never says hello,
 // so on a device where none ever came the app is most likely too old: offer the newest one first.
@@ -354,56 +353,161 @@ function lockConnectCard(mob){
         <div class="space-y-3">${lockBtn('نصب نسخهٔ تازه', "location.href=LOCK_APK", true)}${lockBtn('دوباره وصل شو', "lockOpen('reconnect')")}</div>`);
   return lockCard(lockLink.gaveUp ? 'به گوشی وصل نشد' : 'قفل', lockLink.gaveUp ? 'plug-circle-xmark' : 'lock', inner, mob);
 }
+// only the steps still to do; gone once all three are on
 function lockSetupCard(st, mob){
-  if(st.service && st.admin && st.password) return '';
-  const step = (n, title, done, path) => `
-    <div class="flex items-center gap-3 py-3 border-b border-slate-800/50 last:border-0">
-      <span class="w-7 h-7 rounded-lg ${done ? 'bg-emerald-500/10 text-emerald-400' : 'bg-slate-800 text-slate-400'} flex items-center justify-center text-[10px] font-black shrink-0">${done ? fa('check') : fd(n)}</span>
-      <p class="flex-1 text-xs font-black text-slate-200">${title}</p>
-      ${done ? `<span class="text-[10px] font-black text-emerald-400">روشن</span>`
-        : `<button type="button" onclick="lockOpen('${path}')" class="px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-[10px] font-black shadow-lg shadow-indigo-900/20">روشن کن</button>`}
-    </div>`;
-  return lockCard('روشن کردن قفل', 'power-off', `
-    ${step(1, 'اجازهٔ دیدن پنجره‌ها', st.service, 'a11y')}
-    ${step(2, 'جلوگیری از حذف', st.admin, 'admin')}
-    ${step(3, 'رمز، دست یه نفر دیگه', st.password, 'new-password')}
+  const steps = [['اجازهٔ دیدن پنجره‌ها', st.service, 'a11y'], ['جلوگیری از حذف', st.admin, 'admin'], ['رمز، دست یه نفر دیگه', st.password, 'new-password']].filter(([, done]) => !done);
+  if(!steps.length) return '';
+  return lockCard(st.service ? 'مونده تا قفل کامل بشه' : 'قفل هنوز روشن نیست', 'power-off', `
+    <div class="-my-2">${steps.map(([title, , path]) => `
+      <div class="flex items-center gap-3 py-2">
+        <p class="flex-1 text-xs font-bold text-slate-300">${title}</p>
+        <button type="button" onclick="lockOpen('${path}')" class="px-4 py-2 bg-indigo-600 text-white rounded-xl text-[10px] font-black shadow-lg shadow-indigo-900/20 shrink-0">روشن کن</button>
+      </div>`).join('')}</div>
     ${st.service ? '' : `
-      <p class="text-[10px] text-slate-500 leading-relaxed mt-3">اگه اندروید نوشت <bdi dir="ltr">App was denied access</bdi>: «اطلاعات اپ» رو بزن، از ⋮ بالای صفحه <bdi dir="ltr">Allow restricted settings</bdi> رو بزن، برگرد و دوباره «روشن کن». فقط یه باره.</p>
+      <p class="text-[10px] text-slate-500 leading-relaxed mt-4">اگه اندروید نوشت <bdi dir="ltr">App was denied access</bdi>: «اطلاعات اپ» رو بزن، از ⋮ بالای صفحه <bdi dir="ltr">Allow restricted settings</bdi> رو بزن، برگرد و دوباره «روشن کن». فقط یه باره.</p>
       <div class="mt-3">${lockBtn('اطلاعات اپ', "lockOpen('appinfo')")}</div>`}`, mob, 'border-indigo-500/30');
 }
-function lockOpenNowCard(st, mob){
-  if(lockNow() >= st.openUntil) return '';
+/* ---------- what is closed now ---------- */
+const lockMinute = () => { const d = new Date(lockNow()); return d.getHours() * 60 + d.getMinutes(); };
+// as the phone decides it (Rules.kt, Rule.closed)
+function lockClosedNow(r, m = lockMinute()){
+  if(lockNow() < lockLink.state.openUntil || r.mode === 'NO_INSTALL') return false;
+  if(r.mode === 'LIMIT') return r.usedMin >= r.minutes;
+  if(r.mode === 'HOURS' && r.from !== r.to) return r.from < r.to ? m >= r.from && m < r.to : m >= r.from || m < r.to;
+  return true;
+}
+// the next time the hours close or open something: «ساعت ۱۵:۰۰، ۶ مورد بسته می‌شه»
+function lockNextChange(rules){
+  const m = lockMinute(), at = new Map();
+  rules.filter(r => r.mode === 'HOURS' && r.from !== r.to).forEach(r => {
+    const closed = lockClosedNow(r, m), t = closed ? r.to : r.from, wait = (t - m + 1440) % 1440 || 1440;
+    const k = wait * 2 + (closed ? 1 : 0);
+    at.set(k, { t, closed, n:(at.get(k) ? at.get(k).n : 0) + 1 });
+  });
+  if(!at.size) return '';
+  const { t, closed, n } = at.get(Math.min(...at.keys()));
+  return `ساعت ${lockClock(t)}، ${fd(n)} مورد ${closed ? 'باز' : 'بسته'} می‌شه`;
+}
+/* The top of the page: what the phone is doing right now, and the two things done from here. What wins is the
+   phone's own order (LockService.hit): opened for a while, the whole phone, «اول انگلیسی», then the list. */
+function lockNowCard(st, mob){
+  if(!st.service) return '';
+  const now = lockNow(), en = st.english, rules = st.rules.filter(r => r.mode !== 'NO_INSTALL');
+  const n = rules.filter(r => lockClosedNow(r)).length;
+  const phoneBtn = lockBtn(`${fa('lock', 'ml-1')} قفل کل گوشی`, "lockOpenDlg({ kind:'phone', minutes:30 })", true);
+  const openBtn = st.password ? lockBtn(`${fa('lock-open', 'ml-1')} باز کردن موقت`, "lockOpenDlg({ kind:'openFor' })") : '';
+  let icon = n ? 'lock' : 'lock-open', tone = n ? 'text-indigo-400 bg-indigo-500/10 border-indigo-500/20' : 'text-emerald-400 bg-emerald-500/10 border-emerald-500/10';
+  let title = !rules.length ? 'هنوز چیزی نبستی' : !n ? 'الان همه‌چیز بازه' : n === rules.length ? `هر ${fd(n)} مورد بسته‌ست` : `${fd(n)} از ${fd(rules.length)} مورد بسته‌ست`;
+  let sub = lockNextChange(rules), extra = '', btns = [phoneBtn, openBtn];
+  if(now < st.openUntil){
+    icon = 'lock-open'; tone = 'text-amber-400 bg-amber-500/10 border-amber-500/20';
+    title = `همه‌چیز تا ${lockTime(st.openUntil)} بازه`; sub = 'بعدش خودش دوباره بسته می‌شه';
+    btns = [lockBtn('همین الان ببند', "lockDo('open.close')", true)];
+  } else if(now < st.lockUntil){
+    icon = 'mobile-screen-button'; tone = 'text-indigo-400 bg-indigo-500/10 border-indigo-500/20';
+    title = `کل گوشی تا ${lockTime(st.lockUntil)} قفله`; sub = '';
+    btns = [lockBtn('باز کردن گوشی', "lockDo('phone.unlock')")];
+  } else if(en && en.on && en.closed && !en.restToday){
+    icon = 'language'; tone = 'text-amber-400 bg-amber-500/10 border-amber-500/20';
+    title = en.running ? 'تایمر انگلیسی روشنه' : en.top && en.apps ? 'اپ‌های پرکار بسته‌ان' : 'گوشی بسته‌ست';
+    sub = `انگلیسی امروز: ${fd(en.doneMin)} از ${fd(en.goal)} دقیقه`;
+    extra = `<div class="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden mt-4"><div class="bg-amber-500 h-full rounded-full" style="width:${Math.max(3, Math.min(100, Math.round(en.doneMin / en.goal * 100)))}%"></div></div>`;
+    extra += `<div class="mt-4">${lockBtn(en.running ? 'برگرد به تایمر' : 'شروع انگلیسی', "navigateTo('english')", true)}</div>`;
+    // with only the most used apps closed, locking the rest is still a step further
+    btns = [en.top && en.apps ? lockBtn(`${fa('lock', 'ml-1')} قفل کل گوشی`, "lockOpenDlg({ kind:'phone', minutes:30 })") : '', openBtn];
+  }
+  btns = btns.filter(Boolean);
+  const stops = lockStops(st);
   return `
-    <div class="bg-rose-500/10 border border-rose-500/20 rounded-3xl ${mob ? 'p-5' : 'p-6'}">
-      <p class="text-sm font-black text-rose-400 mb-4">همه‌چیز تا ساعت ${lockTime(st.openUntil)} بازه</p>
-      ${lockBtn('همین الان ببند', "lockDo('open.close')", true)}
+    <section class="${mob ? 'bg-slate-900 p-5' : 'bg-slate-950 p-6'} rounded-3xl border border-slate-800">
+      <div class="flex items-center gap-4">
+        <span class="w-12 h-12 rounded-2xl border flex items-center justify-center shrink-0 ${tone}">${fa(icon, 'text-lg')}</span>
+        <div class="flex-1 min-w-0">
+          <p class="text-lg font-black text-white leading-relaxed">${title}</p>
+          ${sub ? `<p class="text-xs font-bold text-slate-400 mt-0.5">${sub}</p>` : ''}
+        </div>
+      </div>
+      ${extra}
+      ${btns.length ? `<div class="grid ${btns.length > 1 ? 'grid-cols-2' : 'grid-cols-1'} gap-3 mt-6">${btns.join('')}</div>` : ''}
+      ${stops ? `<p class="text-[10px] font-bold text-slate-500 text-center mt-4">${stops}</p>` : ''}
+    </section>`;
+}
+
+/* ---------- the list, grouped by when things are open ---------- */
+// the day from right (00) to left (24): the open part lit, a line where it is now
+function lockDay(r){
+  const at = m => (m / 14.4).toFixed(2), open = r.to < r.from ? [[r.to, r.from]] : [[r.to, 1440], [0, r.from]];
+  const label = m => `<span style="right:${Math.min(94, Math.max(6, m / 14.4))}%">${lockClock(m)}</span>`;
+  return `
+    <div class="lk-day" aria-hidden="true">
+      <div class="lk-day-bar">${open.filter(([a, b]) => b > a).map(([a, b]) => `<i style="right:${at(a)}%;width:${at(b - a)}%"></i>`).join('')}</div>
+      <b style="right:${at(lockMinute())}%"></b>
+      <div class="lk-day-at">${label(r.to)}${label(r.from)}</div>
     </div>`;
 }
-const lockHoursBtn = st => lockManyRules() && st.rules.length > 1 ? lockBtn(`${fa('clock', 'ml-1')} ساعت باز شدن همه با هم`, 'lockAllHours()') : '';
-function lockRulesCard(st, kind, mob){
-  const rows = st.rules.map((r, i) => [r, i]).filter(([r]) => r.kind === kind);
-  const app = kind === 'APP';
+function lockGroups(rules){
+  const groups = new Map();
+  rules.forEach((r, i) => {
+    const mode = r.mode === 'HOURS' && r.from === r.to ? 'ALWAYS' : r.mode;
+    const key = mode === 'HOURS' ? `HOURS${r.from}-${r.to}` : mode;
+    if(!groups.has(key)) groups.set(key, { key, mode, rows:[] });
+    groups.get(key).rows.push([r, i]);
+  });
+  const order = ['HOURS', 'LIMIT', 'ALWAYS', 'NO_INSTALL'];
+  groups.forEach(g => g.rows.sort(([a], [b]) => (a.kind === 'SITE') - (b.kind === 'SITE')));
+  return [...groups.values()].sort((a, b) => order.indexOf(a.mode) - order.indexOf(b.mode) || b.rows.length - a.rows.length);
+}
+function lockGroupCard(g, mob){
+  const [first, firstAt] = g.rows[0];
+  const title = { HOURS:lockOpenHours(first), LIMIT:'سقف روزانه', ALWAYS:'همیشه بسته', NO_INSTALL:'بدون نصب تازه' }[g.mode];
+  const closed = lockClosedNow(first);
+  const chip = g.mode !== 'HOURS' ? '' : `<span class="text-[9px] font-black ${closed ? 'text-indigo-400 bg-indigo-500/10 border-indigo-500/20' : 'text-emerald-400 bg-emerald-500/10 border-emerald-500/10'} px-2 py-0.5 rounded-full border shrink-0">${closed ? 'الان بسته' : 'الان باز'}</span>`;
+  const edit = g.mode === 'HOURS' && lockManyRules()
+    ? `<button type="button" onclick="lockAllHours(${firstAt})" aria-label="عوض کردن این ساعت" class="w-8 h-8 flex items-center justify-center text-slate-400 bg-slate-800 rounded-lg border border-slate-700 shrink-0">${fa('pen', 'text-[10px]')}</button>` : '';
+  const name = r => `<span class="block text-[11px] font-black text-slate-200 truncate text-right" dir="auto">${esc(r.label)}</span>`;
+  const mark = r => r.kind === 'APP' ? lockAppIcon(r.icon, 'w-7 h-7') : lockSiteIcon('w-7 h-7');
+  const tile = 'flex items-center gap-2 p-2 min-w-0 text-right rounded-xl border border-slate-800 hover:border-indigo-500/40 transition-all ' + (mob ? 'bg-slate-950' : 'bg-slate-900');
+  const body = g.mode === 'LIMIT'
+    ? `<div class="space-y-2">${g.rows.map(([r, i]) => { const full = r.usedMin >= r.minutes; return `
+        <button type="button" onclick="lockEditRule(${i})" class="w-full ${tile}">${mark(r)}
+          <span class="flex-1 min-w-0">
+            <span class="flex items-center justify-between gap-2"><span class="min-w-0">${name(r)}</span><span class="text-[10px] font-bold ${full ? 'text-rose-400' : 'text-slate-400'} shrink-0">${lockDescribe(r)}</span></span>
+            <span class="block w-full bg-slate-800 h-1.5 rounded-full overflow-hidden mt-1.5"><span class="block h-full rounded-full ${full ? 'bg-rose-500' : 'bg-emerald-500'}" style="width:${Math.max(2, Math.min(100, r.usedMin / r.minutes * 100))}%"></span></span>
+          </span>
+        </button>`; }).join('')}</div>`
+    : `<div class="grid ${mob ? 'grid-cols-2' : 'grid-cols-3'} gap-2">${g.rows.map(([r, i]) => `<button type="button" onclick="lockEditRule(${i})" class="${tile}">${mark(r)}<span class="flex-1 min-w-0">${name(r)}</span></button>`).join('')}</div>`;
   return `
-    <div>
-      <div class="flex items-center justify-between mb-3 px-1">
-        <h3 class="text-xs font-black text-white uppercase tracking-widest">${app ? 'اپ‌های بسته' : 'سایت‌های بسته'}</h3>
-        <button type="button" onclick="${app ? "lockAddApp('rule')" : "lockOpenDlg({ kind:'site', text:'' })"}" class="text-[10px] font-black text-indigo-400">+ ${app ? 'افزودن اپ' : 'افزودن سایت'}</button>
+    <section class="${mob ? 'bg-slate-900 p-4' : 'bg-slate-950 p-5'} rounded-3xl border border-slate-800">
+      <div class="flex items-center gap-2 mb-3">
+        <h3 class="text-sm font-black text-white">${title}</h3>
+        ${chip}
+        <span class="flex-1 text-left text-[10px] font-bold text-slate-500">${fd(g.rows.length)} مورد</span>
+        ${edit}
       </div>
-      <div class="${mob ? 'bg-slate-900' : 'bg-slate-950'} border border-slate-800 rounded-3xl px-4">
-        ${rows.length ? rows.map(([r, i]) => lockRow({ icon: app ? lockAppIcon(r.icon) : lockSiteIcon(), title:esc(r.label), sub:lockDescribe(r),
-            subCls: r.mode === 'LIMIT' && r.usedMin >= r.minutes ? 'text-rose-400' : 'text-slate-500', onclick:`lockEditRule(${i})` })).join('')
-          : `<p class="py-5 text-[11px] font-bold text-slate-600 text-center">${app ? 'هنوز اپی نبستی' : 'هنوز سایتی نبستی'}</p>`}
-      </div>
+      ${g.mode === 'HOURS' ? lockDay(first) : ''}
+      ${body}
+    </section>`;
+}
+function lockListSection(st, mob){
+  const add = (icon, label, onclick) => `<button type="button" onclick="${onclick}" class="py-3 flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-[10px] font-black border border-slate-700 transition-all">${fa(icon, 'text-indigo-400')} ${label}</button>`;
+  const tools = [add('plus', 'اپ', "lockAddApp('rule')"), add('plus', 'سایت', "lockOpenDlg({ kind:'site', text:'' })"),
+    ...(lockManyRules() && st.rules.length > 1 ? [add('clock', 'ساعت همه', 'lockAllHours()')] : [])];
+  return `
+    <div class="space-y-3">
+      <h2 class="text-sm font-black text-white px-1">اپ‌ها و سایت‌ها</h2>
+      <div class="grid ${tools.length > 2 ? 'grid-cols-3' : 'grid-cols-2'} gap-2">${tools.join('')}</div>
+      ${st.rules.length ? lockGroups(st.rules).map(g => lockGroupCard(g, mob)).join('')
+        : `<p class="py-8 text-[11px] font-bold text-slate-500 text-center border border-dashed border-slate-800 rounded-3xl">اپ یا سایتی رو که می‌خوای بسته بشه اضافه کن</p>`}
     </div>`;
 }
-function lockPhoneCard(st, mob){
-  const locked = lockNow() < st.lockUntil;
-  return lockCard('قفل کل گوشی', 'mobile-screen-button', `
-    <p class="text-[11px] ${locked ? 'font-black text-rose-400' : 'text-slate-500'} leading-relaxed">${locked ? `تا ساعت ${lockTime(st.lockUntil)} قفله` : 'تماس، پیامک، مخاطبین، ساعت، نقشه و مدار باز می‌مونن، با اپ‌هایی که خودت اضافه کنی.'}</p>
-    ${st.alwaysOpen.length ? `<div class="mt-3">${st.alwaysOpen.map(a => lockRow({ icon:lockAppIcon(a.icon, 'w-8 h-8'), title:esc(a.label), sub:'باز می‌مونه',
-        end:`<button type="button" onclick="lockRemoveAlways(this.dataset.pkg)" data-pkg="${ea(a.pkg)}" aria-label="برداشتن" class="w-8 h-8 flex items-center justify-center text-slate-500 hover:text-rose-400 bg-slate-800 rounded-lg border border-slate-700 shrink-0">${fa('xmark', 'text-[10px]')}</button>` })).join('')}</div>` : ''}
-    <button type="button" onclick="lockAddApp('always')" class="text-[10px] font-black text-indigo-400 mt-3">+ افزودن اپ همیشه باز</button>
-    <div class="mt-4">${locked ? lockBtn('باز کردن گوشی', "lockDo('phone.unlock')") : lockBtn('قفل کن', "lockOpenDlg({ kind:'phone', minutes:30 })", true)}</div>`, mob);
+// open through «قفل کل گوشی» and «اول انگلیسی»
+function lockAlwaysCard(st, mob){
+  return lockCard('همیشه باز', 'door-open', `
+    <p class="text-[11px] text-slate-500 leading-relaxed">موقع «قفل کل گوشی» و «اول انگلیسی» هم باز می‌مونن.</p>
+    <div class="flex flex-wrap gap-2 mt-4">${st.alwaysOpen.map(a => `
+      <span class="flex items-center gap-2 p-1.5 max-w-full bg-slate-800 border border-slate-700 rounded-xl">${lockAppIcon(a.icon, 'w-6 h-6')}<span class="text-[10px] font-black text-slate-200 truncate" dir="auto">${esc(a.label)}</span><button type="button" onclick="lockRemoveAlways(this.dataset.pkg)" data-pkg="${ea(a.pkg)}" aria-label="برداشتن" class="w-7 h-7 flex items-center justify-center text-slate-500 hover:text-rose-400 shrink-0">${fa('xmark', 'text-[10px]')}</button></span>`).join('')}
+      <button type="button" onclick="lockAddApp('always')" class="px-4 py-2.5 text-[10px] font-black text-indigo-400 border border-dashed border-slate-700 rounded-xl">${fa('plus', 'ml-1')} افزودن</button>
+    </div>`, mob);
 }
 function lockEnglishCard(st, mob){
   const en = st.english;
@@ -417,21 +521,15 @@ function lockEnglishCard(st, mob){
     <p class="text-[11px] text-slate-500 leading-relaxed">${top && en.top !== undefined ? `تا انگلیسی امروز تموم نشده، ${fd(n)} اپی که بیشترین وقتت رو می‌گیرن بسته می‌مونن. فهرست با استفاده‌ت عوض می‌شه و فقط وقتی گوشی بازه شمرده می‌شه.` : 'تا انگلیسی امروز تموم نشده، گوشی مثل «قفل کل گوشی» بسته می‌مونه.'} فقط تایمر جلسه‌ای که روی همین گوشی بزنی حساب می‌شه.</p>
     ${scope}
     <div class="mt-4">${lockBtn('روشن کن', 'lockEnglishOn()', true)}</div>`, mob);
-  const pct = Math.min(100, Math.round(en.doneMin / en.goal * 100));
+  // while the phone waits for it, the top card has the progress and the way to start
   const [line, cls] = en.restToday ? ['امروز روز استراحته', 'text-slate-400']
-    : !en.closed ? ['امروز انجام شد، گوشی بازه', 'text-emerald-400']
-    : en.running ? [`تایمر روشنه: ${fd(en.doneMin)} از ${fd(en.goal)} دقیقه`, 'text-amber-400']
-    : [`${fd(en.doneMin)} از ${fd(en.goal)} دقیقه، ${en.top && en.apps ? 'اپ‌های پرکار بسته‌ان' : 'گوشی بسته‌ست'}`, 'text-rose-400'];
+    : !en.closed ? ['امروز انجام شد', 'text-emerald-400'] : [`روشنه، روزی ${fd(en.goal)} دقیقه`, 'text-slate-400'];
   return lockCard('اول انگلیسی', 'language', `
     <p class="text-[11px] font-black ${cls} leading-relaxed mb-2">${line}</p>
-    ${en.restToday ? '' : `<div class="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden"><div class="${en.closed ? 'bg-amber-500' : 'bg-emerald-500'} h-full rounded-full" style="width:${Math.max(3, pct)}%"></div></div>`}
     ${en.restNext != null ? `<p class="text-[10px] text-slate-500 mt-3">روز استراحت از شنبهٔ بعد می‌شه ${WEEKDAYS_FA[en.restNext]}</p>` : ''}
     ${scope}
     ${en.top ? lockTopApps(en) : ''}
-    <div class="mt-4 space-y-3">
-      ${en.closed ? lockBtn(en.running ? 'برگرد به تایمر' : 'شروع انگلیسی', "navigateTo('english')", true) : ''}
-      ${lockBtn('خاموش کردن', "lockDo('english.off')")}
-    </div>`, mob, en.closed ? 'border-amber-500/30' : '');
+    <div class="mt-4">${lockBtn('خاموش کردن', "lockDo('english.off')")}</div>`, mob);
 }
 // the apps «اپ‌های پرکار» closes right now, or while there's under a day of use to go by, that everything is
 function lockTopApps(en){
@@ -443,12 +541,12 @@ function lockTopApps(en){
 function lockPasswordCard(st, mob){
   if(!st.password) return '';
   const resetting = st.resetAt > 0;
-  return lockCard('با رمز', 'key', `
-    <div class="space-y-3">
-      ${lockBtn('باز کردن موقت', "lockOpenDlg({ kind:'openFor' })")}
-      ${lockBtn('خاموش کردن قفل', "lockDo('off')")}
-      ${resetting ? `<p class="text-[11px] font-black text-rose-400 pt-1">رمز ${lockSpan(st.resetAt - lockNow())} دیگه برداشته می‌شه</p>${lockBtn('پشیمون شدم، رمز بمونه', "lockDo('reset.cancel')")}`
-        : lockBtn('رمز گم شده', "lockOpen('reset')")}
+  const row = (icon, title, onclick) => `<button type="button" onclick="${onclick}" class="w-full flex items-center gap-3 py-3 border-b border-slate-800/50 last:border-0 text-right">${fa(icon, 'w-4 text-center text-xs text-slate-500')}<span class="flex-1 text-xs font-bold text-slate-300">${title}</span>${fa('chevron-left', 'text-[10px] text-slate-600')}</button>`;
+  return lockCard('رمز', 'key', `
+    <div class="-my-2">
+      ${resetting ? `<p class="text-[11px] font-black text-rose-400 py-3">رمز ${lockSpan(st.resetAt - lockNow())} دیگه برداشته می‌شه</p>${row('rotate-left', 'پشیمون شدم، رمز بمونه', "lockDo('reset.cancel')")}`
+        : row('circle-question', 'رمز گم شده', "lockOpen('reset')")}
+      ${row('power-off', 'خاموش کردن قفل', "lockDo('off')")}
     </div>`, mob);
 }
 
@@ -462,20 +560,16 @@ const lockStops = st => st && st.stops > 0 ? `امروز ${fd(st.stops)} بار 
 function renderLockMobile(){
   const st = lockLink.state;
   if(!st) lockWatchConnect();
-  const stops = lockStops(st);
   return `
     ${mobHeader(`<div class="flex items-center gap-3"><div class="w-9 h-9 bg-indigo-500/10 rounded-xl flex items-center justify-center text-indigo-400 border border-indigo-500/20">${fa('lock', 'text-sm')}</div><h1 class="text-lg font-black text-white">قفل</h1>${lockStatusPill(st)}</div>`)}
     <main class="safe-area-bottom px-4 pt-4 space-y-6">
       ${renderStatusBars()}
       ${!st ? lockConnectCard(true) : `
-        ${stops ? `<p class="text-[11px] font-bold text-slate-500 px-1 -mb-2">${stops}</p>` : ''}
         ${lockSetupCard(st, true)}
-        ${lockOpenNowCard(st, true)}
-        ${lockHoursBtn(st)}
-        ${lockRulesCard(st, 'APP', true)}
-        ${lockRulesCard(st, 'SITE', true)}
+        ${lockNowCard(st, true)}
+        ${lockListSection(st, true)}
         ${lockEnglishCard(st, true)}
-        ${lockPhoneCard(st, true)}
+        ${lockAlwaysCard(st, true)}
         ${lockPasswordCard(st, true)}`}
     </main>`;
 }
@@ -485,16 +579,14 @@ function renderLockDesktop(){
   const header = deskHeader({ icon:'lock', title:'قفل', sub:'بستن اپ‌ها و سایت‌ها روی گوشی' });
   const body = !st ? `<div class="max-w-md mx-auto">${lockConnectCard(false)}</div>` : `
     <div class="max-w-6xl mx-auto grid grid-cols-12 gap-8">
-      <div class="col-span-8 space-y-8">
+      <div class="col-span-8 space-y-6">
         ${lockSetupCard(st, false)}
-        ${lockOpenNowCard(st, false)}
-        ${lockHoursBtn(st)}
-        ${lockRulesCard(st, 'APP', false)}
-        ${lockRulesCard(st, 'SITE', false)}
+        ${lockNowCard(st, false)}
+        ${lockListSection(st, false)}
       </div>
-      <div class="col-span-4 space-y-8">
+      <div class="col-span-4 space-y-6">
         ${lockEnglishCard(st, false)}
-        ${lockPhoneCard(st, false)}
+        ${lockAlwaysCard(st, false)}
         ${lockPasswordCard(st, false)}
       </div>
     </div>`;
@@ -536,7 +628,7 @@ function lockOverlays(){
       ${(modes => segmented(modes, r.mode, m => `lockRuleSet('mode', '${m}')`, modes.length > 3 && !isDesk() ? 'grid-cols-2' : ''))(lockModesFor(r))}
       ${r.mode === 'NO_INSTALL' ? '<p class="text-[11px] text-slate-500 leading-relaxed px-1">خودش بازه، با اشتراک‌ها و به‌روزرسانی‌ها؛ هر برنامهٔ تازه‌ای که ازش نصب بشه (حتی از سایتش) همون لحظه بسته می‌شه و باز کردنش رمز می‌خواد.</p>' : ''}
       ${r.mode === 'LIMIT' ? field('چند دقیقه در روز؟', `<input type="text" inputmode="numeric" id="lock-minutes" value="${ea(fd(r.minutes))}" oninput="lockRuleSet('minutes', this.value)" class="${inputCls}">`) : ''}
-      ${r.mode === 'HOURS' ? `<div class="grid grid-cols-2 gap-3">${lockTimeField(r, 'from', 'از ساعت')}${lockTimeField(r, 'to', 'تا ساعت')}</div>` : ''}
+      ${r.mode === 'HOURS' ? `<div class="grid grid-cols-2 gap-3">${lockTimeField(r, 'to', 'باز از ساعت')}${lockTimeField(r, 'from', 'تا ساعت')}</div>` : ''}
       ${dlg.isNew ? '' : `<button type="button" onclick="lockRemoveRule()" class="w-full py-3 bg-rose-500/10 text-rose-400 rounded-xl text-[10px] font-black border border-rose-500/20">${fa('trash-can', 'ml-1')} برداشتن از فهرست</button>`}`,
       footer: dlgPrimary('ذخیره', 'lockSaveRule()') + dlgSecondary('بی‌خیال', close) });
   }
@@ -548,6 +640,7 @@ function lockOverlays(){
       footer: dlgPrimary(n ? `ذخیره برای ${fd(n)} مورد` : 'ذخیره', 'lockSaveHours()', n ? '' : 'disabled') + dlgSecondary('بی‌خیال', close) });
   }
   if(dlg.kind === 'phone') return renderDialog({ title:'چند دقیقه قفل باشه؟', onClose:close, body:`
+      <p class="text-[11px] text-slate-500 leading-relaxed px-1">تماس، پیامک، مخاطبین، ساعت، نقشه و مدار باز می‌مونن، با «همیشه باز»ها.</p>
       <input type="text" inputmode="numeric" id="lock-phone-min" value="${ea(fd(dlg.minutes))}" oninput="state.lockDlg.minutes=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault(); lockPhoneNow();}" class="${inputCls}">`,
     footer: dlgPrimary('قفل کن', 'lockPhoneNow()') + dlgSecondary('بی‌خیال', close) });
   if(dlg.kind === 'openFor') return renderDialog({ title:'چقدر باز باشه؟', onClose:close, body:`

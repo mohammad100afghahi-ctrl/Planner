@@ -128,6 +128,11 @@
       english:{ on: opts.lockenglish === '1', goal:30, rest:5, doneMs:12 * 60000, runAt:0, runMs:0, restNext:null, top: opts.locktop === '1' || opts.locktop === 'learn', count:10 },
       rules:[rule('APP','com.instagram.android','ALWAYS'), rule('APP','com.google.android.youtube','LIMIT',30,0,0,12), rule('APP','com.android.vending','ALWAYS'),
         rule('SITE','instagram.com','ALWAYS'), rule('SITE','youtube.com','LIMIT',30,0,0,31), rule('SITE','youtu.be','HOURS',0,22 * 60,7 * 60)] };
+    // lockmany=1: a longer list that shares its hours (open 9 to 15), a second pair of hours, a limit and a store
+    if(opts.lockmany === '1') st.rules = [...['com.instagram.android', 'org.telegram.messenger', 'com.spotify.music', 'com.anthropic.claude'].map(p => rule('APP', p, 'HOURS', 0, 15 * 60, 9 * 60)),
+      ...['instagram.com', 'x.com', 'reddit.com', 'a-very-long-address.example.com'].map(h => rule('SITE', h, 'HOURS', 0, 15 * 60, 9 * 60)),
+      rule('SITE','twitch.tv','HOURS',0,2 * 60,20 * 60), rule('APP','com.google.android.youtube','LIMIT',30,0,0,12), rule('SITE','youtube.com','LIMIT',30,0,0,31), rule('SITE','tiktok.com','ALWAYS'), rule('APP','com.android.vending','NO_INSTALL')];
+    if(opts.lockmany === '0') st.rules = [];
     const snap = () => ({ service:st.service, admin:st.admin, password:st.password, now:Date.now(), openUntil:st.openUntil, lockUntil:st.lockUntil,
       resetAt:st.resetAt, waitMs:0, stops:st.stops, minPassword:6, rules:st.rules.map(r => ({ ...r, icon: r.kind === 'APP' ? app(r.target).icon : undefined })),
       alwaysOpen:st.always.map(app), stores:['com.android.vending', 'com.sec.android.app.samsungapps'], english:enInfo() });

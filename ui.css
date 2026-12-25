@@ -427,3 +427,11 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .nb-phone .nb-paper{padding:18px 18px 120px}
 .nb-phone .nb-pickbar{gap:6px;padding:10px 8px}.nb-phone .nb-pickbar .nb-go i{display:none}.nb-phone .nb-pickbar span{flex:1}
 .nb-del{color:rgb(var(--t-rose-400))}
+
+/* «قفل» (ui-lock.js lockDay): the day of a group that shares its hours, 00 on the right */
+.lk-day { position: relative; padding: 5px 0 0; margin-bottom: 14px; }
+.lk-day-bar { position: relative; height: 10px; border-radius: 99px; overflow: hidden; background-color: rgb(var(--c-indigo-500) / .28); }
+.lk-day-bar i { position: absolute; top: 0; bottom: 0; background-color: rgb(var(--c-emerald-500)); }
+.lk-day > b { position: absolute; top: 0; width: 3px; height: 20px; margin-right: -1.5px; border-radius: 3px; background-color: #fff; box-shadow: 0 0 0 2px rgb(var(--b-slate-900)); }
+.lk-day-at { position: relative; height: 16px; margin-top: 7px; font-size: 10px; font-weight: 700; color: rgb(var(--c-slate-400)); }
+.lk-day-at span { position: absolute; transform: translateX(50%); white-space: nowrap; }
