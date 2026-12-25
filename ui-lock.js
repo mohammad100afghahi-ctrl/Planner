@@ -172,6 +172,17 @@ function lockOpenDlg(dlg){ state.lockDlg = dlg; render(); }
 function lockCloseDlg(){ state.lockDlg = null; render(); }
 // several always-open apps at once, for one password: an app from 1.26 on (versionCode 28) takes a list
 const lockManyAlways = () => lockLink.code >= 28;
+// the closed hours more than half of the list shares («ساعت باز شدن همه با هم»), or null
+function lockSharedHours(){
+  const rules = lockLink.state.rules.filter(r => r.mode !== 'NO_INSTALL');
+  return rules.find(r => r.mode === 'HOURS' && r.from !== r.to
+    && rules.filter(o => o.mode === 'HOURS' && o.from === r.from && o.to === r.to).length * 2 > rules.length) || null;
+}
+// a new app or site starts with those hours, else always closed; the dialog shows it and it can be changed there
+function lockNewRule(){
+  const h = lockSharedHours();
+  return { mode: h ? 'HOURS' : 'ALWAYS', minutes:20, from: h ? h.from : 22 * 60, to: h ? h.to : 7 * 60 };
+}
 function lockAddApp(purpose){
   lockOpenDlg({ kind:'apps', purpose, q:'', picked:[] });
   if(!lockLink.apps) lockAsk('apps').then(d => { lockLink.apps = d.apps; render(); }, e => showSaveError(e.message));
@@ -192,7 +203,7 @@ function lockPickApp(pkg){
     return;
   }
   if(lockLink.state.rules.some(r => r.key === 'APP:' + pkg)){ showSaveError('این اپ توی فهرست هست'); return; }
-  lockOpenDlg({ kind:'rule', isNew:true, rule:{ kind:'APP', target:pkg, label:app.label, icon:app.icon, mode:'ALWAYS', minutes:20, from:22 * 60, to:7 * 60 } });
+  lockOpenDlg({ kind:'rule', isNew:true, rule:{ kind:'APP', target:pkg, label:app.label, icon:app.icon, ...lockNewRule() } });
 }
 async function lockAddAlways(){
   const pkgs = state.lockDlg.picked.slice();
@@ -203,7 +214,7 @@ async function lockSiteNext(){
   const dlg = state.lockDlg;
   try{
     const { host } = await lockAsk('site', { text:dlg.text });
-    lockOpenDlg({ kind:'rule', isNew:true, rule:{ kind:'SITE', target:host, label:host, mode:'ALWAYS', minutes:20, from:22 * 60, to:7 * 60 } });
+    lockOpenDlg({ kind:'rule', isNew:true, rule:{ kind:'SITE', target:host, label:host, ...lockNewRule() } });
   }catch(e){ dlg.error = e.message; render(); }
 }
 function lockEditRule(i){
@@ -228,7 +239,7 @@ async function lockSaveRule(){
 const lockManyRules = () => lockLink.code >= 38;
 function lockAllHours(){
   const rules = lockLink.state.rules;
-  const had = rules.find(r => r.mode === 'HOURS' && r.from !== r.to);
+  const had = lockSharedHours() || rules.find(r => r.mode === 'HOURS' && r.from !== r.to);
   // «بدون نصب تازه» is open already and would lose its guard: only when ticked by hand
   lockOpenDlg({ kind:'hours', from: had ? had.to : 9 * 60, to: had ? had.from : 15 * 60, picked:rules.filter(r => r.mode !== 'NO_INSTALL').map(r => r.key) });
 }
