@@ -476,13 +476,13 @@ function todayTaskMob(t){
       <div class="p-4 flex items-center justify-between gap-4">
         <div class="flex ${checkAlign(t)} gap-3 min-w-0">
           <button type="button" onclick="toggleTaskDone('${t.id}', event)" aria-label="انجام شد" class="w-6 h-6 border-2 border-slate-700 rounded-lg bg-slate-950 shrink-0"></button>
-          <div class="min-w-0" ${canExpand(t) ? `onclick="toggleTodayExpand('${t.id}')"` : `onclick="openTaskEditorEdit('${t.id}')"`}>
+          <div class="min-w-0" ${canExpand(t) ? `onclick="toggleTodayExpand('${t.id}')"` : ''}>
             <h4 class="text-xs font-bold text-slate-200 ${meta ? 'mb-1' : ''}" dir="auto">${esc(t.title)}</h4>
             ${meta ? `<div class="flex flex-wrap gap-2">${meta}</div>` : ''}
             ${subtaskChecklist(t)}
           </div>
         </div>
-        <button type="button" onclick="openTaskEditorEdit('${t.id}')" aria-label="ویرایش" class="text-slate-600 p-1 shrink-0">${fa('chevron-left', 'text-[10px]')}</button>
+        <button type="button" onclick="openTaskEditorEdit('${t.id}')" aria-label="ویرایش" class="text-slate-600 p-3 -m-2 shrink-0">${fa('chevron-left', 'text-[10px]')}</button>
       </div>
       ${todayTaskExpansion(t, true)}
     </div>`;
