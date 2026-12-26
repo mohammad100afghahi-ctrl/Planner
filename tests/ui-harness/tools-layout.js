@@ -41,16 +41,21 @@ export async function run(){
   audit.seen = 0;
   const fill = tool => { const list = tool.cfg.mode === 'list'; for(let i = 0; i < 14; i++){ const v = {}; tool.cfg.fields.forEach((f, n) => { if(i % 5 === 4 && n) return; v[f.id] = { text:[f.label, LONG, WORD, 'کوتاه'][(i + n) % 4], number:[3, 1250000, 7.5, 98765][i % 4], check:i % 3 !== 0, rate:1 + i % 5, date:g('addDaysKey')(today, i - 4), time:'08:30', long:i % 2 ? LONG + ' ' + LONG : '', choice:f.options && f.options.length ? (i % 6 === 5 ? null : f.options[i % f.options.length].id) : null }[f.type]; });
       state.toolEntries.push({ id:`lay-${tool.id}-${i}`, toolId:tool.id, createdAt:new Date(Date.now() - i * 6e7).toISOString(), v, day:list ? null : g('addDaysKey')(today, -Math.floor(i / 2)), done:!!tool.cfg.done && i % 4 === 3, doneDay:tool.cfg.done && i % 4 === 3 ? today : null, every:tool.cfg.cycle ? 7 : null, last:tool.cfg.cycle ? g('addDaysKey')(today, i - 9) : null, past:[], taskId:null }); } };
-  for(let i = -1; i < g('TL_STARTS.length'); i++){
-    g(`startTool(${i})`); const label = state.tlBuild.name || 'از صفر';
-    for(const mode of ['list', 'log']){
-      g(`startTool(${i}); if(state.tlBuild.cfg.mode !== '${mode}') tlMode('${mode}')`);
-      if(mode === 'log') g(`['choice','number','rate','date','time','check','long'].forEach(t => { if(!tlOfType(state.tlBuild.cfg, t).length) tlAddField(t); })`);
+  for(const i of [...Object.keys(g('TL_KINDS')).map(k => `'${k}'`), ...g('TL_STARTS').keys()]){
+    g(`startTool(${i})`); const label = state.tlBuild.name || state.tlBuild.title;
+    for(const full of [false, true]){
+      g(`startTool(${i})`); const mode = full ? 'پر' : 'ساده';
+      if(!full && !state.tlBuild.cfg.fields.length){ audit(`${label} سازندهٔ خالی`, out); g(`tlAddField('long')`); }
+      if(!full && g('tlKind(state.tlBuild.cfg)') === 'tick'){ g('tlTimes(3); tlTickMany(true)'); audit(`${label} چند تیک`, out); }
+      if(full) g(`['choice','number','rate','date','time','check','long'].forEach(t => { if(!tlOfType(state.tlBuild.cfg, t).length) tlAddField(t); })`);
       g(`state.tlBuild.name = state.tlBuild.name || 'آزمایش'; Object.keys(TL_VIEWS).forEach(v => { if(tlPossible(state.tlBuild.cfg)[v] && !state.tlBuild.cfg.views.includes(v)) tlVToggle(v); })`);
       for(const f of [...state.tlBuild.cfg.fields]){ g(`tlB({ open:'${f.id}' })`); audit(`${label}/${mode} سازنده`, out); }
-      g(`tlB({ look:true, stat:null }); tlStatSet({})`); audit(`${label}/${mode} سازنده، آیکون`, out);
-      if(!g('isDesk()')){ g(`tlB({ tab:'see' })`); audit(`${label}/${mode} پیش‌نمایش`, out); }
-      g(`state.tlBuild.stat = null; saveToolBuild()`);
+      g(`tlB({ look:true })`); audit(`${label}/${mode} سازنده، آیکون`, out); g(`tlB({ look:false })`);
+      if(full) for(const k of Object.keys(g('TL_DOES'))) if(k !== 'cycle' && g(`TL_DOES['${k}'][3](state.tlBuild.cfg) && !TL_DOES['${k}'][4](state.tlBuild.cfg)`)){ g(`tlDo('${k}')`); audit(`${label}/${mode} قابلیت ${k}`, out); }
+      for(const a of ['field', 'do']){ g(`tlB({ open:null, add:'${a}' })`); audit(`${label}/${mode} برگهٔ ${a}`, out); }
+      g(`tlB({ add:null })`);
+      if(!g('isDesk()')){ g(`tlB({ see:true })`); audit(`${label}/${mode} پیش‌نمایش`, out); }
+      g(`saveToolBuild(); state.infoToast = null`);
       const tool = g('tlTool')(state.tlOpen);
       audit(`${label}/${mode} خالی`, out); fill(tool);
       for(const v of tool.cfg.views){ g(`tlSetUi('${tool.id}', { view:'${v}', doneOpen:true })`); await wait(0); audit(`${label}/${mode}/${v}`, out); }
@@ -59,5 +64,6 @@ export async function run(){
     }
   }
   g('closeTool()'); audit('ابزارها', out); g('state.tlArrange = true; render()'); audit('چیدمان', out); g('state.tlArrange = false; openToolGallery()'); audit('گالری', out); g('closeToolGallery()');
+  if(!g('isDesk()')) for(const n of ['toggleMoreMenu()', 'toggleTabEdit()']){ g(n); audit('بخش‌ها', out); } g('state.moreMenuOpen = state.tabEdit = false; window.__kept = state.tools; state.tools = []; render()'); audit('هنوز هیچ ابزاری', out); g('state.tools = window.__kept; render()');
   return audit.seen > 500 ? [...out] : [`only ${audit.seen} pieces of the tools were looked at`, ...out];
 }

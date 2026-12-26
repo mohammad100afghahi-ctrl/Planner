@@ -450,3 +450,9 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .lk-day > b { position: absolute; top: 0; width: 3px; height: 20px; margin-right: -1.5px; border-radius: 3px; background-color: #fff; box-shadow: 0 0 0 2px rgb(var(--b-slate-900)); }
 .lk-day-at { position: relative; height: 16px; margin-top: 7px; font-size: 10px; font-weight: 700; color: rgb(var(--c-slate-400)); }
 .lk-day-at span { position: absolute; transform: translateX(50%); white-space: nowrap; }
+/* «ابزارها» on the phone: the builder and the entry form take the room above the keyboard (--nb-vh, ui-notes.js),
+   so «ذخیره» and «بساز» are never under it */
+@media (max-width: 1199.98px) {
+  #app .tl-fit > .modal-overlay { bottom: auto; height: var(--nb-vh, 100%); }
+  #app .tl-fit > .modal-overlay > [role="dialog"] { max-height: calc(var(--nb-vh, 100vh) * .94); }
+}

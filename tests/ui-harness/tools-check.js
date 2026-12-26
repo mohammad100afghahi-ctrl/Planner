@@ -11,10 +11,35 @@ export async function run(){
   ok('quick button: one row a day', g(`tlQuickNow(tlTool('tl-water'), tlEntriesOf('tl-water'))`) === n0 + 1 && g(`tlEntriesOf('tl-water').filter(e => e.day === dateKey(new Date())).length`) === 1);
   g(`openToolEntry('tl-water')`);
   ok('one a day: opens today’s own entry', !!state.tlEd.id); g('closeToolEntry()');
+  // a daily tick: one tap, no form — on a tool from before that too, and a past day from the month
+  const ticked = d => g(`tlTicked('tl-brush', 'c', ${d})`), now = 'dateKey(new Date())', two = 'addDaysKey(dateKey(new Date()), -3)';
+  g(`openTool('tl-brush')`);
+  ok('tick: no «+» and no form', !document.querySelector('[aria-label="ثبت تازه"]') && !!document.querySelector('#app main [role=checkbox]'));
+  document.querySelector('#app main [role=checkbox]').click(); ok('tick: one tap', ticked(now));
+  ok('tick: counts for the week', g(`tlGoal(tlTool('tl-brush'), tlShown(tlTool('tl-brush'))).value`) >= 1);
+  document.querySelector('#app main [role=checkbox]').click(); ok('tick: tapped again', !ticked(now) && g(`tlShown(tlTool('tl-brush')).length`) === 3);
+  g(`tlDayTap('tl-brush', ${two})`); ok('tick: a past day from the month', ticked(two) && !state.tlEd); g(`tlDayTap('tl-brush', ${two})`);
+  g(`tlDayTap('tl-brush', addDaysKey(${now}, 1))`); ok('tick: not a day to come', !g(`tlTicked('tl-brush', 'c', addDaysKey(${now}, 1))`));
+  g(`startTool('tick'); tlNameIn('مسواک'); tlTimes(3); tlTickMany(true); saveToolBuild()`);
+  const two2 = state.tlOpen, tc = g(`tlTool('${two2}').cfg`);
+  ok('tick: named after the tool’s words', tc.fields.map(f => f.label).join() === 'صبح,شب' && tc.icon === 'tooth' && tc.goal.target === 3);
+  g(`tlDayTap('${two2}', ${now})`); ok('two ticks: a day opens both', document.querySelectorAll('#app .modal-overlay [role=checkbox]').length === 2); g('state.tlDayList = null; render()');
+  g(`tlTick('${two2}', '${tc.fields[1].id}'); editTool('${two2}'); tlTickMany(false); saveToolBuild()`);
+  ok('back to one tick: the other is put aside', g(`tlFields(tlTool('${two2}').cfg).length`) === 1 && g(`tlTool('${two2}').cfg.fields.length`) === 2 && g(`tlTool('${two2}').cfg.fields[0].label`) === 'مسواک');
+  // a tool is a tab of its own
+  g(`navigateTo('today'); navigateTo('tool:tl-books')`); ok('tab: opens its own page', state.view === 'tools' && state.tlOpen === 'tl-books');
+  history.back(); await wait(300); ok('tab: back goes where it came from', state.view === 'today');
+  localStorage.removeItem('medar-tab-order-v1');
+  ok('tab: after «ابزارها», bar untouched', g(`tabOrder().slice(0, 4).join()`) === 'today,tasks,calendar,english' && g(`tabOrder()[tabOrder().indexOf('tools') + 1]`) === 'tool:tl-water');
+  g(`saveTabOrder(['tool:tl-books', ...tabOrder().filter(x => x !== 'tool:tl-books')])`); ok('tab: can sit on the bar', g('tabOrder()[0]') === 'tool:tl-books');
+  g(`{ const t = state.tools; state.tools = []; toolsTableReady = false; saveTabOrder(tabOrder()); state.tools = t; toolsTableReady = true; }`); ok('tab: its place outlives a shut vault', g('tabOrder()[0]') === 'tool:tl-books');
+  localStorage.removeItem('medar-tab-order-v1');
+  g(`tlDeleteTool('${two2}')`); ok('tab: goes with the tool', !g(`tabOrder().includes('tool:${two2}')`));
   // a repeating thing, done here and undone
   const p = g(`tlEntry('te-p0')`), last = p.last;
   g(`tlCycleDone('te-p0')`); ok('cycle: done moves the turn', p.last === today && g(`tlDue(tlTool('tl-plants'), tlEntry('te-p0')).n`) === p.every);
   g('triggerUndo()'); ok('cycle: undo', p.last === last);
+  g(`tlCycleDone('te-p0'); tlCycleDone('te-p0')`); ok('cycle: tapped again the same day', p.last === last);
   // through امروز
   await g(`tlToToday('te-p0')`);
   const t = state.tasks.find(x => x.id === p.taskId);
@@ -35,8 +60,8 @@ export async function run(){
   // numbers
   ok('Persian numbers', g(`tlParse('۱۲٬۵۰۰')`) === 12500 && g(`tlParse('۷٫۵')`) === 7.5 && g(`tlParse('۷/۵')`) === 7.5 && Number.isNaN(g(`tlParse('هفت')`)));
   // every ready start builds, draws all its views, saves, and is deleted with undo
-  for(let i = -1; i < g('TL_STARTS.length'); i++){
-    g(`startTool(${i}); state.tlBuild.name = 'آزمایش'; Object.keys(TL_VIEWS).forEach(v => { if(tlPossible(state.tlBuild.cfg)[v]) tlPv(v); }); saveToolBuild()`);
+  for(const i of [...Object.keys(g('TL_KINDS')).map(k => `'${k}'`), ...g('TL_STARTS').keys()]){
+    g(`startTool(${i}); if(!tlFields(state.tlBuild.cfg).length) tlAddField('long'); state.tlBuild.name = 'آزمایش'; Object.keys(TL_VIEWS).forEach(v => { if(tlPossible(state.tlBuild.cfg)[v]) tlPv(v); }); saveToolBuild()`);
     const id = state.tlOpen;
     g(`tlTool('${id}').cfg.views.forEach(v => tlSetUi('${id}', { view:v })); openToolEntry('${id}')`);
     if(!document.querySelector('#app [role=dialog]')) ok('start ' + i, false);
@@ -52,7 +77,7 @@ export async function run(){
   await wait(200); ok('text is never markup', !window.__xss && !document.querySelector('#app img[src=x]'));
   // what the server is told (send-push/tools-today.ts): when, never what
   const sent = (table, id) => window.__writes.filter(w => w.table === table && w.op !== 'delete' && (id ? JSON.stringify(w).includes(id) : true)).pop().payload;
-  g(`startTool(7); state.tlBuild.name = 'سرور'; tlCfg({ brief:true, remind:'00:00' }); saveToolBuild()`);
+  g(`startTool('cycle'); state.tlBuild.name = 'سرور'; tlCfg({ brief:true, remind:'00:00' }); saveToolBuild()`);
   const sid = state.tlOpen; await wait(100);
   let row = sent('tools', sid); row = Array.isArray(row) ? row[0] : row;
   ok('tool row: kind, brief and hour for the server', row.kind === 'list' && row.brief === true && row.remind_at === '00:00');

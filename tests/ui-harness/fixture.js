@@ -168,9 +168,12 @@
     tool('tl-books', 'کتاب‌ها', 1, { icon:'book', color:'#8b8cf0', mode:'list', fields:[{ id:'t', type:'text', label:'اسم کتاب' }, { id:'w', type:'text', label:'نویسنده' }, { id:'s', type:'choice', label:'وضعیت', options:[op('a', 'می‌خوام بخونم', '#c9c9d1'), op('b', 'دارم می‌خونم', '#ffb700'), op('c', 'خوندم', '#7fbf6a')] }, { id:'r', type:'rate', label:'امتیاز' }], views:['list', 'board'], stats:[] }),
     tool('tl-plants', 'گل‌ها', 2, { icon:'seedling', color:'#7fbf6a', mode:'list', cycle:{ days:7 }, task:true, brief:true, fields:[{ id:'t', type:'text', label:'اسم گل' }, { id:'p', type:'choice', label:'جاش', options:[op('a', 'پذیرایی', '#22c7dd'), op('b', 'بالکن', '#ffb700')] }], views:['list'], stats:[] }),
     tool('tl-sleep', 'خواب', 3, { icon:'moon', color:'#e06bb0', mode:'log', once:true, fields:[{ id:'h', type:'number', label:'خواب', unit:'ساعت', avg:true }, { id:'q', type:'rate', label:'کیفیت' }], views:['chart', 'month', 'list'], stats:[{ agg:'avg', field:'h', scope:'week' }, { agg:'avg', field:'h', scope:'month' }] }),
+    // a daily tick made before ticks opened on the page: no quick button, more than one entry a day allowed
+    tool('tl-brush', 'مسواک', 4, { icon:'star', color:'#ffb700', mode:'log', once:false, fields:[{ id:'c', type:'check', label:'مسواک' }], views:['month'], goal:{ period:'week', field:null, target:3, dir:'min' }, stats:[{ agg:'streak' }, { agg:'count', scope:'month' }] }),
   ];
   const te = (id, tool_id, n, data) => ({ id, tool_id, on_day:null, created_at:at(n, 9), data:JSON.stringify(data) });
   const tool_entries = [
+    ...[1, 2, 4].map(i => te('te-c' + i, 'tl-brush', -i, { day:day(-i), v:{ c:true } })),
     ...[3, 7, 8, 5, 9, 6, 8, 4, 7, 8, 6, 5].map((n, i) => te('te-w' + i, 'tl-water', -i, { day:day(-i), v:{ n } })),
     ...[7.5, 6, 8, 7, 5.5, 8.5, 7, 6.5, 7, 8].map((h, i) => te('te-s' + i, 'tl-sleep', -i, { day:day(-i), v:{ h, q:h > 7 ? 4 : 3 } })),
     ...[['شازده کوچولو', 'اگزوپری', 'c', 5], ['بوف کور', 'صادق هدایت', 'b', null], ['Sapiens', 'Yuval Noah Harari', 'a', null], ['کلیدر', 'محمود دولت‌آبادی', 'a', null]].map(([t, w, s, r], i) => te('te-b' + i, 'tl-books', -9 + i, { v:{ t, w, s, r } })),

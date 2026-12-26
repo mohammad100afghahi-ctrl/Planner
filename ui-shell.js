@@ -89,10 +89,11 @@ function navigateTo(view){
   if(state.view === 'lock' && view !== 'lock') lockLeave();
   if(view === 'lock' && state.view !== 'lock') lockEnter();
   if(view !== 'projects') clearProjectMarks();
-  if(state.view !== view) resetScrollOnRender = true;
+  const moved = tabNow() !== view;
+  if(moved) resetScrollOnRender = true;
   state.moreMenuOpen = false;
   state.tabEdit = false;
-  if(!isDesk() && state.view !== view) window.scrollTo(0, 0);
+  if(!isDesk() && moved) window.scrollTo(0, 0);
   setView(view);
 }
 function navBadge(id){
@@ -114,9 +115,9 @@ function renderSidebar(){
               <p class="text-[10px] font-black text-slate-600 mb-3 px-4 uppercase tracking-widest">${g.label}</p>
               <div class="space-y-1">
                 ${g.items.map(([id, label, ic]) => {
-                  const on = state.view === id && !(id === 'tools' && state.tlOpen);
+                  const on = tabNow() === id;
                   const [act, tint] = NAV_ACTIVE[id] || ['bg-indigo-500/10 text-indigo-400 border-indigo-500/20', NAV_ICON_TINT.has(id) ? 'text-indigo-500' : ''];
-                  return `<button type="button" onclick="${id === 'tools' ? 'state.tlOpen=null; ' : ''}navigateTo('${id}')" ${on ? 'aria-current="page"' : ''}
+                  return `<button type="button" onclick="navigateTo('${id}')" ${on ? 'aria-current="page"' : ''}
                     class="w-full flex items-center gap-3 px-4 py-2 ${on ? `${act} rounded-xl font-bold transition-all border` : 'text-slate-400 hover:bg-slate-900 hover:text-white rounded-xl transition-all'}">
                     ${fa(ic, `w-5 text-center ${on ? tint : ''}`)}
                     <span class="text-sm">${label}</span>${navBadge(id)}
@@ -134,7 +135,9 @@ function renderSidebar(){
    section (no groups — the user asked for a flat list). The order is the
    user's: one list of every view, the first four sit on the bar and the rest
    fill the sheet; holding a tile and dragging it rearranges them (tabPress, below).
-   It is a per-phone layout preference, so it lives in localStorage like the today folds. */
+   It is a per-phone layout preference, so it lives in localStorage like the today folds.
+   The user's own tools (ui-tools.js, toolTabs) are tabs like the rest: a new one comes right after
+   «ابزارها», never pushing a tab off the bar. */
 const ALL_TABS = NAV_GROUPS.flatMap(g => g.items);
 const TAB_SHORT = { calendar:'تقویم' }; // the bar is narrower than the sidebar
 const tabLabel = (id, label) => TAB_SHORT[id] || label;
@@ -145,25 +148,35 @@ const TAB_ORDER_KEY = 'medar-tab-order-v1';
 function tabOrder(){
   let saved = [];
   try{ saved = JSON.parse(localStorage.getItem(TAB_ORDER_KEY) || '[]') || []; }catch(_e){}
-  const known = new Set(ALL_TABS.map(t => t[0]));
+  const own = toolTabs().map(t => t[0]), known = new Set([...ALL_TABS.map(t => t[0]), ...own]);
   const order = saved.filter((id, i) => known.has(id) && saved.indexOf(id) === i);
   // views added after the order was saved go at the end of the sheet
   DEFAULT_TAB_ORDER.forEach(id => { if(!order.includes(id)) order.push(id); });
+  const at = Math.max(BAR_SIZE, order.indexOf('tools') + 1);
+  order.splice(at, 0, ...own.filter(id => !order.includes(id)));
   return order;
 }
-const tabById = id => ALL_TABS.find(t => t[0] === id);
+// while the vault is shut (or the tools aren't here yet) their places are kept, not forgotten
+function saveTabOrder(order){
+  let saved = [];
+  try{ saved = JSON.parse(localStorage.getItem(TAB_ORDER_KEY) || '[]') || []; }catch(_e){}
+  const out = [...order];
+  if(vaultHides('tools') || !toolsTableReady) saved.forEach((id, i) => { if(String(id).startsWith('tool:') && !out.includes(id)) out.splice(i, 0, id); });
+  try{ localStorage.setItem(TAB_ORDER_KEY, JSON.stringify(out)); }catch(_e){}
+}
+const tabById = id => ALL_TABS.find(t => t[0] === id) || toolTabs().find(t => t[0] === id);
 function renderMobileNav(){
   const order = tabOrder();
   const bar = order.slice(0, BAR_SIZE).map(tabById);
   const open = state.moreMenuOpen;
-  const inBar = bar.some(([id]) => id === state.view);
+  const now = tabNow(), inBar = bar.some(([id]) => id === now);
   const hiddenBadge = order.slice(BAR_SIZE).some(id => navBadge(id));
   const tab = ([id, label, ic]) => {
-    const on = state.view === id && !open;
+    const on = now === id && !open;
     return `
-    <button type="button" onclick="navigateTo('${id}')" class="flex-1 flex flex-col items-center gap-1 ${on ? 'active-tab' : 'text-slate-500'}" ${on ? 'aria-current="page"' : ''}>
+    <button type="button" onclick="navigateTo('${id}')" class="flex-1 min-w-0 flex flex-col items-center gap-1 ${on ? 'active-tab' : 'text-slate-500'}" ${on ? 'aria-current="page"' : ''}>
       ${fa(ic, 'text-lg')}
-      <span class="text-[9px] ${on ? 'font-black' : 'font-bold'}">${tabLabel(id, label)}</span>
+      <span class="max-w-full truncate px-1 text-[9px] ${on ? 'font-black' : 'font-bold'}">${tabLabel(id, label)}</span>
     </button>`;
   };
   const hub = `
@@ -374,7 +387,7 @@ function tabDrop(cancelled){
   d.done = true;
   cancelAnimationFrame(d.raf);
   const order = cancelled ? d.origin : d.order;
-  if(order.join() !== d.origin.join()) try{ localStorage.setItem(TAB_ORDER_KEY, JSON.stringify(order)); }catch(_e){}
+  if(order.join() !== d.origin.join()) saveTabOrder(order);
   // the click that may follow the release must not open a tab or press a button under it
   const swallow = ev => { ev.stopPropagation(); ev.preventDefault(); };
   window.addEventListener('click', swallow, true);
@@ -403,8 +416,8 @@ function renderMoreMenu(){
   tabSheetEnter = false;
   // every tile can be held and dragged (tabPress); a tap opens it, except while rearranging
   const tile = id => {
-    const [, label, ic] = tabById(id);
-    const cur = state.view === id;
+    const [, label, ic, color] = tabById(id);
+    const cur = tabNow() === id;
     const tone = edit ? 'bg-slate-900 text-slate-300 border-dashed border-slate-700'
       : cur ? 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20'
       : 'bg-slate-900 text-slate-400 border-slate-800';
@@ -414,7 +427,7 @@ function renderMoreMenu(){
         onpointerdown="tabPress(event,'${id}')" ontouchstart="tabTouchStart(event)" ontouchmove="tabTouchMove(event)"
         ontouchend="tabTouchEnd(event)" ontouchcancel="tabTouchEnd(event)" oncontextmenu="event.preventDefault()"
         class="${TAB_TILE} transition-all active:scale-95 ${tone}">
-        ${fa(ic, 'text-base')}<span class="text-[10px] font-black leading-tight text-center px-1">${tabLabel(id, label)}</span>${dot}
+        ${color ? `<span class="flex" style="color:${color}">${fa(ic, 'text-base')}</span>` : fa(ic, 'text-base')}<span class="max-w-full truncate text-[10px] font-black leading-tight text-center px-1">${tabLabel(id, label)}</span>${dot}
       </button>`;
   };
   const rest = order.slice(BAR_SIZE);
