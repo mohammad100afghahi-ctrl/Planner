@@ -453,7 +453,7 @@ function saveToolEntry(more){
 const tlPickBtn = (text, set, open, onclick, ic = 'calendar') => `<button type="button" onclick="${onclick}" aria-expanded="${!!open}" class="w-full flex items-center justify-between gap-2 bg-slate-900 border ${open ? 'border-indigo-500/50' : 'border-slate-800'} rounded-2xl p-4 text-right"><span class="text-xs font-black ${set ? 'text-white' : 'text-slate-500'}">${text}</span>${fa(ic, 'text-xs text-slate-500')}</button>`;
 const tlClearBtn = onclick => `<button type="button" onclick="${onclick}" aria-label="پاک کردن" class="w-12 shrink-0 self-stretch flex items-center justify-center bg-slate-900 text-slate-500 rounded-2xl border border-slate-800">${fa('xmark', 'text-xs')}</button>`;
 function tlCalBox(which){
-  const ed = state.tlEd, c = ed.cal;
+  const ed = state.tlEd, c = ed && ed.cal;
   if(!c || c.which !== which) return '';
   return renderPickCalendar({ jy:c.jy, jm:c.jm, date: which === 'day' ? ed.day : which === 'last' ? ed.last : ed.v[which], prev:'tlCalPrev', next:'tlCalNext', pick:'tlCalPick' });
 }
@@ -472,9 +472,13 @@ function tlInput(f, v){
   if(f.type === 'choice') return `<div class="flex flex-wrap gap-2">${tlOpts(f).map(o => tlOptChip(o, v === o.id, `tlEdPick('${f.id}', '${o.id}')`)).join('')}</div>`;
   if(f.type === 'rate') return tlStars(v || 0, i => `tlEdPick('${f.id}', ${i})`);
   if(f.type === 'time') return `<div class="flex gap-2">${tlPickBtn(v ? esc(fd(v)) : 'انتخاب ساعت', v, false, `tlTime('entry', '${f.id}')`, 'clock')}${v ? tlClearBtn(`tlEdSet('${f.id}', null, true)`) : ''}</div>`;
-  if(f.type === 'date') return `<div class="flex gap-2">${tlPickBtn(v ? jDate(v, true) : 'انتخاب تاریخ', v, state.tlEd.cal && state.tlEd.cal.which === f.id, `tlCalToggle('${f.id}')`)}${v ? tlClearBtn(`tlEdSet('${f.id}', null, true)`) : ''}</div>${tlCalBox(f.id)}`;
+  if(f.type === 'date') return `<div class="flex gap-2">${tlPickBtn(v ? jDate(v, true) : 'انتخاب تاریخ', v, state.tlEd && state.tlEd.cal && state.tlEd.cal.which === f.id, `tlCalToggle('${f.id}')`)}${v ? tlClearBtn(`tlEdSet('${f.id}', null, true)`) : ''}</div>${tlCalBox(f.id)}`;
   return '';
 }
+// what «+» asks for; the builder's preview draws it too
+const tlInputs = (tool, v) => tlFields(tool.cfg).map(f => f.type === 'check'
+  ? `<button type="button" role="checkbox" aria-checked="${!!v[f.id]}" onclick="tlEdSet('${f.id}', ${!v[f.id]}, true)" class="w-full ${TL_CARD} p-4 flex items-center gap-3 text-right">${tlBox(!!v[f.id], tlColor(tool.cfg.color))}<span class="text-sm font-black text-slate-200 min-w-0 break-words">${esc(f.label)}</span></button>`
+  : field(esc(f.label), tlInput(f, v[f.id]))).join('');
 function renderToolEntryDialog(){
   const ed = state.tlEd, tool = tlTool(ed.toolId);
   if(!tool) return '';
@@ -483,9 +487,7 @@ function renderToolEntryDialog(){
     ${ed.added ? `<p role="status" class="text-[11px] font-black text-emerald-400">${fa('check', 'ml-1.5')}«${esc(ed.added)}» اضافه شد</p>` : ''}
     ${tool.cfg.mode === 'log' ? `<div class="space-y-3">${segmented([['t', 'امروز'], ['y', 'دیروز'], ['o', ed.day !== today && ed.day !== yest ? jDate(ed.day) : 'روز دیگه']],
       cal ? 'o' : ed.day === today ? 't' : ed.day === yest ? 'y' : 'o', k => k === 'o' ? "tlCalToggle('day')" : `tlEdDay('${k === 't' ? today : yest}')`)}${tlCalBox('day')}</div>` : ''}
-    ${tlFields(tool.cfg).map(f => f.type === 'check'
-      ? `<button type="button" role="checkbox" aria-checked="${!!ed.v[f.id]}" onclick="tlEdSet('${f.id}', ${!ed.v[f.id]}, true)" class="w-full ${TL_CARD} p-4 flex items-center gap-3 text-right">${tlBox(!!ed.v[f.id], tlColor(tool.cfg.color))}<span class="text-sm font-black text-slate-200 min-w-0 break-words">${esc(f.label)}</span></button>`
-      : field(esc(f.label), tlInput(f, ed.v[f.id]))).join('')}
+    ${tlInputs(tool, ed.v)}
     ${tool.cfg.cycle ? field('هر چند روز یه بار', tlStepper(ed.every || 7, 1, 730, 'tlEdEvery', 'روز')) + field('آخرین بار', `<div class="flex gap-2">${tlPickBtn(ed.last ? tlDayName(ed.last) : 'هنوز نه', ed.last, ed.cal && ed.cal.which === 'last', "tlCalToggle('last')")}</div>${tlCalBox('last')}`) : ''}`;
   return renderDialog({ title: esc(tool.name), wide:true, line:true, onClose:'closeToolEntry()', body,
     footer: `${dlgPrimary('ذخیره', 'saveToolEntry()')}${!ed.id && tool.cfg.mode === 'list' ? dlgSecondary('ذخیره و بعدی', 'saveToolEntry(true)') : ''}${ed.id ? `<button type="button" onclick="tlDeleteEntry('${ed.id}')" aria-label="حذف" class="w-12 shrink-0 self-stretch flex items-center justify-center text-rose-500 bg-rose-500/10 rounded-xl border border-rose-500/20">${fa('trash-can', 'text-xs')}</button>` : ''}` });
@@ -557,7 +559,7 @@ function tlMeta(tool, e, skip = []){
     if(f.type === 'check') return `<button type="button" role="checkbox" aria-checked="${!!v}" onclick="event.stopPropagation(); tlFlip('${e.id}', '${f.id}')" class="h-6 inline-flex items-center gap-2 text-[11px] font-bold ${v ? 'text-slate-200' : 'text-slate-500'}">${tlBox(!!v, tlColor(tool.cfg.color))}${esc(f.label)}</button>`;
     if(f.type === 'number') return `<span class="h-6 inline-flex items-center text-[11px] font-black text-slate-300" title="${ea(f.label)}">${f.unit ? '' : esc(f.label) + ' '}${tlUnit(v, f)}</span>`;
     if(f.type === 'text') return `<span class="min-w-0 text-[11px] leading-6 font-bold text-slate-400 break-words" dir="auto">${esc(v)}</span>`;
-    return `<span class="h-6 inline-flex items-center gap-1 text-[11px] font-bold text-slate-500">${fa(TL_TYPES[f.type][1], 'text-[9px]')}${esc(tlWords(f, v))}</span>`;
+    return `<span class="${f.type === 'time' ? 'min-w-0 leading-6 break-words' : 'h-6 inline-flex items-center gap-1'} text-[11px] font-bold text-slate-500">${fa(TL_TYPES[f.type][1], `text-[9px]${f.type === 'time' ? ' ml-1' : ''}`)}${f.type === 'time' ? esc(f.label) + ' ' : ''}${esc(tlWords(f, v))}</span>`;
   }).join('');
 }
 const tlNote = (tool, e) => tlOfType(tool.cfg, 'long').filter(f => tlHas(e.v[f.id])).map(f => `<p class="text-right text-[11px] text-slate-500 leading-relaxed line-clamp-2 mt-1.5" dir="auto">${esc(e.v[f.id])}</p>`).join('');
@@ -882,7 +884,15 @@ function editTool(id){
 // a new one goes back to the choice it came from
 function closeToolBuild(){ const b = state.tlBuild; state.tlBuild = null; if(b && !b.id && state.tools.length) state.tlGallery = true; render(); }
 function tlB(patch){ Object.assign(state.tlBuild, patch); render(); }
-function tlCfg(patch){ state.tlBuild.cfg = tlFix({ ...state.tlBuild.cfg, ...patch }); render(); }
+function tlCfg(patch){ state.tlBuild.cfg = tlFix({ ...state.tlBuild.cfg, ...patch }); tlListToo(); render(); }
+// the month can't show what is written beside a daily tick: the list comes on with it, and goes if it does
+function tlListToo(){
+  const b = state.tlBuild, c = b.cfg, more = !tlTickOnly(c) && tlFields(c).length > 1;
+  if(b.from !== 'tick' || more === !!b.beside) return;
+  b.beside = more;
+  if(more && !c.views.includes('list')){ c.views = ['list', ...c.views]; b.listToo = true; b.pvView = 'list'; }
+  else if(!more && b.listToo){ c.views = c.views.filter(v => v !== 'list'); if(!c.views.length) c.views = ['month']; b.listToo = false; b.pvView = null; }
+}
 // typing changes the preview only: the field being typed in stays as it is (Persian keyboards compose)
 function tlPvSoon(){ const box = document.getElementById('tl-preview'); if(box) box.innerHTML = vaultScreen(tlPreview()); }
 function tlPv(view){ state.tlBuild.pvView = view; tlPvSoon(); }
@@ -1007,7 +1017,7 @@ function tlSample(tool){
 function tlPreview(){
   const b = state.tlBuild, tool = { id: b.id || 'pv', name:b.name, cfg:tlDress(b.cfg) }, mine = b.id ? tlEntriesOf(b.id) : [];
   return `<div class="flex items-center gap-3 mb-4"><span class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border" style="${tagTint(tool.cfg.color, '1f', '26')}">${fa(tlIcon(tool.cfg.icon), 'text-sm')}</span><p class="text-sm font-black text-white truncate" dir="auto">${esc(tool.name) || 'بی‌اسم'}</p>${mine.length ? '' : '<span class="mr-auto text-[10px] font-bold text-slate-600 shrink-0">نمونه</span>'}</div>
-    ${tlFields(tool.cfg).length ? tlBody(tool, mine.length ? mine : tlSample(tool), true) : ''}`;
+    ${tlFields(tool.cfg).length ? `${tlNeedsForm(tool.cfg) ? `<div class="mb-6"><p class="text-[11px] font-black text-slate-500 mb-3">با زدن «+»</p><div inert class="${TL_CARD} p-4 space-y-4">${tlInputs(tool, {})}</div></div><p class="text-[11px] font-black text-slate-500 mb-3">صفحه‌ش</p>` : ''}${tlBody(tool, mine.length ? mine : tlSample(tool), true)}` : ''}`;
 }
 const tlSmall = 'w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs font-bold text-white focus:outline-none';
 const tlPlus = (label, onclick) => `<button type="button" onclick="${onclick}" class="w-full py-3.5 border-2 border-dashed border-slate-700 rounded-2xl text-xs font-black text-slate-400">${fa('plus', 'ml-2 text-[10px]')}${label}</button>`;

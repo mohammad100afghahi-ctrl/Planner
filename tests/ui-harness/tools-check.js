@@ -26,6 +26,14 @@ export async function run(){
   g(`tlDayTap('${two2}', ${now})`); ok('two ticks: a day opens both', document.querySelectorAll('#app .modal-overlay [role=checkbox]').length === 2); g('state.tlDayList = null; render()');
   g(`tlTick('${two2}', '${tc.fields[1].id}'); editTool('${two2}'); tlTickMany(false); saveToolBuild()`);
   ok('back to one tick: the other is put aside', g(`tlFields(tlTool('${two2}').cfg).length`) === 1 && g(`tlTool('${two2}').cfg.fields.length`) === 2 && g(`tlTool('${two2}').cfg.fields[0].label`) === 'مسواک');
+  // something written beside the tick: the preview shows its name and place, and the list comes on
+  g(`startTool('tick'); tlNameIn('مسواک'); tlAddField('time')`);
+  const bt = state.tlBuild.cfg.fields[1].id, seen = () => g('tlPreview()');
+  g(`tlFSet('${bt}', 'label', 'کی زدم')`); const pv1 = seen();
+  ok('beside a tick: list on, name in form and list', state.tlBuild.cfg.views.join() === 'list,month' && pv1.split('کی زدم').length > 3);
+  g(`tlFMove('${bt}', -1)`); ok('beside a tick: order shows', seen() !== pv1);
+  g(`tlFOff('${bt}')`); ok('beside a tick: gone, list too', state.tlBuild.cfg.views.join() === 'month' && !seen().includes('با زدن'));
+  g(`Object.keys(TL_TYPES).forEach(t => tlAddField(t))`); ok('preview: draws every kind of field', seen().includes('انتخاب تاریخ')); g('state.tlBuild = null; render()');
   // a tool is a tab of its own
   g(`navigateTo('today'); navigateTo('tool:tl-books')`); ok('tab: opens its own page', state.view === 'tools' && state.tlOpen === 'tl-books');
   history.back(); await wait(300); ok('tab: back goes where it came from', state.view === 'today');
