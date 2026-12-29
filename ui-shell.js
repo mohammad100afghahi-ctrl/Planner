@@ -667,7 +667,7 @@ function renderGregPickCalendar({ y, m, date, prev, next, pick }){
    and the reminder refresh both wait while one is on screen.
    The task editor reference is the only form in the set, so every editor uses
    its frame: header with title (and delete), labelled fields, save/cancel. */
-function renderEditorFrame({ title, body, onClose, onSave, saveLabel = 'ذخیره', onDelete, extraHead = '', inline }){
+function renderEditorFrame({ title, body, onClose, onSave, saveLabel = 'ذخیره', onDelete, extraHead = '', inline, noFooter }){ // noFooter: the form has its own save button
   if(isDesk()){
     const aside = `
       <aside class="${inline ? 'modal-overlay w-[520px] shrink-0 h-full relative z-30' : 'absolute inset-y-0 left-0 w-[520px] max-w-full'} bg-slate-950 border-r border-slate-800 flex flex-col overflow-hidden shadow-2xl" role="dialog" aria-label="${ea(title)}">
@@ -680,10 +680,10 @@ function renderEditorFrame({ title, body, onClose, onSave, saveLabel = 'ذخیر
           </div>
         </header>
         <div class="flex-1 overflow-y-auto p-8 custom-scrollbar space-y-8" data-scroll="editor">${body}</div>
-        <div class="p-8 border-t border-slate-800 bg-slate-950 flex items-center gap-4 shrink-0">
+        ${noFooter ? '' : `<div class="p-8 border-t border-slate-800 bg-slate-950 flex items-center gap-4 shrink-0">
           <button type="button" onclick="${onSave}" class="flex-1 py-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-black shadow-lg shadow-indigo-900/40 transition-all">${saveLabel}</button>
           <button type="button" onclick="${onClose}" class="px-6 py-4 bg-slate-900 hover:bg-slate-800 text-slate-400 rounded-2xl font-black transition-all">انصراف</button>
-        </div>
+        </div>`}
       </aside>`;
     return inline ? aside : `<div class="modal-overlay fixed inset-0 z-[60] bg-slate-950/60 backdrop-blur-sm" onclick="if(event.target===this) ${onClose}">${aside}</div>`;
   }
@@ -701,10 +701,10 @@ function renderEditorFrame({ title, body, onClose, onSave, saveLabel = 'ذخیر
       </header>
       <main class="safe-area-bottom-sm p-4">
         <div class="space-y-6">${body}</div>
-        <div class="mt-10 pb-10">
+        ${noFooter ? '' : `<div class="mt-10 pb-10">
           <button type="button" onclick="${onSave}" class="w-full py-4 bg-indigo-600 text-white rounded-2xl font-black shadow-2xl shadow-indigo-900/40 active:scale-[0.98] transition-all">${saveLabel}</button>
           <button type="button" onclick="${onClose}" class="w-full py-4 mt-3 bg-slate-900 text-slate-500 rounded-2xl font-black border border-slate-800">انصراف</button>
-        </div>
+        </div>`}
       </main>
     </div>`;
 }
@@ -790,6 +790,7 @@ function renderOverlays(){
     nbOverlays(), // «دفتر»: under the rest, a task made from a line opens over it
     // on the tasks page the desktop editor is part of the page, not a drawer
     state.taskEditor && (!desk || state.view !== 'tasks') && !tasksLocked() ? renderTaskEditor() : '',
+    state.taskEditor && state.timeDlg && state.timeDlg.key === 'task' ? timeDialog() : '',
     state.recurringEditor && !tasksLocked() ? renderRecurringEditorModal() : '',
     state.subscriptionEditor && !vaultHides('subscriptions') ? renderSubscriptionEditorModal() : '',
     state.purchaseEditor && !vaultHides('purchases') ? renderPurchaseEditorModal() : '',

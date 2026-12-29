@@ -32,6 +32,7 @@ const TIME_FIELDS = {
   warnTime:['هشدار زنجیره', () => streakSettings().warnTime, v => saveStreakSettings({ warnTime:v })],
   ringTime:['زنگ زنجیره', () => streakSettings().ringTime, v => saveStreakSettings({ ringTime:v })],
   ring2Time:['زنگ دوم', () => streakSettings().ring2Time, v => saveStreakSettings({ ring2Time:v })],
+  task:['ساعت زنگ', () => state.taskEditor && state.taskEditor.draft.reminderTime, v => { if(state.taskEditor) editorSetBellTime(v); }], // ui-tasks.js, «زنگ»
 };
 // a stored value goes on screen only if it reads as a time
 const timeHM = v => /^([01]\d|2[0-3]):[0-5]\d/.test(v || '') ? v.slice(0, 5) : '';

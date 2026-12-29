@@ -2209,17 +2209,11 @@ function subtaskKeydown(e, taskId){ if(e.key === 'Enter') addSubtask(taskId); }
 function toggleTodayExpand(taskId){ state.todayExpanded[taskId] = !state.todayExpanded[taskId]; render(); }
 
 /* ---------- task editor modal (create / edit — all settings first, applied on confirm) ---------- */
-function openTaskEditorNew(){
-  state.taskEditor = {
-    mode:'create', taskId:null, draft:{ title:'', notes:'', tagIds:[], priority:null, date:'', durationMin:null, subtasks:[], ...newTaskReminderDraft(), recurring:{ enabled:false, weekdays:[] } },
-    calendarOpen:false, calendarViewJY:null, calendarViewJM:null,
-    isRecurringInstance:false, applyToFutureRecurring:false,
-  };
-  render();
-}
+// a new task starts on today, like the quick field; «بدون تاریخ» is one tap away in «کِی»
+function openTaskEditorNew(){ openTaskEditorNewForDate(dateKey(new Date())); }
 function openTaskEditorNewForDate(dateStr){
   state.taskEditor = {
-    mode:'create', taskId:null, draft:{ title:'', notes:'', tagIds:[], priority:null, date:dateStr, durationMin:null, subtasks:[], ...newTaskReminderDraft(), recurring:{ enabled:false, weekdays:[] } },
+    mode:'create', taskId:null, open:null, draft:{ title:'', notes:'', tagIds:[], priority:null, date:dateStr, durationMin:null, subtasks:[], ...newTaskReminderDraft(), recurring:{ enabled:false, weekdays:[] } },
     calendarOpen:false, calendarViewJY:null, calendarViewJM:null,
     isRecurringInstance:false, applyToFutureRecurring:false,
   };
@@ -2261,15 +2255,27 @@ function autoGrowTextarea(el){
   el.style.height = Math.min(el.scrollHeight + 2, 240) + 'px';
 }
 function closeTaskEditor(){ state.taskEditor = null; render(); }
-function editorToggleRecurring(){
-  const d = state.taskEditor.draft;
-  d.recurring.enabled = !d.recurring.enabled;
+/* «کِی» ← یک‌بار / هر هفته / هر سال. Yearly lives in the reminder (reminder_kind), so it always has an hour. */
+function editorSetRepeat(kind){
+  const ed = state.taskEditor, d = ed.draft;
+  ed.calendarOpen = false;
+  d.recurring.enabled = kind === 'week';
+  if(kind === 'week'){
+    if(!d.recurring.weekdays.length) d.recurring.weekdays = [new Date((d.date || dateKey(new Date())) + 'T12:00:00').getDay()];
+    if(d.reminderKind === 'always') d.reminderEnabled = false;
+    d.reminderKind = 'once';
+  } else if(kind === 'year'){
+    if(!d.date) d.date = dateKey(new Date());
+    editorBellOn('yearly');
+  } else if(d.reminderKind === 'yearly') d.reminderKind = 'once';
   render();
 }
 function editorToggleRecurringWeekday(dayIdx){
   const w = state.taskEditor.draft.recurring.weekdays;
   const i = w.indexOf(dayIdx);
-  if(i === -1) w.push(dayIdx); else w.splice(i, 1);
+  if(i === -1) w.push(dayIdx);
+  else if(w.length > 1) w.splice(i, 1);
+  else showInfoToast('دست‌کم یه روز لازمه.');
   render();
 }
 function editorToggleApplyToFuture(){
@@ -2286,26 +2292,20 @@ function editorSetPriority(level){
   d.priority = (d.priority === level) ? null : level;
   render();
 }
-function editorQuickDate(which){
-  const d = state.taskEditor.draft;
-  const dt = which === 'tomorrow' ? tomorrowDate() : new Date();
-  editorMoveDate(dateKey(dt));
-  render();
-}
-/* a reminder that is on the task's own day goes with it (the database does the same
-   for a move from anywhere else) — and here it moves in the form, where it can be seen */
+/* a reminder set as «همون روز» or «N روز قبل» goes with the task's day (the database does the same
+   for the same day, for a move from anywhere else); one on a day of its own stays */
 function editorMoveDate(value){
-  const d = state.taskEditor.draft;
-  if(d.date && value && d.reminderEnabled && d.reminderDate === d.date) d.reminderDate = value;
+  const d = state.taskEditor.draft, before = editorBellBefore(d);
+  if(value && d.reminderEnabled && BELL_BEFORE.includes(before)) d.reminderDate = addDaysKey(value, -before);
   d.date = value;
 }
-function editorClearDate(){
-  const ed = state.taskEditor;
-  ed.draft.date = '';
+function editorSetDate(value){
+  const ed = state.taskEditor, d = ed.draft;
+  editorMoveDate(value);
   ed.calendarOpen = false;
+  if(!value && d.reminderKind !== 'always') d.reminderEnabled = false; // an hour needs a day
   render();
 }
-function editorSetDate(value){ editorMoveDate(value); render(); }
 
 /* ---------- custom Jalali calendar (task date picker) ---------- */
 function toggleTaskCalendar(){
@@ -2361,17 +2361,24 @@ function calendarPageBackToGrid(){
 function calendarPageEditTask(taskId){
   openTaskEditorEdit(taskId);
 }
-function editorSetDurationCustom(value){
-  const v = parseInt(toEnDigits(value));
-  state.taskEditor.draft.durationMin = (v && v > 0) ? v : null;
+function editorSetDuration(value){
+  const v = parseInt(toEnDigits(String(value)), 10);
+  state.taskEditor.draft.durationMin = v > 0 ? v : null;
   render();
 }
-function editorAddSubtask(){
+// what is typed in «ریز کار بعدی» but not added yet; also taken when another tile is opened or the task is saved
+function editorTakeSubtask(){
   const input = document.getElementById('editor-subtask-input');
-  const title = input.value.trim();
-  if(!title) return;
+  const title = input ? input.value.trim() : '';
+  if(!title || !state.taskEditor) return false;
   state.taskEditor.draft.subtasks.push({ id: uid(), title, done:false });
-  render();
+  input.value = '';
+  return true;
+}
+function editorAddSubtask(){
+  if(editorTakeSubtask()) render();
+  const input = document.getElementById('editor-subtask-input');
+  if(input) input.focus();
 }
 function editorRenameSubtask(subId, title){
   const s = state.taskEditor && state.taskEditor.draft.subtasks.find(x => x.id === subId);
@@ -2428,8 +2435,10 @@ async function confirmTaskEditor(){
   const ed = state.taskEditor;
   ed.draft.title = title;
   ed.draft.notes = (ed.draft.notes || '').trim();
+  editorTakeSubtask();
+  ed.draft.subtasks = ed.draft.subtasks.filter(s => s.title.trim());
   const reminderRow = taskReminderRow(ed.draft);
-  if(!reminderRow) return;
+  if(!reminderRow){ ed.open = 'bell'; render(); return; } // the toast says why; the hour is right there
   // a task that starts ringing on a day is that day's task — undated, it would be in no day of تقویم and not on امروز
   if(!ed.draft.date && reminderRow.reminder_at && !(ed.mode === 'edit' && state.tasks.find(t => t.id === ed.taskId)?.reminderAt)) ed.draft.date = dateKey(new Date(reminderRow.reminder_at));
 
@@ -3323,7 +3332,6 @@ function closeWinSos(){ state.winSos = null; render(); }
      always   — no date at all; sits at the top until you retire it
    Each one starts showing `leadDays` before its date and keeps showing until
    you tick it off, so nothing quietly passes while you weren't looking. */
-const REMINDER_KIND_LABEL = { once:'یک‌بار', yearly:'سالانه', deadline:'مهلت‌دار', always:'همیشگی' };
 const REMINDER_DEFAULT_LEAD = { once:3, yearly:7, deadline:14, always:0 };
 const REMINDER_STATUS_RANK = { late:0, expired:0, today:1, soon:2, pinned:3 };
 /* a yearly reminder you never ticked off rolls to next year once it's this far past */

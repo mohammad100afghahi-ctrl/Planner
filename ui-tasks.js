@@ -229,7 +229,6 @@ function refreshTasksMobileList(){
 }
 
 /* ---------- task editor ---------- */
-function editorToggleTagPicker(){ state.taskEditor.tagPickerOpen = !state.taskEditor.tagPickerOpen; render(); }
 /* Picking a day keeps the calendar open and lists that day's tasks right under
    it, so you can look through days before settling; «تأیید تاریخ» closes it. */
 function renderTaskCalendarPicker(){
@@ -252,88 +251,122 @@ function renderTaskCalendarPicker(){
       <button type="button" onclick="toggleTaskCalendar()" class="w-full py-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl text-xs font-black shadow-lg shadow-indigo-900/40 transition-all">${fa('check', 'ml-1')}تأیید تاریخ</button>
     </div>`;
 }
+/* Two rows of tiles under the title (the user's choice among four drafts, 2026-12-29): seven details and the
+   save button. A tile carries its own value; tapping it opens only that detail below. Same on phone and desktop. */
+const TASK_TILES = { when:['calendar-day', 'کِی'], bell:['bell', 'زنگ'], tags:['tag', 'تگ'], priority:['flag', 'اولویت'], duration:['hourglass-half', 'مدت'], subtasks:['list-check', 'ریز کارها'], notes:['align-right', 'یادداشت'] };
+const taskRepeat = d => d.recurring.enabled ? 'week' : d.reminderEnabled && d.reminderKind === 'yearly' ? 'year' : 'once';
+function taskDayName(key){
+  const n = Math.round((Date.parse(key) - Date.parse(dateKey(new Date()))) / 86400000);
+  return n === 0 ? 'امروز' : n === 1 ? 'فردا' : n === 2 ? 'پس‌فردا' : n > 2 && n < 7 ? WEEKDAYS_FA[new Date(key + 'T12:00:00').getDay()] : jDate(key);
+}
+const bellBeforeName = n => n === 0 ? 'همون روز' : n === 7 ? 'یه هفته قبل' : `${fd(n)} روز قبل`;
+// the value a tile shows, '' = not set
+function taskTileValue(d, key){
+  if(key === 'when'){
+    if(d.recurring.enabled){
+      const days = WEEKDAY_DISPLAY_ORDER.filter(x => d.recurring.weekdays.includes(x));
+      return days.length === 7 ? 'هر روز' : 'هر ' + days.map(x => days.length > 1 ? WEEKDAYS_FA[x][0] : WEEKDAYS_FA[x]).join('، ');
+    }
+    return !d.date ? '' : taskRepeat(d) === 'year' ? `هر سال ${jDate(d.date)}` : taskDayName(d.date);
+  }
+  if(key === 'bell'){
+    if(!d.reminderEnabled) return '';
+    if(d.reminderKind === 'always' && !d.recurring.enabled) return 'تا انجام';
+    const before = d.recurring.enabled ? d.reminderDaysBefore || 0 : editorBellBefore(d);
+    const day = before === 0 ? '' : before > 0 && (d.recurring.enabled || BELL_BEFORE.includes(before)) ? bellBeforeName(before) : d.reminderDate ? taskDayName(d.reminderDate) : '';
+    return [fd(d.reminderTime), day, d.reminderKind === 'deadline' ? 'مهلت' : ''].filter(Boolean).join('، ');
+  }
+  if(key === 'tags') return d.tagIds.map(tagById).filter(Boolean).map(t => t.name).join('، ');
+  if(key === 'priority') return d.priority ? PRIORITY_LABEL[d.priority] : '';
+  if(key === 'duration') return d.durationMin ? `${fd(d.durationMin)} دقیقه` : '';
+  if(key === 'subtasks') return d.subtasks.length ? `${fd(d.subtasks.length)} ریز کار` : '';
+  return (d.notes || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+}
+function editorOpenTile(key){
+  const ed = state.taskEditor;
+  editorTakeSubtask();
+  ed.open = ed.open === key ? null : key;
+  ed.calendarOpen = ed.reminderCalendarOpen = false;
+  if(document.activeElement) document.activeElement.blur(); // the keyboard makes room for the choices
+  render();
+}
+const teChip = (label, on, onclick, extra = '') => `<button type="button" onclick="${onclick}" aria-pressed="${!!on}" class="te-chip ${on ? 'is-on' : ''}" ${extra}>${label}</button>`;
+const teSeg = (options, current, fn) => `<div class="te-seg">${options.map(([v, l]) => `<button type="button" onclick="${fn}('${v}')" aria-pressed="${current === v}" class="${current === v ? 'is-on' : ''}">${l}</button>`).join('')}</div>`;
+const TASK_PANELS = {
+  when(ed, d){
+    const today = dateKey(new Date()), strip = Array.from({ length:7 }, (_, i) => addDaysKey(today, i));
+    const repeat = taskRepeat(d), far = d.date && !strip.includes(d.date);
+    const repeats = [['once', 'یک‌بار'], ...(ed.mode === 'create' ? [['week', 'هر هفته']] : []), ['year', 'هر سال']];
+    return `
+      ${ed.isRecurringInstance ? '' : teSeg(repeats, repeat, 'editorSetRepeat')}
+      ${d.recurring.enabled ? `<div class="te-days">${WEEKDAY_DISPLAY_ORDER.map(x => `<button type="button" onclick="editorToggleRecurringWeekday(${x})" aria-pressed="${d.recurring.weekdays.includes(x)}" aria-label="${WEEKDAYS_FA[x]}" class="${d.recurring.weekdays.includes(x) ? 'is-on' : ''}">${WEEKDAYS_FA[x][0]}</button>`).join('')}</div>` : `
+      <div class="te-days">${strip.map((k, i) => `<button type="button" onclick="editorSetDate('${k}')" aria-pressed="${d.date === k}" aria-label="${taskDayName(k)}" class="${d.date === k ? 'is-on' : ''}"><span>${i === 0 ? 'امروز' : i === 1 ? 'فردا' : WEEKDAYS_FA[new Date(k + 'T12:00:00').getDay()][0]}</span><b>${fd(window.jalaali.toJalaali(new Date(k + 'T12:00:00')).jd)}</b></button>`).join('')}</div>
+      <div class="te-row">${teChip(fa('calendar') + (far ? jDate(d.date, true) : 'تقویم'), far || ed.calendarOpen, 'toggleTaskCalendar()')}${repeat === 'year' ? '' : teChip('بدون تاریخ', !d.date, "editorSetDate('')")}</div>
+      ${ed.calendarOpen ? renderTaskCalendarPicker() : ''}
+      ${repeat === 'year' ? '<p class="te-note">بعد از انجام، نوبت بعدی همین روز سال آینده ساخته می‌شه.</p>' : ''}`}`;
+  },
+  bell(ed, d){
+    const weekly = d.recurring.enabled, on = d.reminderEnabled, always = on && !weekly && d.reminderKind === 'always', timed = on && !always;
+    const kind = !on ? 'off' : weekly || d.reminderKind === 'yearly' ? 'once' : d.reminderKind;
+    const before = weekly ? d.reminderDaysBefore || 0 : editorBellBefore(d), own = !weekly && !BELL_BEFORE.includes(before);
+    const hours = ['09:00', '12:00', '17:00', '21:00'], past = timed && !weekly && new Date(d.reminderDate + 'T' + d.reminderTime) <= new Date();
+    return `
+      ${teSeg([['off', 'نداره'], ['once', 'سرِ ساعت'], ...(weekly ? [] : [['deadline', 'مهلت‌دار'], ['always', 'تا انجام']])], kind, 'editorSetBell')}
+      ${always ? '<p class="te-note">زنگ نمی‌زنه؛ تا انجامش ندی توی «امروز» می‌مونه.</p>' : ''}
+      ${timed ? `
+        <div class="te-row">${hours.map(h => teChip(fd(h), d.reminderTime === h, `editorSetBellTime('${h}')`)).join('')}${teChip(fa('clock') + (hours.includes(d.reminderTime) ? 'ساعت دیگه' : fd(d.reminderTime)), !hours.includes(d.reminderTime), "openTimeDlg('task')")}</div>
+        <div class="te-row">${BELL_BEFORE.map(n => teChip(bellBeforeName(n), before === n, `editorSetBellBefore(${n})`)).join('')}${weekly
+          ? `<label class="te-row te-note"><input type="text" inputmode="numeric" id="editor-bell-before" class="te-in te-num" value="${fd(before)}" oninput="editorSetBellBefore(this.value)" aria-label="چند روز قبل"> روز قبل</label>`
+          : teChip(fa('calendar') + (own && d.reminderDate ? taskDayName(d.reminderDate) : 'روز دیگه'), own, 'taskReminderCalendarToggle()')}</div>
+        ${!weekly && ed.reminderCalendarOpen ? renderPickCalendar({ jy:ed.reminderJY, jm:ed.reminderJM, date:d.reminderDate, prev:'taskReminderCalendarPrev', next:'taskReminderCalendarNext', pick:'taskReminderCalendarPick' }) : ''}
+        ${past ? `<p class="te-note te-warn">این زمان گذشته${ed.mode === 'edit' ? '' : '؛ یه ساعت جلوتر انتخاب کن'}.</p>` : ''}
+        ${weekly ? '<p class="te-note">هر نوبت، به وقت بغداد.</p>' : ''}
+        ${state.pushStatus !== 'on' ? '<p class="te-note te-warn">اعلان روی این دستگاه خاموشه؛ از تنظیمات روشنش کن.</p>' : ''}` : ''}`;
+  },
+  tags(ed, d){
+    return `<div class="te-row">${state.tags.map(t => { const on = d.tagIds.includes(t.id); return teChip(esc(t.name), on, `editorToggleTag('${t.id}')`, on ? '' : `style="color:${ea(t.color)}"`); }).join('') || '<p class="te-note">هنوز تگی نساختی؛ از تنظیمات بساز.</p>'}</div>`;
+  },
+  priority(ed, d){ return teSeg(['high', 'medium', 'low'].map(l => [l, PRIORITY_LABEL[l]]), d.priority, 'editorSetPriority'); },
+  duration(ed, d){
+    return `<div class="te-row">${[15, 30, 45, 60, 90].map(n => teChip(fd(n), d.durationMin === n, `editorSetDuration(${d.durationMin === n ? 0 : n})`)).join('')}<input type="text" inputmode="numeric" id="editor-duration" class="te-in te-num" placeholder="دقیقه" value="${d.durationMin ? fd(d.durationMin) : ''}" oninput="editorSetDuration(this.value)" aria-label="مدت به دقیقه"></div>
+      ${ed.mode === 'edit' && ed.actualMinReadonly ? `<p class="te-note">${fa('clock', 'ml-1')}زمان واقعی ثبت‌شده: ${formatDuration(ed.actualMinReadonly)}</p>` : ''}`;
+  },
+  subtasks(ed, d){
+    const desk = isDesk();
+    return `<div class="te-subs">${d.subtasks.map((s, idx) => `
+      <div class="te-sub" draggable="${desk}" ondragstart="editorSubtaskDragStart(event, ${idx})" ondragover="editorSubtaskDragOver(event)" ondrop="editorSubtaskDrop(event, ${idx})" ondragend="editorSubtaskDragEnd(event)">
+        ${s.done ? fa('circle-check', 'text-emerald-500') : ''}
+        <input type="text" dir="auto" id="editor-sub-${s.id}" class="te-in ${s.done ? 'line-through' : ''}" value="${ea(s.title)}" oninput="editorRenameSubtask('${s.id}', this.value)" aria-label="عنوان ریز کار">
+        <button type="button" onclick="editorMoveSubtask(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} aria-label="بالا">${fa('chevron-up')}</button>
+        <button type="button" onclick="editorMoveSubtask(${idx}, 1)" ${idx === d.subtasks.length - 1 ? 'disabled' : ''} aria-label="پایین">${fa('chevron-down')}</button>
+        <button type="button" onclick="editorDeleteSubtask('${s.id}')" aria-label="حذف">${fa('xmark')}</button>
+      </div>`).join('')}
+      <div class="te-sub"><input type="text" id="editor-subtask-input" class="te-in" enterkeyhint="next" placeholder="ریز کار بعدی…" aria-label="ریز کار تازه" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault(); editorAddSubtask();}"><button type="button" onclick="editorAddSubtask()" aria-label="افزودن ریز کار">${fa('plus')}</button></div></div>`;
+  },
+  notes(ed, d){ return `<textarea id="editor-notes" class="te-in" rows="5" placeholder="هرچی لازمه یادت بمونه…" aria-label="یادداشت" oninput="state.taskEditor.draft.notes=this.value">${esc(d.notes || '')}</textarea>`; },
+};
 function taskEditorBody(){
-  const ed = state.taskEditor, d = ed.draft, desk = isDesk();
-  const todayStr = dateKey(new Date()), tomorrowStr = dateKey(tomorrowDate());
-  const recurringCreate = ed.mode === 'create' && d.recurring.enabled;
+  const ed = state.taskEditor, d = ed.draft;
   const mic = voiceMic('task', 'w-12 rounded-2xl bg-slate-900 border border-slate-800');
-  const titleInput = `<input type="text" id="editor-title" value="${ea(d.title)}" placeholder="چیزی بنویسید..." oninput="state.taskEditor.draft.title=this.value;" class="${titleInputCls()}${mic ? ' min-w-0' : ''}">`;
-  const title = field('عنوان تسک', mic ? `<div class="flex gap-2">${titleInput}${mic}</div>` : titleInput, desk ? 'space-y-1' : 'space-y-1.5');
-  const notes = field('یادداشت‌ها', `<textarea id="editor-notes" placeholder="جزئیات بیشتر..." oninput="state.taskEditor.draft.notes=this.value" class="${textareaCls()}">${esc(d.notes || '')}</textarea>`, desk ? 'space-y-1' : 'space-y-1.5');
-  const chosen = d.tagIds.map(tagById).filter(Boolean);
-  const others = state.tags.filter(t => !d.tagIds.includes(t.id));
-  const tags = field(desk ? 'تگ‌ها (چندگانه)' : 'تگ‌ها', chipBox(`
-    ${chosen.map(t => `<span class="px-2 py-1 rounded-lg ${desk ? 'text-[10px]' : 'text-[9px]'} font-bold border flex items-center gap-1.5" style="${tagTint(t.color, '33', '1a')}">${esc(t.name)} <button type="button" onclick="editorToggleTag('${t.id}')" aria-label="برداشتن ${ea(t.name)}">${fa('xmark', desk ? '' : 'text-[8px] opacity-50')}</button></span>`).join('')}
-    ${others.length ? `<button type="button" onclick="editorToggleTagPicker()" aria-label="افزودن تگ" class="px-${desk ? '2' : '3'} py-1 bg-slate-800 text-slate-500 rounded-lg ${desk ? 'text-[10px]' : 'text-[9px]'} font-black border border-slate-700 hover:text-white transition-colors">+</button>` : ''}
-    ${ed.tagPickerOpen && others.length ? `<div class="w-full flex flex-wrap gap-1.5 pt-2 mt-1 border-t border-slate-800">${others.map(t => `<button type="button" onclick="editorToggleTag('${t.id}')" class="px-2 py-1 rounded-lg text-[10px] font-bold border border-slate-700 bg-slate-800 hover:text-white transition-colors" style="color:${ea(t.color)}">${esc(t.name)}</button>`).join('')}</div>` : ''}
-    ${!state.tags.length ? `<span class="text-[10px] text-slate-600">هنوز تگی نساختی — از تنظیمات بساز.</span>` : ''}`), desk ? 'space-y-2' : 'space-y-1.5');
-  const priority = field('اولویت', prioritySeg(d.priority, 'editorSetPriority'), desk ? 'space-y-2' : 'space-y-1.5');
-  const quick = (on, label, onclick) => desk
-    ? `<button type="button" onclick="${onclick}" class="flex-1 py-1.5 ${on ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-400'} rounded-lg text-[9px] font-black">${label}</button>`
-    : `<button type="button" onclick="${onclick}" class="py-2.5 ${on ? 'bg-indigo-600 text-white' : 'bg-slate-900 border border-slate-800 text-slate-500'} rounded-xl text-[9px] font-black">${label}</button>`;
-  const dateBtn = `<button type="button" onclick="toggleTaskCalendar()" class="${desk ? 'flex-1 bg-slate-900 border border-slate-800 p-3 rounded-2xl text-xs font-bold text-slate-300 flex items-center justify-between hover:border-indigo-500/50 transition-colors' : 'w-full bg-slate-900 border border-slate-800 p-4 rounded-2xl text-xs font-bold text-white flex items-center justify-between'}"><span>${d.date ? jDate(d.date, true) : 'بدون تاریخ — انتخاب از تقویم'}</span>${fa('calendar-day', 'text-indigo-500')}</button>`;
-  const quickDates = [quick(d.date === todayStr, 'امروز', "editorQuickDate('today')"), quick(d.date === tomorrowStr, 'فردا', "editorQuickDate('tomorrow')"), quick(!d.date, 'بدون تاریخ', 'editorClearDate()')].join('');
-  const date = recurringCreate ? '' : field('تاریخ (جلالی)', desk
-    ? `<div class="flex items-center gap-2">${dateBtn}</div><div class="flex gap-1">${quickDates}</div>`
-    : `<div class="space-y-2">${dateBtn}<div class="grid grid-cols-3 gap-2">${quickDates}</div></div>`, desk ? 'space-y-2' : 'space-y-1.5');
-  const duration = field('مدت زمان (دقیقه)', `
-    <div class="relative">
-      <input type="text" inputmode="numeric" value="${d.durationMin || ''}" oninput="normalizeNumericInput(this)" onchange="editorSetDurationCustom(this.value)" aria-label="مدت به دقیقه"
-        class="${desk ? 'w-full bg-slate-900 border border-slate-800 rounded-2xl p-3 text-sm font-black text-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500/50 focus:outline-none transition-all pl-12' : 'w-full bg-slate-900 border border-slate-800 rounded-xl p-3 text-xs font-black text-white focus:outline-none focus:border-indigo-500/50 transition-all text-center'}">
-      <span class="absolute ${desk ? 'left-4 text-[10px]' : 'left-3 text-[8px]'} top-1/2 -translate-y-1/2 font-bold text-slate-500 pointer-events-none">MIN</span>
-    </div>
-    ${ed.mode === 'edit' && ed.actualMinReadonly ? `<p class="text-[10px] font-bold text-slate-500">${fa('clock', 'ml-1')}زمان واقعی ثبت‌شده: ${formatDuration(ed.actualMinReadonly)}</p>` : ''}`, desk ? 'space-y-2' : 'space-y-1.5');
-  const subtasks = `
-    <div class="space-y-3">
-      <label class="block px-1 text-[10px] font-black text-slate-600 uppercase tracking-widest">${desk ? 'زیرمجموعه (Subtasks)' : 'زیرمجموعه'}</label>
-      <div class="space-y-2">
-        ${d.subtasks.map((s, idx) => `
-          <div class="flex items-center gap-3 ${desk ? 'bg-slate-900/50 border border-slate-800' : 'bg-slate-900/40 border border-slate-800/50'} p-3 rounded-xl group" draggable="${desk}"
-            ondragstart="editorSubtaskDragStart(event, ${idx})" ondragover="editorSubtaskDragOver(event)" ondrop="editorSubtaskDrop(event, ${idx})" ondragend="editorSubtaskDragEnd(event)">
-            ${desk ? fa('grip-vertical', 'text-slate-700 cursor-move') : `<span class="flex flex-col -my-1">
-              <button type="button" onclick="editorMoveSubtask(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} aria-label="بالا" class="text-slate-600 disabled:opacity-20 leading-none">${fa('chevron-up', 'text-[9px]')}</button>
-              <button type="button" onclick="editorMoveSubtask(${idx}, 1)" ${idx === d.subtasks.length - 1 ? 'disabled' : ''} aria-label="پایین" class="text-slate-600 disabled:opacity-20 leading-none">${fa('chevron-down', 'text-[9px]')}</button></span>`}
-            <div class="w-4 h-4 ${s.done ? 'bg-emerald-500 text-white' : 'border border-slate-700 bg-slate-950'} rounded flex items-center justify-center shrink-0">${s.done ? fa('check', 'text-[8px]') : ''}</div>
-            <input type="text" dir="auto" value="${ea(s.title)}" oninput="editorRenameSubtask('${s.id}', this.value)" aria-label="عنوان ریز کار" class="${desk ? 'text-xs' : 'text-[11px]'} ${s.done ? 'text-slate-500 line-through' : 'text-slate-300'} flex-1 min-w-0 bg-transparent focus:outline-none">
-            <button type="button" onclick="editorDeleteSubtask('${s.id}')" aria-label="حذف" class="${desk ? 'opacity-0 group-hover:opacity-100 reveal' : ''} text-slate-600 hover:text-rose-500 transition-all">${fa('xmark', 'text-xs')}</button>
-          </div>`).join('')}
-        <div class="flex items-center gap-3 bg-slate-900/30 border border-dashed border-slate-800 p-3 rounded-xl">
-          ${fa('plus', 'text-slate-700 text-xs')}
-          <input type="text" id="editor-subtask-input" placeholder="ریز کار جدید…" onkeydown="if(event.key==='Enter'){event.preventDefault(); editorAddSubtask();}"
-            class="flex-1 bg-transparent text-xs text-slate-300 focus:outline-none placeholder:text-slate-600">
-          <button type="button" onclick="editorAddSubtask()" class="text-[10px] font-black text-indigo-400">افزودن</button>
-        </div>
-      </div>
+  const tile = key => {
+    const [icon, name] = TASK_TILES[key], value = taskTileValue(d, key);
+    return `<button type="button" onclick="editorOpenTile('${key}')" aria-expanded="${ed.open === key}" aria-label="${name}${value ? ': ' + ea(value) : ''}" class="te-tile ${value ? 'is-set' : ''} ${ed.open === key ? 'is-open' : ''}">${fa(icon)}<span>${esc(value) || name}</span></button>`;
+  };
+  return `${ed.taskId ? nbSourceBtn('task:' + ed.taskId) : ''}
+    <div class="te">
+      <div class="flex gap-2"><input type="text" id="editor-title" value="${ea(d.title)}" placeholder="چی کار داری؟" aria-label="عنوان تسک" enterkeyhint="done" oninput="state.taskEditor.draft.title=this.value;" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault(); confirmTaskEditor();}" class="${titleInputCls()} te-title min-w-0">${mic}</div>
+      <div class="te-tiles">${Object.keys(TASK_TILES).map(tile).join('')}<button type="button" onclick="confirmTaskEditor()" class="te-save bg-indigo-600 hover:bg-indigo-500 text-white">${ed.mode === 'edit' ? 'ذخیره' : 'ثبت'}</button></div>
+      ${ed.open ? `<div class="te-panel" role="group" aria-label="${TASK_TILES[ed.open][1]}">${TASK_PANELS[ed.open](ed, d)}</div>` : ''}
+      ${ed.isRecurringInstance ? toggleRow(`${fa('rotate', 'text-indigo-400 ml-1')} بخشی از یک کار هفتگی`, 'این تغییرات برای تکرارهای بعدی هم اعمال شود', ed.applyToFutureRecurring, 'editorToggleApplyToFuture()') : ''}
     </div>`;
-  const repeat = ed.mode === 'create' ? `
-    ${toggleRow(`${fa('rotate', 'text-indigo-400 ml-1')} تکرار هفتگی`, 'این کار تکرار هفتگی داشته باشد', d.recurring.enabled, 'editorToggleRecurring()')}
-    ${d.recurring.enabled ? `<div class="space-y-2">${fieldLabel('روزهای تکرار')}<div class="flex gap-1 justify-between">${weekdayBtns(d.recurring.weekdays, x => `editorToggleRecurringWeekday(${x})`, 'indigo', 'w-9 h-9')}</div>${!d.recurring.weekdays.length ? `<p class="text-[10px] text-amber-400/80 px-1">دست‌کم یک روز را انتخاب کن.</p>` : ''}</div>` : ''}`
-    : ed.isRecurringInstance ? `
-    ${toggleRow(`${fa('rotate', 'text-indigo-400 ml-1')} بخشی از یک سری تکرارشونده`, 'این تغییرات برای تکرارهای بعدی هم اعمال شود', ed.applyToFutureRecurring, 'editorToggleApplyToFuture()')}` : '';
-  const desktopBody = `
-    <div class="space-y-4">${title}${notes}</div>
-    <div class="grid grid-cols-2 gap-6">${tags}${priority}</div>
-    <div class="grid grid-cols-2 gap-6">${date || '<div></div>'}${duration}</div>
-    ${ed.calendarOpen && !recurringCreate ? renderTaskCalendarPicker() : ''}
-    ${subtasks}
-    <section class="space-y-6 pt-8 border-t border-slate-800">${repeat}${renderTaskReminderFields(ed)}</section>`;
-  const mobileBody = `
-    ${title}${notes}
-    <div class="grid grid-cols-2 gap-4">${priority}${duration}</div>
-    ${tags}${date}
-    ${ed.calendarOpen && !recurringCreate ? renderTaskCalendarPicker() : ''}
-    ${subtasks}
-    <section class="space-y-6 pt-8 border-t border-slate-800">${repeat}${renderTaskReminderFields(ed)}</section>`;
-  return (ed.taskId ? nbSourceBtn('task:' + ed.taskId) : '') + (desk ? desktopBody : mobileBody);
 }
 function renderTaskEditor({ inline } = {}){
   const ed = state.taskEditor;
   if(!ed) return '';
   const editing = ed.mode === 'edit';
   return renderEditorFrame({
-    title: editing ? 'ویرایش تسک' : 'تسک جدید', inline,
-    body: taskEditorBody(), onClose:'closeTaskEditor()', onSave:'confirmTaskEditor()',
-    saveLabel: editing ? (isDesk() ? 'ذخیره تسک' : 'ذخیره تغییرات') : 'افزودن تسک',
+    title: editing ? 'ویرایش تسک' : 'تسک جدید', inline, noFooter:true,
+    body: taskEditorBody(), onClose:'closeTaskEditor()',
     onDelete: editing ? `deleteEditingTask()` : '',
     extraHead: editing ? (isDesk()
       ? `<button type="button" onclick="copyTaskToEditor('${ed.taskId}')" aria-label="کپی" title="کپی" class="w-9 h-9 rounded-xl border border-slate-800 text-slate-500 hover:text-white transition-all flex items-center justify-center">${fa('copy', 'text-sm')}</button>`

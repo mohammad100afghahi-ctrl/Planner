@@ -12,14 +12,38 @@ function taskReminderDraft(t){
     reminderDate:at ? dateKey(at) : '', reminderTime:at ? String(at.getHours()).padStart(2,'0')+':'+String(at.getMinutes()).padStart(2,'0') : '09:00',
     reminderKind:t.reminderKind || 'once', reminderLeadDays:t.reminderLeadDays || 0 };
 }
-function taskReminderToggle(on){
-  const d = state.taskEditor.draft;
-  d.reminderEnabled = on;
-  if(on && !d.reminderDate){
-    const next = new Date(Date.now()+3600000);
-    d.reminderDate = d.date || dateKey(next);
-    d.reminderTime = String(next.getHours()).padStart(2,'0')+':'+String(next.getMinutes()).padStart(2,'0');
-  }
+/* «زنگ» in the task editor. The day is kept as a date; «N روز قبل» is read back from the task's own day. */
+const BELL_BEFORE = [0, 1, 3, 7];
+function editorBellBefore(d){
+  return d.date && d.reminderDate ? Math.round((Date.parse(d.date) - Date.parse(d.reminderDate)) / 86400000) : null;
+}
+function editorBellOn(kind){
+  const d = state.taskEditor.draft, today = dateKey(new Date());
+  const timed = d.reminderEnabled && d.reminderKind !== 'always' && d.reminderDate;
+  d.reminderKind = kind;
+  d.reminderEnabled = true;
+  if(kind === 'always' || timed) return;
+  d.reminderDate = d.date > today ? d.date : today;
+  if(!d.recurring.enabled && d.reminderDate === today){
+    const h = new Date().getHours() + 1;
+    d.reminderTime = h < 24 ? String(h).padStart(2, '0') + ':00' : '23:55';
+  } else d.reminderTime = '09:00';
+  if(!d.date) d.date = d.reminderDate;
+}
+function editorSetBell(kind){
+  const ed = state.taskEditor, d = ed.draft;
+  ed.reminderCalendarOpen = false;
+  if(kind === 'off'){ d.reminderEnabled = false; d.reminderKind = 'once'; }
+  else editorBellOn(kind === 'once' && d.reminderKind === 'yearly' ? 'yearly' : kind);
+  render();
+}
+function editorSetBellTime(v){ state.taskEditor.draft.reminderTime = v; render(); }
+function editorSetBellBefore(n){
+  const ed = state.taskEditor, d = ed.draft;
+  n = Math.min(30, Math.max(0, parseInt(toEnDigits(String(n)), 10) || 0));
+  if(d.recurring.enabled) d.reminderDaysBefore = n;
+  else d.reminderDate = addDaysKey(d.date || d.reminderDate, -n);
+  ed.reminderCalendarOpen = false;
   render();
 }
 function taskReminderCalendarToggle(){
@@ -57,29 +81,6 @@ function recurringTaskReminderAt(tpl, day){
   const base=new Date(day+'T12:00:00Z');
   base.setUTCDate(base.getUTCDate()-(tpl.reminderDaysBefore || 0));
   return new Date(base.toISOString().slice(0,10)+'T'+tpl.reminderTime.slice(0,5)+':00+03:00').toISOString();
-}
-/* The approved editor has no reminder or repeat fields, so they sit in their
-   own block under the subtasks, built from the editor's own parts. */
-function renderTaskReminderFields(ed){
-  const d=ed.draft, weekly=d.recurring.enabled;
-  const timezone=Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const box='w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm font-black text-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500/50 focus:outline-none transition-all';
-  const hint=d.reminderKind==='always' && !weekly ? 'تا انجام کار، در بخش امروز نمایش داده می‌شود.'
-    : weekly ? 'در هر نوبت تکرار، به وقت بغداد هشدار داده می‌شود.'
-    : `زمان هشدار جدا از تاریخ انجام کار است؛ به وقت دستگاه (${escapeHtml(timezone)}).`;
-  return `
-    ${toggleRow(fa('bell','text-indigo-400 ml-1')+' یادآوری','این کار یادآوری داشته باشد', d.reminderEnabled, `taskReminderToggle(${!d.reminderEnabled})`)}
-    ${d.reminderEnabled ? `<div class="space-y-4 bg-indigo-600/5 border border-indigo-500/20 p-4 rounded-2xl">
-      ${!weekly ? field('نوع یادآوری', segmented(Object.entries(REMINDER_KIND_LABEL), d.reminderKind, k => `state.taskEditor.draft.reminderKind='${k}'; render()`)) : ''}
-      <div class="grid grid-cols-2 gap-4">
-        ${weekly ? field('چند روز قبل', `<input class="${box}" type="number" min="0" max="30" aria-label="روزهای قبل از تسک" value="${d.reminderDaysBefore || 0}" onchange="state.taskEditor.draft.reminderDaysBefore=Math.min(30,Math.max(0,Number(this.value)||0))">`)
-          : d.reminderKind!=='always' ? field('تاریخ هشدار', `<button type="button" onclick="taskReminderCalendarToggle()" class="${box} flex items-center justify-between"><span>${d.reminderDate ? formatDateShort(d.reminderDate) : 'انتخاب از تقویم'}</span>${fa('calendar-day','text-indigo-500')}</button>`) : ''}
-        ${weekly || d.reminderKind!=='always' ? field('ساعت هشدار', `<input type="time" aria-label="ساعت هشدار" value="${escapeHtml(d.reminderTime)}" onchange="state.taskEditor.draft.reminderTime=this.value" class="${box}">`) : ''}
-      </div>
-      ${!weekly && ed.reminderCalendarOpen && d.reminderKind!=='always' ? renderPickCalendar({jy:ed.reminderJY,jm:ed.reminderJM,date:d.reminderDate,prev:'taskReminderCalendarPrev',next:'taskReminderCalendarNext',pick:'taskReminderCalendarPick'}) : ''}
-      <p class="text-[10px] text-slate-400 leading-relaxed">${hint}${!weekly && d.reminderKind==='yearly' ? ' پس از انجام، نوبت بعد در همان روز شمسی سال آینده ساخته می‌شود.' : ''}</p>
-      ${state.pushStatus!=='on' && (weekly || d.reminderKind!=='always') ? `<p class="text-[10px] text-amber-400/80 leading-relaxed">برای دریافت هشدار روی گوشی، «اعلان‌های مرورگر» را در تنظیمات روشن کن.</p>` : ''}
-    </div>` : ''}`;
 }
 function renderRecurringReminderFields(ed){
   const box='w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm font-black text-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500/50 focus:outline-none transition-all';
