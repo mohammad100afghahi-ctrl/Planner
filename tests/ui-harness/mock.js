@@ -318,6 +318,8 @@
           const missed = op === 'update' && (window.__noMatch || []).includes(name);
           if(missed) window.__noMatch = window.__noMatch.filter(t => t !== name);
           res = { data: op === 'update' && !missed ? [{ id:(filters.find(f => f[0] === 'id') || [])[1] }] : op === 'update' ? [] : null, error: null, status:200 };
+          // __failWrite lists tables whose next write the server refuses (once)
+          if((window.__failWrite || []).includes(name)){ window.__failWrite = window.__failWrite.filter(t => t !== name); res = { data:null, error:{ message:'mock: write refused' }, status:500 }; }
         }
         return Promise.resolve(res).then(ok, fail);
       },
