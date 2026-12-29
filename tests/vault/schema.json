@@ -23,6 +23,8 @@
   "push_subscriptions": ["endpoint", "p256dh", "auth", "user_agent"],
   "recurring_templates": ["title", "priority", "notes"],
   "reminders": ["title", "kind", "note"],
+  "notify_log": ["kind"],
+  "notify_prefs": ["morning_at", "items"],
   "streak_settings": ["warn_time", "ring_time", "ring2_time"],
   "subscriptions": ["name", "cycle", "note"],
   "subtasks": ["title"],

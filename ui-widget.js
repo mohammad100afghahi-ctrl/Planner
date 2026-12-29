@@ -2,7 +2,7 @@
    The Android app's home-screen widgets (android/app …/widget): «بعدی», «امروز» with its ticks,
    «زنجیره», «سررسیدها», «افزودن» and «قفل». They show what this site works out, never a copy of
    its rules: widgetSnapshot() is built from the same todayData / computeStreak / tvUpcoming /
-   briefSections the pages use, so a widget can't disagree with the app. «قفل» comes from the
+   dueRows the pages use, so a widget can't disagree with the app. «قفل» comes from the
    phone alone. «مادر» is never on a widget: the home screen is seen by whoever holds the phone.
 
    Two ways in:
@@ -52,7 +52,7 @@ function widgetSnapshot(){
     return { id:t.id, t: locked ? 'یه کار' : t.title, done:!!t.done, ...(m != null ? { at:m } : {}), ...(t.durationMin && !t.done ? { min:t.durationMin } : {}) };
   };
   const sk = computeStreak();
-  const due = ((briefSections().find(s => s.label === 'سررسیدها') || {}).rows || []).slice(0, WIDGET_DUE_ROWS)
+  const due = dueRows().slice(0, WIDGET_DUE_ROWS)
     .map(r => ({ t:widgetText(r.text), sub:widgetText(r.sub), n:r.n == null ? 0 : r.n, icon:r.icon }));
   return {
     v:1, at:now.getTime(), day:today,
@@ -61,7 +61,7 @@ function widgetSnapshot(){
     leftMin:open.reduce((s, t) => s + (t.durationMin || 0), 0),
     next:tvUpcoming(26).filter(x => x.at > now.getTime()).slice(0, 6).map(x => ({ t:x.title, at:x.at, icon:x.icon })),
     // without the key the alarms aren't sent at all: the app keeps ringing by the last list that had their names
-    ...(locked ? {} : { alarms:[...reminderAlarms(), ...streakAlarms(), ...toolAlarms()].sort((a, b) => a.at - b.at) }),
+    ...(locked ? {} : { alarms:[...(notifyAllowed('task', today) ? reminderAlarms() : []), ...streakAlarms(), ...toolAlarms()].sort((a, b) => a.at - b.at) }),
     streak:{ days:sk.streak, atRisk:!!sk.atRisk },
     due,
   };

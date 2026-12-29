@@ -102,7 +102,7 @@ function taskReminderLabel(t){
 /* ---------- where a reminder shows ----------
    A reminder is kept in one of two places: on a task (tasks.reminder_at), or on a weekly
    task's template (recurring_templates.reminder_time) — and that one has no task row until
-   its own day. تسک‌ها، تقویم and بریف all read it through here, so it can't be on one page
+   its own day. تسک‌ها، تقویم and «اعلان و زنگ» all read it through here, so it can't be on one page
    and missing from another. The morning notification has the same rule in
    send-push/reminders-today.ts. Checked by tests/reminders/check.mjs. */
 function templateReminderLabel(tpl){
@@ -192,7 +192,8 @@ function streakAlarms(){
   const s = streakSettings(), now = new Date();
   const at = hm => { const [h, m] = hm.split(':').map(Number); return new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m).getTime(); };
   const title = `زنجیرهٔ ${fd(sk.streak)} روزه‌ت در خطره — امروز هنوز کاری تموم نکردی`;
-  return [s.ringTime, ...(s.ring2 ? [s.ring2Time] : [])].map(t => ({ at:at(t), title }));
+  const today = dateKey(now); // «اعلان و زنگ» (notify.js): the switch, the days, «امروز ساکت»
+  return [['ring', s.ringTime], ['ring2', s.ring2Time]].filter(([k]) => notifyAllowed(k, today)).map(([, t]) => ({ at:at(t), title }));
 }
 // Keep an already-open Today page current when an alarm time passes.
 let taskReminderVisibleSignature='';

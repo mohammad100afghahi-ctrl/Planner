@@ -1,6 +1,6 @@
 /* Every path a task reminder takes, checked on the real code without a browser or a
    database:  node tests/reminders/check.mjs        (Node 24)
-   - the app: what تسک‌ها and بریف show for a weekly task with a reminder
+   - the app: what تسک‌ها and «اعلان و زنگ» show for a weekly task with a reminder
    - the morning notification: the same alarms as the app, day by day
    - MCP: with «کارها» closed to AI (the default) an AI reaches no task section, tool or history of them; read-only lets it
      read but not write; opened for writing, what its create / update / get_today really do
@@ -10,6 +10,7 @@ import vm from 'node:vm';
 import { stripTypeScriptTypes } from 'node:module';
 import { ringingToday } from '../../supabase/functions/send-push/reminders-today.ts';
 import { ticksLeft, ticksWait, toolRings, toolWaits } from '../../supabase/functions/send-push/tools-today.ts';
+import { morningDue, notifyAllowed, notifyAt, notifySilent } from '../../supabase/functions/send-push/notify-prefs.ts';
 import * as mcpReminders from '../../supabase/functions/madar-mcp/reminders.ts';
 
 process.env.TZ = 'Asia/Baghdad';
@@ -119,11 +120,36 @@ check('تسک‌ها: filtered to a tag it lacks', rows([], filters({ tagIds:['x
     const day = new Date(Date.parse('2026-12-17T12:00:00Z') + i * 86400_000).toISOString().slice(0, 10);
     const inApp = app(day + 'T08:00:00+03:00', tasks, templates)('remindersToday().map(x => x.title + " " + new Date(x.at).toTimeString().slice(0,5))');
     const inPush = ringingToday(tasks.map(t => ({ title:t.title, reminder_at:t.reminderAt, reminder_kind:t.reminderKind })), templates.map(row), [], day).map(x => x.title + ' ' + x.time);
-    check(`morning notification = بریف on ${day}`, inPush.sort(), inApp.sort());
+    check(`morning notification = the app on ${day}`, inPush.sort(), inApp.sort());
   }
   check('a turn that is already a task is not announced twice',
     ringingToday([], [row(templates[0])], [{ recurring_template_id:'a', date:'2026-12-19' }], '2026-12-19'), []);
 }
+
+/* ---------- «اعلان و زنگ»: the server and the app say the same ---------- */
+{
+  const ctx = vm.createContext({ state:{}, TIME_FIELDS:{}, streakSettings:() => ({ ring2:true }), motherSettings:() => ({ push:true }) });
+  vm.runInContext(read('notify.js'), ctx);
+  const SAT_DAY = '2026-12-19', cases = [
+    ['nothing saved: on', null, 'en_practice', true],
+    ['switched off', { items:{ en_practice:{ off:true } } }, 'en_practice', false],
+    ['not one of its days', { items:{ en_practice:{ days:[0, 1] } } }, 'en_practice', false],
+    ['one of its days', { items:{ en_practice:{ days:[6] } } }, 'en_practice', true],
+    ['«امروز ساکت» holds a tool', { quiet_on:SAT_DAY }, 'tool:x', false],
+    ['… not a task', { quiet_on:SAT_DAY }, 'task', true],
+    ['… nor a task that is off', { quiet_on:SAT_DAY, items:{ task:{ off:true } } }, 'task', false],
+    ['yesterday\'s «امروز ساکت» is over', { quiet_on:'2026-12-18' }, 'tool:x', true],
+  ];
+  for(const [name, row, kind, want] of cases){
+    check(`server: ${name}`, notifyAllowed(row, kind, SAT_DAY), want);
+    ctx.row = row;
+    check(`app: ${name}`, vm.runInContext(`state.notifyPrefs = row && notifyPrefsFromRow(row); notifyAllowed('${kind}', '${SAT_DAY}')`, ctx), want);
+  }
+  check('silent', [notifySilent({ items:{ morning:{ silent:true } } }, 'morning'), notifySilent(null, 'morning')], [true, false]);
+  check('an hour of its own, else the default', [notifyAt({ items:{ en_eve:{ at:'20:00' } } }, 'en_eve', '21:00'), notifyAt({ items:{ en_eve:{ at:'x' } } }, 'en_eve', '21:00')], ['20:00', '21:00']);
+  check('morning: before, at, late, too late, done', ['07:59', '08:00', '09:59', '10:00'].map(hm => morningDue(null, SAT_DAY, hm)).concat(morningDue({ morning_day:SAT_DAY }, SAT_DAY, '08:00'), morningDue({ morning_at:'06:30', morning_day:'2026-12-18' }, SAT_DAY, '06:30')), [false, true, true, false, false, true]);
+}
+
 
 /* ---------- MCP: the real index.ts, on a database made of arrays ---------- */
 const db = {};

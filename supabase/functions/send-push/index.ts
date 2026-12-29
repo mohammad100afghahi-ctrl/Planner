@@ -3,23 +3,23 @@ import { createClient, SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
 import jalaali from "npm:jalaali-js@1.2.8";
 import { ringingToday, taskTitleAads, turnRingingToday } from "./reminders-today.ts";
+import { morningDue, notifyAllowed, notifyAt, NotifyPrefs, notifySilent } from "./notify-prefs.ts";
 import { ticksLeft, ticksWait, toolOver, toolRings, ToolRow, toolWaits } from "./tools-today.ts";
 
 /* ---------- اعلان روی گوشی ----------
    Three ways in:
-     x-cron-secret + {action:"digest"}  — the 08:00 pg_cron job: every account's morning digest
-     x-cron-secret + {action:"english"}  — the every-10-minutes pg_cron job: «انگلیسی» nudges
-                                          that are due right now (see englishFor)
-     x-cron-secret + {action:"tasks"}    — the every-minute pg_cron job: task reminders,
-                                          English practice timers that ran out (englishTimerRun),
-                                          the evening streak warning at the user's own time (streakWarnRun),
+     x-cron-secret + {action:"tasks"}    — the every-minute pg_cron job, the only one: task reminders,
+                                          the morning summary at the user's own time (morningRun),
+                                          «انگلیسی» nudges (englishRun) and practice timers that ran out
+                                          (englishTimerRun), the evening streak warning (streakWarnRun)
                                           and the reminders of «ابزارها» (toolRemindRun)
      user JWT + {action:"publicKey"}     — the app asks for the VAPID public key before subscribing
-     user JWT + {action:"test"}          — «ارسال اعلان آزمایشی»: the caller's digest right now
-   The morning digest is one notification for «بریف» (the app's brief page,
-   which a tap opens): the most urgent row, «مادر» on its days, and how many
-   more are waiting. Only what's important rings on its own: a subscription on
-   the warning day its user picked. Only the first one makes a sound.
+     user JWT + {action:"test"}          — «آزمایش»: one fixed line to the caller's devices
+   What comes, on which days and with a sound or not is the user's («اعلان و زنگ» in تنظیمات, notify_prefs):
+   every sender asks notifyAllowed first. What was sent is kept for 7 days as kind + time, never its text
+   (notify_log: «چی اومد»).
+   The morning summary: how many tasks in the title, then the most urgent of «سررسیدها» by name and «مادر» on its
+   days; a tap opens امروز. A subscription rings on its own on the warning day its user picked.
    The VAPID pair is generated here on first use and kept in private.cron_secrets
    (via init_vapid_keys), so the private key never exists anywhere else. */
 
@@ -114,7 +114,7 @@ function sealedText(list: Sealed[], text: string, aad: string | string[], max: n
   list.push({ aad, v: t, max, or });
   return `{{sealed:${list.length - 1}}}`;
 }
-type Payload = { title: string; body: string; tag: string; silent?: boolean; view?: string; at?: number; sealed?: Sealed[] }; // view: the page a tap opens; at: a task reminder's time
+type Payload = { title: string; body: string; tag: string; silent?: boolean; view?: string; at?: number; sealed?: Sealed[]; kind: string }; // view: the page a tap opens; at: a task reminder's time; kind: its row in «اعلان و زنگ» (notify-prefs.ts), not sent along
 
 /* «مادر»: on the chosen weekdays, one consideration for Mom. Same count
    as the app's motherItemForDay — reminder days since 1970-01-01, walking the
@@ -150,17 +150,16 @@ function urgentRepairsLine(repairs: any[], sealed: Sealed[]): string {
 }
 
 /* ---------- «انگلیسی» ----------
-   Three nudges, each at its own time of day, so they can't ride the 08:00
-   digest. The `english-push` cron calls in every 10 minutes and englishFor()
-   sends whatever has just come due:
+   Three nudges, each at its own time of day. englishFor() is asked every minute
+   and gives whatever has just come due:
      after    — the class just ended and no homework is written down for today
      practice — the daily practice time, unless today is already done
-     eve      — 21:00 the night before a class, while ریز کارها are still open
+     eve      — the night before a class (21:00, or the hour the user picked), while ریز کارها are still open
    english_settings.pushed remembers the day each one last went out, so a nudge
    goes once a day however often the cron runs; ENGLISH_WINDOW_MIN stops a late
    cron from ringing in the middle of the night. */
 const ENGLISH_WINDOW_MIN = 120;
-const ENGLISH_EVE_MIN = 21 * 60;
+const ENGLISH_EVE_AT = "21:00";
 const hhmmToMin = (t: string) => { const [h, m] = String(t || "").split(":").map(Number); return (h || 0) * 60 + (m || 0); };
 const weekdayOf = (day: string) => new Date(day + "T00:00:00Z").getUTCDay();
 const localDayOf = (iso: string) => new Date(Date.parse(iso) + TZ_OFFSET_HOURS * 3600_000).toISOString().slice(0, 10);
@@ -191,7 +190,7 @@ async function englishData(sb: SupabaseClient, uid: string, today: string) {
   return { open, practiced };
 }
 
-// the 08:00 digest's one line about English: what's on today, and whether it's a class day
+// the morning summary's one line about English: what's on today, and whether it's a class day
 async function englishDigestLine(sb: SupabaseClient, uid: string, today: string): Promise<string> {
   const { data: s } = await sb.from("english_settings").select("class_days, class_time, class_times").eq("user_id", uid).maybeSingle();
   const { open } = await englishData(sb, uid, today);
@@ -204,10 +203,10 @@ async function englishDigestLine(sb: SupabaseClient, uid: string, today: string)
   return "";
 }
 
-async function englishFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
+async function englishFor(sb: SupabaseClient, uid: string, prefs: NotifyPrefs): Promise<Payload[]> {
   const { data: s, error } = await sb.from("english_settings").select("*").eq("user_id", uid).maybeSingle();
   if (error) throw error;
-  if (!s || !s.push) return [];
+  if (!s) return [];
   const local = new Date(Date.now() + TZ_OFFSET_HOURS * 3600_000);
   const today = local.toISOString().slice(0, 10);
   const nowMin = local.getUTCHours() * 60 + local.getUTCMinutes();
@@ -219,12 +218,13 @@ async function englishFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
   const practiceAt = hhmmToMin(s.practice_time);
   const inWindow = (at: number) => nowMin >= at && nowMin < at + ENGLISH_WINDOW_MIN;
 
-  const wantAfter = classToday && inWindow(classEnd) && pushed.after !== today;
+  const may = (kind: string) => notifyAllowed(prefs, kind, today);
+  const wantAfter = may("en_after") && classToday && inWindow(classEnd) && pushed.after !== today;
   const inClass = classToday && nowMin >= classStart && nowMin < classEnd;
   // the habit table's rest day («جدول عادت», rest_day) is left alone
   const restToday = !!s.habit_start && s.habit_start <= today && Number(s.rest_day ?? 5) === weekdayOf(today);
-  const wantPractice = inWindow(practiceAt) && !inClass && !restToday && pushed.practice !== today;
-  const wantEve = days.includes(weekdayOf(addDaysKey(today, 1))) && nowMin >= ENGLISH_EVE_MIN && pushed.eve !== today;
+  const wantPractice = may("en_practice") && inWindow(practiceAt) && !inClass && !restToday && pushed.practice !== today;
+  const wantEve = may("en_eve") && days.includes(weekdayOf(addDaysKey(today, 1))) && nowMin >= hhmmToMin(notifyAt(prefs, "en_eve", ENGLISH_EVE_AT)) && pushed.eve !== today;
   if (!wantAfter && !wantPractice && !wantEve) return [];
 
   const { open, practiced } = await englishData(sb, uid, today);
@@ -236,7 +236,7 @@ async function englishFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
     if (!count) out.push({
       title: "انگلیسی — تکلیف امروز چی بود؟",
       body: "تا یادته ثبتش کن و اگه خواستی ریز کارهاش رو هم بنویس.",
-      tag: "medar-english-class",
+      tag: "medar-english-class", kind: "en_after",
     });
   }
 
@@ -251,7 +251,7 @@ async function englishFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
       out.push({
         title: "انگلیسی — فردا کلاس داری",
         body: `${fa(open.length)} ریز کار مونده، حدود ${fa(mins)} دقیقه وقت می‌بره. همین امشب با «${first}» شروع کن.`,
-        tag: "medar-english", ...(sealed.length ? { sealed } : {}),
+        tag: "medar-english", kind: "en_eve", ...(sealed.length ? { sealed } : {}),
       });
       eveSent = true;
     }
@@ -267,18 +267,18 @@ async function englishFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
         ? {
           title: "انگلیسی — فقط همین یه ریز کار",
           body: `«${sealedText(sealed, due[0].title, `english_chunks:title:${due[0].id}`, 60, "ریز کار امروز")}» — ${fa(due[0].minutes)} دقیقه${due.length > 1 ? ` (و ${fa(due.length - 1)} ریز کار دیگه)` : ""}.`,
-          tag: "medar-english", ...(sealed.length ? { sealed } : {}),
+          tag: "medar-english", kind: "en_practice", ...(sealed.length ? { sealed } : {}),
         }
         : {
           title: "انگلیسی — وقت جلسهٔ امروزه",
           body: "«شروع جلسه» رو بزن. روز سختیه؟ نسخهٔ حداقل هم حسابه.",
-          tag: "medar-english", view: "english",
+          tag: "medar-english", kind: "en_practice", view: "english",
         });
     }
   }
 
   const { error: e2 } = await sb.from("english_settings").update({ pushed }).eq("user_id", uid);
-  if (e2) throw e2; // without the mark the same nudge would go out again in 10 minutes
+  if (e2) throw e2; // without the mark the same nudge would go out again in a minute
   return out;
 }
 
@@ -341,7 +341,7 @@ async function streakState(sb: SupabaseClient, uid: string, today: string) {
   return { streak, freezes, doneToday: days.has(today) };
 }
 
-async function streakWarnRun(sb: SupabaseClient) {
+async function streakWarnRun(sb: SupabaseClient, prefs: Prefs) {
   const local = new Date(Date.now() + TZ_OFFSET_HOURS * 3600_000);
   const hm = local.toISOString().slice(11, 16);
   const [subs, settings] = await Promise.all([
@@ -355,8 +355,9 @@ async function streakWarnRun(sb: SupabaseClient) {
   for (const uid of new Set((subs.data || []).map((r: any) => r.user_id as string))) {
     if ((warnAt.get(uid) || STREAK_WARN_DEFAULT) !== hm) continue;
     try {
+      if (!notifyAllowed(prefs.get(uid), "streak_warn", local.toISOString().slice(0, 10))) continue;
       const d = await streakFor(sb, uid, local);
-      results.push(d.length ? await sendAll(sb, uid, d) : { skipped: "no streak at stake" });
+      results.push(d.length ? await sendAll(sb, uid, d, prefs.get(uid)) : { skipped: "no streak at stake" });
     } catch (e) { console.error(e); results.push({ error: String((e as any)?.message ?? e) }); }
   }
   return results;
@@ -369,7 +370,7 @@ async function streakFor(sb: SupabaseClient, uid: string, local: Date): Promise<
   return [{
     title: `زنجیرهٔ ${fa(streak)} روزه‌ت در خطره`,
     body: `امروز هنوز کاری تموم نکردی. یه کار کوچیک هم کافیه — ${cost}.`,
-    tag: "medar-streak",
+    tag: "medar-streak", kind: "streak_warn",
   }];
 }
 
@@ -379,7 +380,7 @@ async function streakFor(sb: SupabaseClient, uid: string, local: Date): Promise<
    opened again — and says «جلسه تموم شد.» once. The app closes it itself when
    it's open at that moment; whichever update finds ended_at still empty rings. */
 const TIMER_QUIET_AFTER_MS = 3600_000; // a timer closed hours late (cron was down) is closed quietly
-async function englishTimerRun(sb: SupabaseClient) {
+async function englishTimerRun(sb: SupabaseClient, prefs: Prefs) {
   const results: any[] = [];
   const { data, error } = await sb.from("english_sessions").select("id, user_id, started_at, target_min")
     .eq("source", "timer").is("ended_at", null).not("started_at", "is", null);
@@ -391,23 +392,58 @@ async function englishTimerRun(sb: SupabaseClient) {
     const { data: closed, error: e2 } = await sb.from("english_sessions")
       .update({ ended_at: ended, minutes: x.target_min, completed: true }).eq("id", x.id).is("ended_at", null).select("id");
     if (e2) { results.push({ error: e2.message }); continue; }
-    if (!closed?.length || Date.now() - end > TIMER_QUIET_AFTER_MS) continue;
+    if (!closed?.length || Date.now() - end > TIMER_QUIET_AFTER_MS || !notifyAllowed(prefs.get(x.user_id), "en_timer", localToday())) continue;
     try {
       results.push(await sendTo(sb, x.user_id, {
-        title: "جلسه تموم شد.", body: `${fa(x.target_min)} دقیقه انگلیسی ثبت شد.`, tag: "medar-english-timer", view: "english",
-      }));
+        title: "جلسه تموم شد.", body: `${fa(x.target_min)} دقیقه انگلیسی ثبت شد.`, tag: "medar-english-timer", kind: "en_timer", view: "english",
+      }, prefs.get(x.user_id)));
     } catch (e) { results.push({ error: String((e as any)?.message ?? e) }); }
   }
   return results;
 }
 
-// what the every-10-minutes cron sends; one part failing must not silence the other
-async function timedFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
-  const out: Payload[] = [];
-  for (const part of [englishFor]) {
-    try { out.push(...await part(sb, uid)); } catch (e) { console.error(part.name, e); }
+/* One read of everyone's «اعلان و زنگ» a run; an account without a row has everything on. */
+type Prefs = Map<string, NotifyPrefs>;
+async function loadPrefs(sb: SupabaseClient): Promise<Prefs> {
+  const { data, error } = await sb.from("notify_prefs").select("user_id, morning_at, items, quiet_on, morning_day");
+  if (error) throw error;
+  return new Map((data || []).map((r: any) => [r.user_id as string, r]));
+}
+async function pushUsers(sb: SupabaseClient): Promise<string[]> {
+  const { data, error } = await sb.from("push_subscriptions").select("user_id");
+  if (error) throw error;
+  return [...new Set((data || []).map((r: any) => r.user_id as string))];
+}
+async function englishRun(sb: SupabaseClient, prefs: Prefs) {
+  const results: any[] = [];
+  for (const uid of await pushUsers(sb)) {
+    try {
+      const d = await englishFor(sb, uid, prefs.get(uid));
+      if (d.length) results.push(await sendAll(sb, uid, d, prefs.get(uid)));
+    } catch (e) { console.error("english", e); results.push({ error: String((e as any)?.message ?? e) }); }
   }
-  return out;
+  return results;
+}
+/* The morning summary and the subscriptions that ring today, once a day from morning_at on. The day is marked
+   first: of two runs over the same minute only one gets the row back. */
+async function morningRun(sb: SupabaseClient, prefs: Prefs) {
+  const local = new Date(Date.now() + TZ_OFFSET_HOURS * 3600_000).toISOString(), today = local.slice(0, 10), hm = local.slice(11, 16);
+  const results: any[] = [];
+  for (const uid of await pushUsers(sb)) {
+    const p = prefs.get(uid);
+    if (!morningDue(p, today, hm)) continue;
+    try {
+      const { error: e1 } = await sb.from("notify_prefs").upsert({ user_id: uid }, { onConflict: "user_id", ignoreDuplicates: true });
+      if (e1) throw e1;
+      const { data: mine, error: e2 } = await sb.from("notify_prefs").update({ morning_day: today }).eq("user_id", uid)
+        .or(`morning_day.is.null,morning_day.neq.${today}`).select("user_id");
+      if (e2) throw e2;
+      if (!mine?.length) continue;
+      const d = (await digestFor(sb, uid, notifyAllowed(p, "sub", today))).filter((x) => notifyAllowed(p, x.kind, today));
+      results.push(d.length ? await sendAll(sb, uid, d, p) : { skipped: "nothing today" });
+    } catch (e) { console.error("morning", e); results.push({ error: String((e as any)?.message ?? e) }); }
+  }
+  return results;
 }
 
 async function remindersFor(sb: SupabaseClient, uid: string, today: string) {
@@ -429,7 +465,8 @@ async function remindersFor(sb: SupabaseClient, uid: string, today: string) {
   return ringingToday(tasks.data || [], templates.data || [], made, today);
 }
 
-async function digestFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
+// subRings: a subscription has its own notification on its warning day; switched off, it stays a line here
+async function digestFor(sb: SupabaseClient, uid: string, subRings: boolean): Promise<Payload[]> {
   const today = localToday();
   const [rem, subs, tasks, overdue, care, careItems, repairs, maint] = await Promise.all([
     sb.from("reminders").select("id, title, kind, date, lead_days").eq("user_id", uid).eq("done", false).is("migrated_task_id", null).neq("kind", "always").not("date", "is", null),
@@ -445,7 +482,7 @@ async function digestFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
 
   /* A subscription rings on its own once — named in the title — on the day
      its user chose (N days before). Every other day of its window, and an
-     unrenewed recurring one, it is a row of «بریف». A one-time (cycle "once")
+     unrenewed recurring one, it is a line of the morning. A one-time (cycle "once")
      subscription that has ended is never mentioned again. */
   const subNotes: Payload[] = [];
   const sealed: Sealed[] = []; // the morning digest's
@@ -454,7 +491,7 @@ async function digestFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
     .filter(({ n, lead, once }) => n <= lead && !(once && n < 0))
     .map((x) => {
       const { s, n, lead, once } = x;
-      if (n !== lead) return { ...x, pushed: false };
+      if (n !== lead || !subRings) return { ...x, pushed: false };
       const when = n === 0 ? "" : ` (${gregFa(s.next_renewal)})`;
       const own: Sealed[] = [];
       subNotes.push({
@@ -462,20 +499,18 @@ async function digestFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
         body: once
           ? `${subLabel(n, true)}${when}.${n === 0 ? " اگه ادامه نمی‌دی، کنارش بذار." : ""}`
           : `${subLabel(n)}${when}.`,
-        tag: `medar-sub-${s.id}`,
+        tag: `medar-sub-${s.id}`, kind: "sub",
         view: "subscriptions",
         ...(own.length ? { sealed: own } : {}),
       });
       return { ...x, pushed: true };
     });
 
-  /* The rows of «بریف» (the app's briefSections, without the quiet streak and
-     backup rows): the notification names the most urgent and counts the rest. */
-  type Row = { line: string; rank: number; n?: number; pushed?: boolean };
+  /* What waits today: the app's «سررسیدها» (dueRows, ui-today.js), the day's reminders and English. The most
+     urgent are named, the rest counted; how many tasks there are is the title. */
+  type Row = { line: string; rank: number; n?: number; extra?: boolean }; // extra: counted, never named
   const rows: Row[] = [];
   const taskCount = tasks.count || 0, lateCount = overdue.error ? 0 : overdue.count || 0;
-  if (taskCount) rows.push({ line: `${fa(taskCount)} کار برای امروز داری`, rank: 2 });
-  if (lateCount) rows.push({ line: `${fa(lateCount)} کار عقب‌افتاده داری`, rank: 3 });
   let englishLine = "";
   try { englishLine = await englishDigestLine(sb, uid, today); } catch (e) { console.error("english digest", e); }
   if (englishLine) rows.push({ line: englishLine, rank: 4 });
@@ -488,7 +523,6 @@ async function digestFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
     ...(rem.data || []).map((r: any) => ({ r, n: daysUntil(r.date, today) })).filter(({ r, n }) => n <= (r.lead_days || 0))
       .map(({ r, n }) => ({ n, line: `${sealedText(sealed, r.title, `reminders:title:${r.id}`, 40, "یه یادآوری")} — ${reminderLabel(r, n)}` })),
     ...renewals.filter((r) => !r.pushed).map(({ s, n, once }) => ({ n, line: `${sealedText(sealed, s.name, `subscriptions:name:${s.id}`, 40, "یه اشتراک")} — ${subLabel(n, once)}` })),
-    ...renewals.filter((r) => r.pushed).map(({ n }) => ({ n, pushed: true, line: "" })),
     ...(maint.error ? [] : maint.data || []).map((m: any) => {
       const n = daysUntil(m.next_due, today);
       return { n, line: `${sealedText(sealed, m.title, `home_maintenance:title:${m.id}`, 40, "یه کار دوره‌ای خونه")} — ${maintLabel(n)}` };
@@ -496,7 +530,7 @@ async function digestFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
   ];
   // due today or late goes first; what's still coming waits behind the day's own rows
   for (const d of dated) rows.push({ ...d, rank: d.n <= 0 ? 0 : 5 });
-  // «ابزارها» that بریف has: one line a tool, and every entry of a list counts as a row like in the app
+  // «ابزارها» with «توی سررسیدها» on: one line a tool, and every entry of a list counts as a row like in the app
   try {
     const { data: tools, error } = await sb.from("tools").select("id, name, kind, until").eq("user_id", uid).eq("brief", true);
     if (error) throw error;
@@ -505,7 +539,7 @@ async function digestFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
       const n = await toolCount(sb, uid, t as ToolRow, today), waits = toolWaits(t.kind, n);
       if (!waits) continue;
       rows.push({ line: `${sealedText(sealed, t.name, `tools:name:${t.id}`, 40, "یکی از ابزارها")} — ${waits}`, rank: t.kind === "list" ? 0 : 5, n: 0 });
-      for (let i = 1; t.kind === "list" && i < n; i++) rows.push({ line: "", rank: 5, pushed: true });
+      for (let i = 1; t.kind === "list" && i < n; i++) rows.push({ line: "", rank: 5, extra: true });
     }
   } catch (e) { console.error("tools digest", e); }
   const repairLine = repairs.error ? "" : urgentRepairsLine(repairs.data || [], sealed);
@@ -516,18 +550,25 @@ async function digestFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
     ? `مادر — ${item.kind === "dont" ? "نکن: " : ""}${motherText(item.body, item.id)}`
     : "";
 
-  const top = rows.filter((r) => !r.pushed).sort((a, b) => a.rank - b.rank || (a.n ?? 0) - (b.n ?? 0))[0];
+  const named = rows.filter((r) => !r.extra).sort((a, b) => a.rank - b.rank || (a.n ?? 0) - (b.n ?? 0)).slice(0, MORNING_ROWS);
   const out: Payload[] = [];
-  if (top || motherLine) {
-    const lines = [top?.line, motherLine].filter(Boolean) as string[];
-    const rest = rows.length + (item ? 1 : 0) - lines.length;
-    if (rest > 0) lines.push(`و ${fa(rest)} مورد دیگه توی بریف`);
-    out.push({ title: "مدار — بریف امروز", body: lines.join("\n"), tag: "medar-digest", view: "brief", ...(sealed.length ? { sealed } : {}) });
+  if (named.length || motherLine || taskCount || lateCount) {
+    const lines = named.map((r) => r.line);
+    const rest = rows.length - named.length;
+    if (rest > 0) lines.push(`و ${fa(rest)} مورد دیگه`);
+    if (motherLine) lines.push(motherLine);
+    const counts = [taskCount ? `${fa(taskCount)} کار` : "", lateCount ? `${fa(lateCount)} عقب‌افتاده` : ""].filter(Boolean).join("، ");
+    out.push({ title: counts ? `امروز: ${counts}` : "خلاصهٔ امروز", ...onlyUsed(lines.join("\n"), sealed), tag: "medar-digest", view: "today", kind: "morning" });
   }
   out.push(...subNotes);
-
-  if (out.length) out[0].silent = false; // whichever comes first is the one that rings
   return out;
+}
+const MORNING_ROWS = 3;
+// only the locked texts the body really names go along: a push has room for about 4 KB
+function onlyUsed(body: string, sealed: Sealed[]): { body: string; sealed?: Sealed[] } {
+  const used: Sealed[] = [];
+  const text = body.replace(/\{\{sealed:(\d+)\}\}/g, (_m, i) => `{{sealed:${used.push(sealed[+i]) - 1}}}`);
+  return { body: text, ...(used.length ? { sealed: used } : {}) };
 }
 
 /* ---------- «ابزارها» ----------
@@ -546,7 +587,7 @@ async function toolTicked(sb: SupabaseClient, uid: string, t: ToolRow, today: st
   if (error) throw error;
   return (data || []).flatMap((e: any) => e.ticked || []);
 }
-async function toolRemindRun(sb: SupabaseClient) {
+async function toolRemindRun(sb: SupabaseClient, prefs: Prefs) {
   const local = new Date(Date.now() + TZ_OFFSET_HOURS * 3600_000).toISOString(), today = local.slice(0, 10), hm = local.slice(11, 16);
   const { data, error } = await sb.from("tools").select("id, user_id, name, kind, remind_at, remind_ticks, ring, until, reminded_on, reminded_hm")
     .or("remind_at.not.is.null,remind_ticks.not.is.null");
@@ -562,16 +603,17 @@ async function toolRemindRun(sb: SupabaseClient) {
       const { data: mine, error: e2 } = await sb.from("tools").update({ reminded_on: today, reminded_hm: hm }).eq("id", t.id)
         .or(`reminded_on.is.null,reminded_on.lt.${today},and(reminded_on.eq.${today},reminded_hm.lt."${rings.map((r) => r.at).sort()[0]}")`).select("id");
       if (e2) throw e2;
-      if (!waits || !mine?.length) continue;
+      const kind = `tool:${t.id}`, p = prefs.get(t.user_id);
+      if (!waits || !mine?.length || !notifyAllowed(p, kind, today)) continue;
       const sealed: Sealed[] = [];
       const title = sealedText(sealed, t.name, `tools:name:${t.id}`, t.ring ? 160 : 40, "یکی از ابزارها");
       if (t.ring) {
         const hm = left[left.length - 1].at;
-        results.push(await sendTo(sb, t.user_id, { title: "یادآوری", body: title, tag: `medar-task-tool-${t.id}-${hm}`, view: "tools",
-          at: Date.parse(`${today}T${hm}:00+03:00`), ...(sealed.length ? { sealed } : {}) }));
+        results.push(await sendTo(sb, t.user_id, { title: "یادآوری", body: title, tag: `medar-task-tool-${t.id}-${hm}`, view: "tools", kind,
+          at: Date.parse(`${today}T${hm}:00+03:00`), ...(sealed.length ? { sealed } : {}) }, p));
         continue;
       }
-      results.push(await sendTo(sb, t.user_id, { title, body: `${waits}${t.until === today ? "؛ امروز روز آخره" : ""}.`, tag: `medar-tool-${t.id}${t.remind_at ? "" : "-" + rings[0].at}`, view: "tools", ...(sealed.length ? { sealed } : {}) }));
+      results.push(await sendTo(sb, t.user_id, { title, body: `${waits}${t.until === today ? "؛ امروز روز آخره" : ""}.`, tag: `medar-tool-${t.id}${t.remind_at ? "" : "-" + rings[0].at}`, view: "tools", kind, ...(sealed.length ? { sealed } : {}) }, p));
     } catch (e) { console.error("tool reminder", t.id, e); results.push({ error: String((e as any)?.message ?? e) }); }
   }
   return results;
@@ -579,14 +621,15 @@ async function toolRemindRun(sb: SupabaseClient) {
 
 /* Several notifications for one account: the endpoints are read once per send,
    so a device that died on the first is already gone for the second. */
-async function sendAll(sb: SupabaseClient, uid: string, payloads: Payload[]) {
+async function sendAll(sb: SupabaseClient, uid: string, payloads: Payload[], prefs?: NotifyPrefs) {
   let last = { devices: 0, sent: 0 };
-  for (const p of payloads) last = await sendTo(sb, uid, p);
+  for (const p of payloads) last = await sendTo(sb, uid, p, prefs);
   return { ...last, notifications: payloads.length };
 }
 
-async function sendTo(sb: SupabaseClient, uid: string, payload: Payload) {
-  const message = JSON.stringify({ ...payload, title: bidi(payload.title), body: bidi(payload.body) });
+const LOG_DAYS = 7;
+async function sendTo(sb: SupabaseClient, uid: string, { kind, ...payload }: Payload, prefs?: NotifyPrefs) {
+  const message = JSON.stringify({ ...payload, ...(notifySilent(prefs, kind) ? { silent: true } : {}), title: bidi(payload.title), body: bidi(payload.body) });
   const { data: subs, error } = await sb.from("push_subscriptions").select("id, endpoint, p256dh, auth").eq("user_id", uid);
   if (error) throw error;
   let sent = 0;
@@ -609,6 +652,12 @@ async function sendTo(sb: SupabaseClient, uid: string, payload: Payload) {
       }
     }
   }
+  if (sent && kind !== "test") {
+    // «چی اومد»: a note that fails must not look like a push that failed
+    const { error: e2 } = await sb.from("notify_log").insert({ user_id: uid, kind });
+    if (e2) console.error("notify log", e2);
+    await sb.from("notify_log").delete().eq("user_id", uid).lt("at", new Date(Date.now() - LOG_DAYS * 86400_000).toISOString());
+  }
   return { devices: (subs || []).length, sent };
 }
 
@@ -625,7 +674,7 @@ function nextAnniversary(day: string, today: string): string {
   } while(date<=today);
   return date;
 }
-async function taskReminderRun(sb: SupabaseClient) {
+async function taskReminderRun(sb: SupabaseClient, prefs: Prefs) {
   const today=localToday();
   const {data: annual,error: annualError}=await sb.from("tasks").select("id,date")
     .eq("done",true).eq("reminder_kind","yearly").eq("annual_renewed",false).not("date","is",null);
@@ -659,11 +708,13 @@ async function taskReminderRun(sb: SupabaseClient) {
         const {data: current,error: checkError}=await sb.from("tasks").select("done,reminder_at,reminder_claimed_at").eq("id",task.id).maybeSingle();
         if(checkError) throw checkError;
         if(!current || current.done || current.reminder_at!==task.reminder_at || current.reminder_claimed_at!==task.reminder_claimed_at) continue;
+        // switched off in «اعلان و زنگ»: dealt with quietly, so turning it back on doesn't bring the old ones
+        const quiet=!notifyAllowed(prefs.get(uid),"task",today);
         // the title is locked (صندوق رمزدار): it goes sealed and the phone opens it with its own key
         const sealed: Sealed[] = [];
         const body=sealedText(sealed,task.title,taskTitleAads(task),160,"یه کار");
-        const delivered=await sendTo(sb,uid,{title:"یادآوری کار",body,tag:"medar-task-"+task.id,at:Date.parse(task.reminder_at),...(sealed.length ? { sealed } : {})});
-        if(delivered.sent>0){
+        const delivered=quiet ? {devices:0,sent:0} : await sendTo(sb,uid,{title:"یادآوری کار",kind:"task",body,tag:"medar-task-"+task.id,at:Date.parse(task.reminder_at),...(sealed.length ? { sealed } : {})},prefs.get(uid));
+        if(quiet || delivered.sent>0){
           const {error: markError}=await sb.from("tasks").update({reminder_sent_at:new Date().toISOString(),reminder_claimed_at:null})
             .eq("id",task.id).eq("reminder_at",task.reminder_at).eq("reminder_claimed_at",task.reminder_claimed_at).eq("done",false);
           if(markError) throw markError;
@@ -680,7 +731,7 @@ async function taskReminderRun(sb: SupabaseClient) {
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
-    let action = "digest";
+    let action = "";
     try { action = (await req.json())?.action || action; } catch (_e) { /* no body */ }
 
     const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -691,33 +742,17 @@ Deno.serve(async (req: Request) => {
     if (cronSecret) {
       const { data: ok } = await sb.rpc("check_cron_secret", { s: cronSecret });
       if (!ok) return json({ error: "unauthorized" }, 401);
-      const { data: rows, error } = await sb.from("push_subscriptions").select("user_id");
-      if (error) throw error;
-      if (action === "tasks") {
-        // the two halves stand alone: task reminders failing must not leave a practice timer open
-        let tasks: any;
-        try { tasks = await taskReminderRun(sb); } catch (e) { console.error(e); tasks = { error: String((e as any)?.message ?? e) }; }
-        let englishTimers: any;
-        try { englishTimers = await englishTimerRun(sb); } catch (e) { console.error(e); englishTimers = { error: String((e as any)?.message ?? e) }; }
-        let streakWarn: any;
-        try { streakWarn = await streakWarnRun(sb); } catch (e) { console.error(e); streakWarn = { error: String((e as any)?.message ?? e) }; }
-        let tools: any;
-        try { tools = await toolRemindRun(sb); } catch (e) { console.error(e); tools = { error: String((e as any)?.message ?? e) }; }
-        return json({ ...tasks, englishTimers, streakWarn, tools });
+      if (action !== "tasks") return json({ error: "unknown action" }, 400);
+      // not readable for a moment: better everything than nothing
+      const prefs = await loadPrefs(sb).catch((e) => { console.error("notify prefs", e); return new Map() as Prefs; });
+      const out: Record<string, unknown> = {};
+      // each part stands alone: task reminders failing must not leave a practice timer open or the morning unsent
+      const parts: [string, (sb: SupabaseClient, prefs: Prefs) => Promise<unknown>][] = [["tasks", taskReminderRun], ["morning", morningRun], ["english", englishRun],
+        ["englishTimers", englishTimerRun], ["streakWarn", streakWarnRun], ["tools", toolRemindRun]];
+      for (const [name, run] of parts) {
+        try { out[name] = await run(sb, prefs); } catch (e) { console.error(name, e); out[name] = { error: String((e as any)?.message ?? e) }; }
       }
-      if (action !== "digest" && action !== "english") return json({ error: "unknown action" }, 400);
-      const results: any[] = [];
-      // one account's failure must not stop the cron from reaching the others
-      for (const uid of new Set((rows || []).map((r: any) => r.user_id as string))) {
-        try {
-          const d = action === "english" ? await timedFor(sb, uid) : await digestFor(sb, uid);
-          results.push(d.length ? await sendAll(sb, uid, d) : { skipped: "nothing today" });
-        } catch (e) {
-          console.error(e);
-          results.push({ error: String((e as any)?.message ?? e) });
-        }
-      }
-      return json({ results });
+      return json(out);
     }
 
     const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
@@ -726,9 +761,7 @@ Deno.serve(async (req: Request) => {
 
     if (action === "publicKey") return json({ publicKey: keys.publicKey });
     if (action === "test") {
-      const d = await digestFor(sb, user.id);
-      if (d.length) return json(await sendAll(sb, user.id, d));
-      return json(await sendTo(sb, user.id, { title: "مدار", body: "اعلان‌ها روشنه ✓ هر روز ساعت ۸ صبح بریف امروز اینجا میاد.", tag: "medar-test" }));
+      return json(await sendTo(sb, user.id, { title: "مدار", body: "اعلان‌ها روشنه ✓", tag: "medar-test", kind: "test" }));
     }
     return json({ error: "unknown action" }, 400);
   } catch (e) {

@@ -5,7 +5,7 @@
    the clock and date with «بعدی» (the next thing with a time today), today's
    tasks (OK on one ticks it, OK again unticks), the streak with today's
    English (OK opens its big timer), and what's coming due (the «سررسیدها»
-   rows of بریف); the arrows move to the nearest thing that way. A button by
+   «سررسیدها»); the arrows move to the nearest thing that way. A button by
    the clock turns on guest mode (the clock alone). From settings (tv_settings)
    it also shows the age and one town's temperature, and it looks after the
    screen: the whole stage drifts around slowly (tvShift).
@@ -263,7 +263,7 @@ function tvStreakCard(){
 }
 // all of them, in a list of its own the remote can walk into; the row it's on shows its whole text
 function tvDueCard(){
-  const due = (briefSections().find(s => s.label === 'سررسیدها') || {}).rows || [];
+  const due = dueRows();
   if(!due.length) return '';
   return `
     <div class="tv-grow bg-slate-900 border border-slate-800 rounded-3xl p-4 flex flex-col">

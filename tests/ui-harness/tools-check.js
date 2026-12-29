@@ -55,8 +55,8 @@ export async function run(){
   g(`markDone(tlTestTask = state.tasks.find(x => x.id === '${p.taskId}'), true); syncHomeJobsFromTask(tlTestTask)`);
   ok('its task done: the entry follows', p.last === today);
   g(`markDone(tlTestTask, false); syncHomeJobsFromTask(tlTestTask)`); ok('its task un-ticked: back', p.last === last);
-  // بریف
-  ok('brief: what is due', g(`briefSections().some(s => s.rows.some(r => r.text === 'پتوس'))`));
+  // سررسیدها
+  ok('what is due', g(`dueRows().some(r => r.text === 'پتوس')`));
   // a piece taken away is only hidden
   g(`editTool('tl-books'); tlFOff('r'); saveToolBuild()`);
   ok('hidden piece: off the card, still in the entry', !g(`tlFields(tlTool('tl-books').cfg).some(f => f.id === 'r')`) && g(`tlEntry('te-b0').v.r`) === 5);

@@ -70,7 +70,7 @@ const fmtMin = m => `${fd(m || 0)} دقیقه`;
 /* Inside the Android app (the site in Chrome, full-screen): «قفل» is a section only there (ui-lock.js). */
 const IN_ANDROID_APP = /android/i.test(navigator.userAgent) && (window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true);
 const NAV_GROUPS = [
-  { label:'برنامه‌ریزی', items:[['today','امروز','calendar-day'], ['brief','بریف','sun'], ['tasks','تسک‌ها','list-check'], ['calendar','تقویم جلالی','calendar-days'], ['english','انگلیسی','language']] },
+  { label:'برنامه‌ریزی', items:[['today','امروز','calendar-day'], ['tasks','تسک‌ها','list-check'], ['calendar','تقویم جلالی','calendar-days'], ['english','انگلیسی','language']] },
   { label:'محتوا', items:[['ideas','دفتر','book-open'], ['projects','پروژه‌ها','folder-open'], ['prompts','پرامپت‌ها','terminal']] },
   { label:'ابزارهای من', items:[['tools','ابزارها','shapes']], more:() => toolsNavItems() },
   { label:'مالی', items:[['purchases','خریدها','cart-shopping'], ['subscriptions','اشتراک‌ها','credit-card']] },
@@ -82,7 +82,7 @@ const NAV_ACTIVE = {
   english:['bg-amber-500/10 text-amber-400 border-amber-500/20', ''],
   mother:['bg-rose-500/10 text-rose-400 border-rose-500/20', 'text-rose-500'],
 };
-const NAV_ICON_TINT = new Set(['brief','tasks','calendar','ideas','projects','prompts','subscriptions','wins','archive']);
+const NAV_ICON_TINT = new Set(['tasks','calendar','ideas','projects','prompts','subscriptions','wins','archive']);
 let resetScrollOnRender = false;
 function navigateTo(view){
   if(state.view === 'lock' && view !== 'lock') lockLeave();
@@ -96,7 +96,6 @@ function navigateTo(view){
   setView(view);
 }
 function navBadge(id){
-  if(id === 'brief' && state.view !== 'brief' && briefHasNews()) return `<span class="mr-auto w-2 h-2 bg-indigo-500 rounded-full" title="بریف امروز رو هنوز ندیدی"></span>`;
   if(id === 'settings' && backupOverdue()) return `<span class="mr-auto w-2 h-2 bg-rose-500 rounded-full" title="مدتیه پشتیبان دانلود نکردی"></span>`;
   return '';
 }
@@ -738,7 +737,7 @@ function renderInfoToast(){
 
 /* ---------- render ---------- */
 const DESKTOP_VIEWS = {
-  today:() => renderTodayDesktop(), brief:() => renderBriefDesktop(), tasks:() => renderTasksDesktop(), calendar:() => renderCalendarDesktop(),
+  today:() => renderTodayDesktop(), tasks:() => renderTasksDesktop(), calendar:() => renderCalendarDesktop(),
   english:() => renderEnglishDesktop(), ideas:() => renderDaftarDesktop(), projects:() => renderProjectsDesktop(), prompts:() => renderPromptsDesktop(),
   purchases:() => renderPurchasesDesktop(), subscriptions:() => renderSubscriptionsDesktop(), wins:() => renderWinsDesktop(),
   mother:() => renderMotherDesktop(), repairs:() => renderRepairsDesktop(), settings:() => renderSettingsDesktop(),
@@ -746,7 +745,7 @@ const DESKTOP_VIEWS = {
   lock:() => renderLockDesktop(), tools:() => renderToolsDesktop(),
 };
 const MOBILE_VIEWS = {
-  today:() => renderTodayMobile(), brief:() => renderBriefMobile(), tasks:() => renderTasksMobile(), calendar:() => renderCalendarMobile(),
+  today:() => renderTodayMobile(), tasks:() => renderTasksMobile(), calendar:() => renderCalendarMobile(),
   english:() => renderEnglishMobile(), ideas:() => renderDaftarMobile(), projects:() => renderProjectsMobile(), prompts:() => renderPromptsMobile(),
   purchases:() => renderPurchasesMobile(), subscriptions:() => renderSubscriptionsMobile(), wins:() => renderWinsMobile(),
   mother:() => renderMotherMobile(), repairs:() => renderRepairsMobile(), settings:() => renderSettingsMobile(),

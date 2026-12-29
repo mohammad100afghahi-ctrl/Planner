@@ -83,8 +83,7 @@ function pushInfo(){
   if(s === 'checking') return { canToggle:false, text:'در حال بررسی…', status:'در حال بررسی', tone:'text-slate-500' };
   const on = s === 'on' || (s === 'busy' && Notification.permission === 'granted');
   return { canToggle:s !== 'busy', on, status: on ? 'مجاز' : 'خاموش', tone: on ? 'text-emerald-400' : 'text-slate-500',
-    text: on ? 'هر روز ساعت ۸ صبح یه اعلان برای بریف امروز میاد؛ هشدار تسک‌ها و چیزهای مهم هم سر وقتشون.'
-             : 'با روشن کردن اعلان، هر روز ساعت ۸ صبح بدون باز کردن اپ خبردار می‌شی که توی بریف امروز چی هست، و چیزهای مهم سر وقتشون.' };
+    text:'' };
 }
 // the step between choosing a backup (a file, or one on the server) and putting it back: always a dialog
 function renderRestoreModal(){
@@ -234,7 +233,7 @@ function settingsGroupNote(id){
     const goals = state.tags.filter(t => state.tagGoals.some(g => g.tagId === t.id)).length;
     return `${fd(state.tags.length)} تگ${goals ? ` · ${fd(goals)} با هدف هفتگی` : ''}`;
   }
-  if(id === 'notify') return `اعلان ${pushInfo().status} · زنجیره ${timeFa(streakSettings().warnTime)}`;
+  if(id === 'notify') return notifyQuiet() ? 'امروز ساکت' : `اعلان ${pushInfo().status}`;
   if(id === 'security') return vault.status === 'open' ? 'صندوق روی این دستگاه بازه' : vault.status === 'locked' ? 'صندوق روی این دستگاه بسته‌ست' : '';
   if(id === 'data') return backupStatusText();
   if(id === 'tv') return !vaultHides('tv_settings') && tvSettings().placeName ? `دمای ${esc(tvSettings().placeName)}` : '';
@@ -293,26 +292,6 @@ function tagListMobile(){
   return setCard(rows + add, true);
 }
 
-/* ---------- اعلان‌ها ---------- */
-function notifySection(mob){
-  const p = pushInfo();
-  // why it can't be turned on here, only when it can't
-  const why = state.pushStatus === 'denied' ? 'از تنظیمات مرورگر اجازه بده و صفحه رو دوباره باز کن.'
-    : state.pushStatus === 'ios-install' || state.pushStatus === 'unsupported' ? p.text : '';
-  const control = p.canToggle ? `${p.on ? `<button type="button" ${state.pushStatus === 'busy' ? 'disabled' : ''} onclick="sendTestPush()" class="set-link">آزمایش</button>` : ''}${switchBtn(p.on, p.on ? 'disablePush()' : 'enablePush()', 'اعلان روی این دستگاه')}` : `<span class="${p.tone}">${p.status}</span>`;
-  return setCard(
-    setRow({ name:'اعلان روی این دستگاه', sub:why, control })
-    + setRow({ name:'بریف صبح', value:toFaDigits('08:00') }), mob);
-}
-// «زنجیره»: the evening notification, the phone's alarm and the optional second one (task-reminders.js)
-function streakSettingsSection(mob){
-  const s = streakSettings();
-  return setCard(
-    setRow({ name:'هشدار زنجیره', sub:'روزی که هنوز کاری تموم نشده', control:timeBtn('warnTime') })
-    + setRow({ name:'زنگ زنجیره', sub:'روی اپ گوشی، مثل ساعت زنگ‌دار', control:timeBtn('ringTime') })
-    + setRow({ name:'زنگ دوم', control:`${s.ring2 ? timeBtn('ring2Time') : ''}${switchBtn(s.ring2, `saveStreakSettings({ ring2:${!s.ring2} })`, 'زنگ دوم')}` }), mob, 'زنجیره');
-}
-
 /* ---------- هوش مصنوعی‌های وصل ---------- */
 function aiSection(mob){
   return setCard(aiAccessBody() + setRow({ name:'وصل‌ها و تغییرها', onclick:"location.href='./oauth-consent.html'" }), mob);
@@ -335,7 +314,7 @@ function backupSection(mob){
 // one group's cards
 function settingsGroupBody(id, mob){
   if(id === 'tags') return mob ? tagListMobile() : tagTableDesktop();
-  if(id === 'notify') return notifySection(mob) + streakSettingsSection(mob);
+  if(id === 'notify') return notifySection(mob); // notify.js
   if(id === 'tv') return tvSettingsSection(mob);
   if(id === 'security') return securitySection(mob);
   if(id === 'ai') return aiSection(mob);

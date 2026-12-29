@@ -413,6 +413,7 @@ window.addEventListener('unhandledrejection', e => noteError('promise', e.reason
 <script src="./ui-notes.js"></script>
 <script src="./ui-tools.js"></script>
 <script src="./ui-system.js"></script>
+<script src="./notify.js"></script>
 <script src="./ui-security.js"></script>
 <script src="./ui-lock.js"></script>
 <script src="./ui-tv.js"></script>
@@ -609,7 +610,7 @@ window.addEventListener('offline', () => { lastSyncNetworkFailed = true; renderS
 setInterval(() => { if(outbox.length && navigator.onLine) goOnline(); }, 30000);
 
 /* ---------- offline snapshot of loaded data ---------- */
-const SNAPSHOT_KEYS = ['tags','tasks','recurringTemplates','tagGoals','purchases','ideas','projects','projectItems','subscriptions','reminders','prompts','wins','motherItems','motherSettings','homeRepairs','homeParts','homeMaint','englishSettings','englishHomework','englishChunks','englishPractice','englishSessions','englishMisses','tvSettings','tools','toolEntries'];
+const SNAPSHOT_KEYS = ['tags','tasks','recurringTemplates','tagGoals','purchases','ideas','projects','projectItems','subscriptions','reminders','prompts','wins','motherItems','motherSettings','homeRepairs','homeParts','homeMaint','englishSettings','englishHomework','englishChunks','englishPractice','englishSessions','englishMisses','tvSettings','streakSettings','notifyPrefs','tools','toolEntries'];
 let dataLoaded = false; // state holds real data (server or snapshot), safe to snapshot
 let snapshotTimer = null;
 function scheduleSnapshot(){
@@ -818,6 +819,7 @@ let state = {
   maintEditor: null,
   streakSettings: null, // { warnTime, ringTime, ring2, ring2Time } — «هشدار زنجیره» (task-reminders.js); null = the defaults
   tvSettings: null, // { birthDate, placeName, placeLat, placeLon } — what the TV shows (ui-tv.js); null until saved once
+  notifyPrefs: null, // { morningAt, items:{ kind:{ off, days, silent, at } }, quietOn } — «اعلان و زنگ» (notify.js); null = everything on
   englishSettings: null, // { classDays:[getDay()…], classTime, classTimes:{getDay():'HH:MM'}, classMinutes, practiceTime, push } — null until saved once (defaults apply)
   englishHomework: [], // [{ id, title, unit, assignedOn, dueOn, createdAt }]
   englishChunks: [], // [{ id, homeworkId, title, minutes, day, position, done, doneAt, skips:[{ day, reason }], createdAt }]
@@ -864,6 +866,7 @@ let englishTableReady = false; // same reason as remindersTableReady
 let projectsTableReady = false; // same reason as remindersTableReady
 let tvSettingsTableReady = false; // same reason as remindersTableReady
 let streakSettingsTableReady = false;
+let notifyTableReady = false;
 
 /* No server to load from (offline, or edits still queued that the server
    hasn't seen — fetching now would paint over them). Keep what's on screen,
@@ -917,7 +920,7 @@ async function loadAll(attempt){
   const writesBefore = restWriteSeq;
   // a query that throws instead of answering counts as a failed one, not a crash
   const ask = q => Promise.resolve(q).catch(error => ({ data:null, error }));
-  const [core, remindersRes, promptsRes, winsRes, motherRes, homeRes, englishRes, projectsRes, tvRes, streakRes, strong, toolsRes] = await Promise.all([
+  const [core, remindersRes, promptsRes, winsRes, motherRes, homeRes, englishRes, projectsRes, tvRes, streakRes, notifyRes, strong, toolsRes] = await Promise.all([
     Promise.all([
       sb.from('tags').select('*').order('created_at'),
       selectAllRows(() => sb.from('tasks')
@@ -956,6 +959,7 @@ async function loadAll(attempt){
     loadProjectRows(),
     ask(sb.from('tv_settings').select('*').maybeSingle()),
     ask(sb.from('streak_settings').select('*').maybeSingle()),
+    ask(sb.from('notify_prefs').select('*').maybeSingle()),
     sessionStrong(),
     loadToolRows(),
   ]);
@@ -1081,6 +1085,13 @@ async function loadAll(attempt){
     console.error('load streak_settings failed', e);
   }
   try{
+    if(notifyRes.error) throw notifyRes.error;
+    state.notifyPrefs = notifyRes.data ? notifyPrefsFromRow(notifyRes.data) : null;
+    notifyTableReady = true;
+  } catch(e){
+    console.error('load notify_prefs failed', e);
+  }
+  try{
     for(const r of englishRes) if(r.error) throw r.error;
     const [settings, homework, chunks, practice, sessions, misses] = englishRes;
     state.englishSettings = settings.data ? englishSettingsFromRow(settings.data) : null;
@@ -1150,7 +1161,7 @@ function registerRealtimeSync(channel, table, handlers){
   return channel;
 }
 function realtimeFlags(){
-  return [remindersTableReady, promptsTableReady, winsTableReady, motherTableReady, homeTableReady, englishTableReady, projectsTableReady, tvSettingsTableReady, streakSettingsTableReady, toolsTableReady].join();
+  return [remindersTableReady, promptsTableReady, winsTableReady, motherTableReady, homeTableReady, englishTableReady, projectsTableReady, tvSettingsTableReady, streakSettingsTableReady, notifyTableReady, toolsTableReady].join();
 }
 function ensureRealtimeSync(){
   if(syncChannel && syncChannelFlags === realtimeFlags()) return;
@@ -1606,6 +1617,11 @@ function startRealtimeSync(){
     onInsert(row){ if(tvSettingsPending) return; state.tvSettings = tvSettingsFromRow(row); render(); },
     onUpdate(row){ if(tvSettingsPending) return; state.tvSettings = tvSettingsFromRow(row); render(); },
     onDelete(){ state.tvSettings = null; render(); },
+  });
+  if(notifyTableReady) registerRealtimeSync(channel, 'notify_prefs', {
+    onInsert(row){ if(notifyPending) return; state.notifyPrefs = notifyPrefsFromRow(row); render(); },
+    onUpdate(row){ if(notifyPending) return; state.notifyPrefs = notifyPrefsFromRow(row); render(); },
+    onDelete(){ state.notifyPrefs = null; render(); },
   });
   if(streakSettingsTableReady) registerRealtimeSync(channel, 'streak_settings', {
     onInsert(row){ if(streakSettingsPending) return; state.streakSettings = streakSettingsFromRow(row); render(); },
@@ -3759,7 +3775,7 @@ function sortMotherItems(){
    and the list is walked in order, so every item comes round in turn. send-push
    runs the same count — change both or neither. */
 function motherItemForDay(d){
-  if(vaultHides('mother_care_items')) return null; // locked on this device: no card, no brief line
+  if(vaultHides('mother_care_items')) return null; // locked on this device: no card
   const s = motherSettings();
   const days = s.remindDays;
   const items = state.motherItems || [];
@@ -5196,6 +5212,7 @@ function resetArchiveFilters(){ state.archiveFilters = { search:'', tagIds:[], d
 /* ---------- nav / render ---------- */
 function setView(v){
   if(v === 'reminders') v = 'tasks';
+  if(v === 'brief') v = 'today'; // its page is gone, «سررسیدها» is on امروز: an old notification or saved link
   if(v === 'ai-reports') v = 'today'; // مرور هفته is gone: an old link or notification lands on امروز
   if(v === 'settings' && state.view !== 'settings') Object.assign(state, { settingsGroup:null, settingsOpen:null, timeDlg:null, reportOpen:false }); // settings opens on its list (phone) / first tab (desktop)
   if(v !== tabNow() && !viewGoingBack){
@@ -5417,7 +5434,7 @@ async function enablePush(){
     const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
     await subscribePush(!!sub && !(await isPushSaved(sub)));
     state.pushStatus = 'on';
-    showInfoToast('اعلان‌ها روشن شد — هر روز ساعت ۸ صبح خبرت می‌کنم.');
+    showInfoToast('اعلان‌ها روی این دستگاه روشن شد.');
   }catch(e){
     console.error('enable push failed', e);
     state.pushStatus = 'off';
@@ -5488,7 +5505,7 @@ const BACKUP_TABLE_LABELS = {
   english_settings:'تنظیمات انگلیسی', english_homework:'تکلیف‌های انگلیسی', english_chunks:'ریز کارهای تکلیف انگلیسی', english_practice:'نسخهٔ حداقل انگلیسی',
   english_sessions:'جلسه‌های تمرین انگلیسی', english_misses:'جواب‌های «دیروز کجا گیر کرد؟»',
   tv_settings:'تنظیمات تلویزیون',
-  streak_settings:'تنظیمات زنجیره',
+  streak_settings:'تنظیمات زنجیره', notify_prefs:'تنظیمات اعلان‌ها',
   tools:'ابزارها', tool_entries:'ثبت‌های ابزارها',
 };
 const BACKUP_KIND_LABELS = { auto:'خودکار هفتگی', download:'دانلود دستی', 'pre-restore':'قبل از بازیابی' };
@@ -5620,7 +5637,7 @@ function currentBackupCounts(){
     home_repairs: n(state.homeRepairs), home_repair_parts: n(state.homeParts), home_maintenance: n(state.homeMaint),
     english_settings: state.englishSettings ? 1 : 0, english_homework: n(state.englishHomework), english_chunks: n(state.englishChunks), english_practice: n(state.englishPractice), english_sessions: n(state.englishSessions), english_misses: n(state.englishMisses),
     tv_settings: state.tvSettings ? 1 : 0,
-    streak_settings: state.streakSettings ? 1 : 0,
+    streak_settings: state.streakSettings ? 1 : 0, notify_prefs: state.notifyPrefs ? 1 : 0,
     tools: n(state.tools), tool_entries: n(state.toolEntries),
     vault_keys: vault.row ? 1 : 0,
   };

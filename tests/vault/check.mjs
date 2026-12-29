@@ -363,11 +363,11 @@ await ok('sw.js: the sealed line is opened with a key on the device, cut to its 
   const aad = 'mother_care_items:body:id1';
   const push = async (text, keys) => {
     sw.MadarVault.deviceKeys = async () => keys;
-    return sw.openSealed({ title:'مدار — بریف امروز', body:'۲ کار برای امروز داری\nمادر — نکن: {{sealed:0}}', tag:'medar-digest',
+    return sw.openSealed({ title:'امروز: ۲ کار', body:'مادر — نکن: {{sealed:0}}', tag:'medar-digest',
       sealed:[{ aad, v: await V.seal(key, text, aad), max:70, or:'نکتهٔ امروز توی مدار' }] });
   };
-  assert.equal((await push('عجله‌ش نده', [other, key])).body, '۲ کار برای امروز داری\nمادر — نکن: عجله‌ش نده');
-  assert.equal((await push('عجله‌ش نده', [other])).body, '۲ کار برای امروز داری\nمادر — نکن: نکتهٔ امروز توی مدار');
+  assert.equal((await push('عجله‌ش نده', [other, key])).body, 'مادر — نکن: عجله‌ش نده');
+  assert.equal((await push('عجله‌ش نده', [other])).body, 'مادر — نکن: نکتهٔ امروز توی مدار');
   assert.equal((await push('عجله‌ش نده', [])).body.includes('{{'), false);
   const long = (await push('ب'.repeat(100), [key])).body.split('نکن: ')[1];
   assert.equal(long.length, 70); assert.ok(long.endsWith('…'));

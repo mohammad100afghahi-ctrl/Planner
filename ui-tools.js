@@ -1029,6 +1029,14 @@ function tlFromNow(cfg){
   const n = new Date(), on = cfg.remind || tlRingTicks(cfg).length;
   return { reminded_on: on ? dateKey(n) : null, reminded_hm: on ? `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}` : null };
 }
+// a change to a tool that isn't made in its form («اعلان و زنگ», notify.js)
+function tlSaveCfg(id, cfg){
+  const t = tlTool(id), before = t.cfg;
+  t.cfg = cfg;
+  const row = { ...toolRow(t), ...(tlRings(cfg) !== tlRings(before) ? tlFromNow(cfg) : {}) };
+  tlSend(() => sb.from('tools').update(row).eq('id', id), () => { t.cfg = before; });
+  render();
+}
 function saveToolBuild(){
   const b = state.tlBuild, name = b.name.trim();
   if(!name){ b.see = false; render(); focusEl('tl-name'); return showInfoToast('یه اسم براش بذار', { icon:'pen', tone:'info' }); }
@@ -1097,8 +1105,8 @@ const TL_DOES = {
     c => { const f = c.mode === 'log' && (tlField(c, (c.quick || {}).field) || tlOfType(c, 'number')[0]); return { goal:{ period: c.mode === 'log' ? 'day' : 'month', field: f ? f.id : null, target: f ? 8 : c.mode === 'log' ? 1 : 2, dir:'min' } }; }, () => ({ goal:null })],
   remind:['bell', 'یادم بنداز', 'اعلان، سر ساعتی که می‌گی', tlTimed, c => !!c.remind || tlRingTicks(c).length > 0,
     c => tlEach(c).length ? { fields:c.fields.map(f => tlEach(c).includes(f) ? { ...f, remind:tlTickHour(f) } : f) } : { remind:'21:00' }, c => ({ remind:null, fields:c.fields.map(({ remind, ...f }) => f) })],
-  span:['hourglass-half', 'تا چند هفته', 'بعدش دیگه خبر نمی‌ده و توی بریف نمیاد', c => c.mode === 'log' || !!c.cycle, c => !!c.span, () => ({ span:{ from:dateKey(new Date()), weeks:4 } }), () => ({ span:null })],
-  brief:['sun', 'توی بریف صبح', 'کنار کارهای امروز، توی بریف', tlTimed, c => c.brief, () => ({ brief:true }), () => ({ brief:false })],
+  span:['hourglass-half', 'تا چند هفته', 'بعدش دیگه خبر نمی‌ده و توی سررسیدها نمیاد', c => c.mode === 'log' || !!c.cycle, c => !!c.span, () => ({ span:{ from:dateKey(new Date()), weeks:4 } }), () => ({ span:null })],
+  brief:['sun', 'توی سررسیدها', 'پایین کارهای امروز، و توی خلاصهٔ صبح', tlTimed, c => c.brief, () => ({ brief:true }), () => ({ brief:false })],
   task:['calendar-plus', 'فرستادن به امروز', 'با یه دکمه می‌ره توی کارهای امروز', c => c.mode === 'list', c => c.task, () => ({ task:true }), () => ({ task:false })],
   quick:['plus', 'دکمهٔ + سریع', 'با یه ضربه زیاد می‌شه، بدون فرم', c => c.mode === 'log' && tlOfType(c, 'number').length > 0, c => !!c.quick, c => ({ quick:{ field:tlOfType(c, 'number')[0].id, step:1 }, once:true }), () => ({ quick:null })],
   stats:['chart-simple', 'عددهای بالای صفحه', c => c.mode === 'log' ? 'جمع، میانگین، روز پشت سر هم' : 'جمع و تعداد', c => !tlTickOnly(c), c => c.stats.length > 0, c => ({ stats:tlStatChoices(c).slice(0, 1) }), () => ({ stats:[] })],
@@ -1257,7 +1265,7 @@ function toolAlarms(){
     const waits = t.cfg.mode === 'list' ? entries.map(e => tlOnDay(t, e)).filter(Boolean).sort()[0] : today; // the first day something waits
     for(let i = 0; waits && i < 8; i++){
       const day = addDaysKey(today, i);
-      if(day < waits || (span && day > span.last)) continue;
+      if(day < waits || (span && day > span.last) || !notifyAllowed('tool:' + t.id, day)) continue;
       const hours = t.cfg.remind ? (t.cfg.mode === 'log' && tlDayKept(t, entries, day) ? [] : [t.cfg.remind]) : ticks.filter(f => !tlTicked(t.id, f.id, day)).map(f => f.remind);
       new Set(hours).forEach(hm => { const at = new Date(`${day}T${hm}:00`).getTime(); if(at > now.getTime()) out.push({ title:t.name, at }); });
     }
@@ -1265,8 +1273,8 @@ function toolAlarms(){
   return out;
 }
 
-/* ---------- outside its own page: بریف (its reminders are send-push's, toolRemindRun) ---------- */
-// { today: rows for «امروز», dated: rows for «سررسیدها» } (ui-today.js, briefSections)
+/* ---------- outside its own page: «سررسیدها» (its reminders are send-push's, toolRemindRun) ---------- */
+// { today: logs with nothing for today yet, dated: what's due } (ui-today.js, dueCard)
 function toolBriefRows(){
   const out = { today:[], dated:[] };
   if(vaultHides('tools')) return out;

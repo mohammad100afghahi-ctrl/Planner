@@ -73,6 +73,7 @@ const VAULT_FIELDS = {
 // text columns that stay readable on purpose: kinds, stages, colours, times — the server works with them
 const VAULT_PLAIN = {
   mother_care_items: ['kind'], // 'do' | 'dont': the morning push says «نکن:»
+  notify_prefs: ['morning_at', 'items'], // HH:MM and { kind:{ off, days, silent, at } }: which notifications come and when, no words of the user
   streak_settings: ['warn_time', 'ring_time', 'ring2_time'], // HH:MM: send-push and the phone's alarm work with them
   ideas: ['rev'], // a random mark of the last write (ui-notes.js)
   projects: ['color'],
@@ -100,7 +101,7 @@ const VAULT_LATER = [
 // not the user's words, or the server's own bookkeeping. vault_handoffs: the key on its way to the TV, sealed with a key
 // only the TV's QR carries (ui-tv.js)
 const VAULT_SYSTEM = ['vault_keys', 'backups', 'push_subscriptions', 'device_sessions', 'tv_pairings', 'vault_handoffs',
-  'ai_access', 'ai_reads']; // which areas are open to AI and what an AI read: names of areas and tools, not the user's words
+  'ai_access', 'ai_reads', 'notify_log']; // which areas are open to AI and what an AI read: names of areas and tools, not the user's words; which kind of notification was sent (sql/notify.sql)
 
 /* مرحلهٔ ۳ (docs/security.md, sql/ai_access.sql): the areas the user can open to AI — one choice for every AI, and
    the same areas as private.ai_area_of. An open area comes out of the vault, because an AI has to read it: the door
@@ -533,7 +534,7 @@ function vaultLoad(){
   })();
   return vault.ready;
 }
-/* The locked sections show their lock card (and nothing of them on امروز / بریف) when a vault exists
+/* The locked sections show their lock card (and nothing of them on امروز) when a vault exists
    and this device can't read it, while the key has just come and the text is on its way, and whenever
    `state` holds blanks for values that were sealed — so sealed text is never on the screen, nor an
    empty page where text should be. */

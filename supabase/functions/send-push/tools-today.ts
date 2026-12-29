@@ -1,6 +1,6 @@
 /* «ابزارها» (ui-tools.js) for the server. A tool's name, shape and everything written in it are sealed; it may
    know only when to remind (remind_at, or remind_ticks: an hour for each of a day's ticks, by the tick's random id),
-   its last day (until), whether the tool is a list or a log (kind), whether بریف has it (brief) and, per entry, a day
+   its last day (until), whether the tool is a list or a log (kind), whether «سررسیدها» has it (brief) and, per entry, a day
    (on_day: in a list the day its turn starts, in a log the day it was written for) and which of those ids are ticked.
    No imports and no I/O, so tests/reminders/check.mjs runs this file as it is. */
 
