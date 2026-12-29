@@ -267,6 +267,19 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .nt-line .set-sub { margin-top: 0; }
 .nt-at { width: 44px; flex-shrink: 0; font-size: 13px; font-weight: 800; color: rgb(var(--c-slate-200)); }
 .nt-sum { padding: 14px 18px 8px; font-size: 13px; font-weight: 800; color: rgb(var(--c-slate-400)); }
+/* pickBox (ui-shell.js): a list to pick from, looking like the fields beside it */
+.pick { position: relative; height: 100%; }
+.pick-btn { width: 100%; height: 100%; min-height: 46px; display: flex; align-items: center; gap: 12px; padding: 0 16px; border-radius: 12px; border: 1px solid rgb(var(--b-slate-700)); background: rgb(var(--c-slate-950)); color: rgb(var(--c-slate-200)); font-size: 12px; font-weight: 700; text-align: right; }
+.pick-btn span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-btn i { font-size: 10px; color: rgb(var(--c-slate-500)); transition: transform .15s; }
+.pick-btn[aria-expanded="true"] i { transform: rotate(180deg); }
+.pick-btn[aria-expanded="true"], .pick-btn:focus-visible { border-color: rgb(var(--c-indigo-500)); outline: none; }
+.pick-menu { position: absolute; z-index: 30; inset: calc(100% + 6px) 0 auto; max-height: 280px; overflow-y: auto; padding: 6px; border-radius: 12px; border: 1px solid rgb(var(--b-slate-700)); background: rgb(var(--c-slate-800)); box-shadow: 0 24px 50px -12px #000; }
+.pick-menu button { width: 100%; min-height: 42px; display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; line-height: 1.7; text-align: right; color: rgb(var(--c-slate-200)); }
+.pick-menu button span { flex: 1; min-width: 0; }
+.pick-menu button i { font-size: 11px; color: rgb(var(--c-indigo-400)); }
+.pick-menu button:hover, .pick-menu button:focus-visible { background: rgb(var(--c-slate-700)); outline: none; }
+.pick-menu button[aria-selected="true"] { font-weight: 800; }
 .set-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .set-chips span { padding: 3px 10px; border-radius: 999px; border: 1px solid rgb(var(--b-slate-800)); font-size: 10px; font-weight: 700; color: rgb(var(--c-slate-500)); }
 .set-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }

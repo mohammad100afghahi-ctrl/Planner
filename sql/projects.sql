@@ -3,11 +3,12 @@
 --  Applied as migration projects.
 --
 --  Bugs, ideas and questions of the things being built, kept apart from
---  «ایده‌ها». One folder per project; each item moves through three stages:
+--  «ایده‌ها». One folder per project; each item has a stage:
 --    new  = تازه
---    ai   = دادم به AI (ticked, copied and pasted into an AI chat)
+--    ai   = دادم به AI: gone from the app since 2026-12-29, which reads it as 'new'
+--           (still allowed, for older backups)
 --    done = حل شد
---  note: what is still wrong with an item that came back from 'ai' to 'new';
+--  note: what is still wrong with an item that came back from 'ai' (older items only);
 --  it goes out with the next copy.
 --
 --  Also here: owner-only RLS, the «ai only via mcp» policy (the connector has

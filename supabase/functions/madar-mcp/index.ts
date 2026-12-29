@@ -156,10 +156,10 @@ const SECTIONS: Record<string, Section> = {
   },
   project_items: {
     table: "project_items", label: "ایراد و ایدهٔ پروژه‌ها", key: "id", order: ["created_at", false], search: ["body", "note"],
-    about: "One bug, idea or question of a project. stage: 'new' = «تازه» (waiting), 'ai' = «دادم به AI» (an AI is on it or has done it, the user still has to check), 'done' = «حل شد». When asked to work on a project, read its 'new' items (filters {project_id, stage: 'new'}); after you have done something about one set it to 'ai', and 'done' only when the user says it works. note = what is still wrong with one that came back. Images are listed as a count only.",
+    about: "One bug, idea or question of a project. stage: 'new' = «تازه» (waiting), 'done' = «حل شد». When asked to work on a project, read its 'new' items (filters {project_id, stage: 'new'}); set one to 'done' only when the user says it works. note = what is still wrong with one that came back. Images are listed as a count only.",
     fields: {
       project_id: "uuid of the project (or give project: its name)", project: "the project's name, instead of project_id (read back with every row)",
-      kind: "'bug' (default) | 'idea' | 'question'", stage: "'new' (default) | 'ai' | 'done'", body: "text, required", note: "text — what is still wrong", stage_at: "timestamp it reached its stage (auto)",
+      kind: "'bug' (default) | 'idea' | 'question'", stage: "'new' (default) | 'done'", body: "text, required", note: "text — what is still wrong", stage_at: "timestamp it reached its stage (auto)",
     },
     children: [{ table: "project_item_images", fk: "item_id" }],
   },

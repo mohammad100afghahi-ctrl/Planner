@@ -560,6 +560,39 @@ function segmented(options, current, onclickFor, cols){
       ${options.map(([v, l]) => `<button type="button" onclick="${onclickFor(v)}" class="py-2 ${d ? 'text-[10px] rounded-xl' : 'text-[9px] rounded-lg'} font-black ${current === v ? (d ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/20' : 'bg-indigo-600 text-white shadow-lg shadow-indigo-900/20') : 'text-slate-500 hover:bg-slate-800 transition-colors'}">${l}</button>`).join('')}
     </div>`;
 }
+/* one choice from a longer list, in place of the browser's own <select> menu. options: [value, label];
+   onpick reads the value as this.dataset.v; prefix is shown on the closed box only */
+function pickBox(id, options, current, onpick, label, prefix = ''){
+  const open = state.pickOpen === id, cur = options.find(([v]) => v === current);
+  return `
+    <div class="pick" data-pick="${id}" onkeydown="pickKey(event)">
+      <button type="button" class="pick-btn" aria-haspopup="listbox" aria-expanded="${open}" aria-label="${ea(label)}: ${ea(cur ? cur[1] : '')}" onclick="pickToggle('${id}')"><span dir="auto">${prefix}${esc(cur ? cur[1] : '')}</span>${fa('chevron-down')}</button>
+      ${open ? `<div class="pick-menu custom-scrollbar" role="listbox" aria-label="${ea(label)}">${options.map(([v, l]) => `
+        <button type="button" role="option" aria-selected="${v === current}" data-v="${ea(v)}" onclick="${onpick}; pickToggle('${id}')"><span dir="auto">${esc(l)}</span>${v === current ? fa('check') : ''}</button>`).join('')}</div>` : ''}
+    </div>`;
+}
+function pickToggle(id){
+  state.pickOpen = state.pickOpen === id ? null : id;
+  render();
+  const box = document.querySelector(`[data-pick="${id}"]`);
+  const el = box && (state.pickOpen ? box.querySelector('[aria-selected="true"]') || box.querySelector('[role=option]') : box.querySelector('.pick-btn'));
+  if(el) el.focus({ preventScroll:!state.pickOpen });
+}
+function pickClose(){ // no repaint: the tap that closes it may be on its way to another field
+  state.pickOpen = null;
+  document.querySelectorAll('.pick-menu').forEach(m => { m.previousElementSibling.setAttribute('aria-expanded', 'false'); m.remove(); });
+}
+function pickKey(e){
+  const id = e.currentTarget.dataset.pick;
+  if(state.pickOpen !== id){ if(e.key === 'ArrowDown'){ e.preventDefault(); pickToggle(id); } return; }
+  if(e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); return pickToggle(id); }
+  if(e.key === 'Tab') return void setTimeout(pickClose);
+  if(e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  e.preventDefault();
+  const all = [...e.currentTarget.querySelectorAll('[role=option]')], i = all.indexOf(document.activeElement);
+  all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length].focus();
+}
+document.addEventListener('click', e => { if(state.pickOpen && !e.target.closest('.pick')) pickClose(); });
 function weekdayBtns(selected, onclickFor, tone = 'indigo', size = 'w-8 h-8'){
   const on = { indigo:'bg-indigo-600 text-white', amber:'bg-amber-500 text-slate-950', rose:'bg-rose-500 text-white' }[tone];
   return WEEKDAY_DISPLAY_ORDER.map(d => `<button type="button" onclick="${onclickFor(d)}" title="${WEEKDAYS_FA[d]}" aria-pressed="${selected.includes(d)}"

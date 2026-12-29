@@ -476,14 +476,14 @@ function calendarDayCard(t){
 function calendarPreviewCard(tpl){
   const rem = templateReminderLabel(tpl);
   return `
-    <div class="bg-slate-950/40 p-4 rounded-2xl border border-dashed border-slate-800 opacity-60 hover:opacity-100 transition-opacity group">
+    <div class="bg-slate-950/40 p-4 rounded-2xl border border-dashed border-slate-800 group">
       <div class="flex items-center justify-between mb-2">
         <h4 class="text-xs font-bold text-slate-500" dir="auto">${esc(tpl.title)}</h4>
         ${fa('rotate', 'text-[10px] text-slate-600')}
       </div>
       ${rem ? `<p class="text-[9px] font-bold text-indigo-400 mb-2 flex items-center gap-1">${fa('bell', 'text-[9px]')} ${rem}</p>` : ''}
       <div class="flex items-center justify-between">
-        <span class="text-[9px] font-black text-indigo-900 uppercase tracking-widest bg-indigo-500/5 px-1.5 py-0.5 rounded">تکرار هفتگی</span>
+        <span class="text-[9px] font-black text-indigo-400 bg-indigo-500/10 px-1.5 py-0.5 rounded">تکرار هفتگی</span>
         <div class="flex items-center gap-2">
           <button type="button" onclick="openRecurringEditor('${tpl.id}')" class="text-[9px] font-black text-slate-500 hover:text-white">ویرایش</button>
           <button type="button" onclick="deleteRecurringFuture('${tpl.id}')" class="text-[9px] font-black text-slate-500 hover:text-rose-500">توقف تکرار</button>

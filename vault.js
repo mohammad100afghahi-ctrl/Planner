@@ -77,7 +77,7 @@ const VAULT_PLAIN = {
   streak_settings: ['warn_time', 'ring_time', 'ring2_time'], // HH:MM: send-push and the phone's alarm work with them
   ideas: ['rev'], // a random mark of the last write (ui-notes.js)
   projects: ['color'],
-  project_items: ['kind', 'stage'], // 'bug' | 'idea' | 'question', 'new' | 'ai' | 'done': the database checks them
+  project_items: ['kind', 'stage'], // 'bug' | 'idea' | 'question', 'new' | 'done': the database checks them
   purchases: ['priority'], // 'high' | 'medium' | 'low'
   subscriptions: ['cycle'], // 'monthly' … 'once' | 'lifetime': send-push says «تمدید» or «پایان»
   english_chunks: ['skips', 'difficulty'], // [{ day, reason }] and 'easy' | 'medium' | 'hard': kinds, not words

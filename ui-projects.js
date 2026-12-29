@@ -1,13 +1,9 @@
 /* ---------- «پروژه‌ها» ----------
    Bugs, ideas and questions of the things being built, one folder per project,
-   kept apart from «دفتر» (which can send lines here, ui-notes.js). An item moves تازه → دادم به AI → حل شد:
-     · a new one's circle marks it done straight away (most are reminders, told
-       to an AI in other words); «انتخاب» turns the circles into tick boxes, and the
-       ticked ones go to «دادم به AI» as they are, or «کپی برای AI» copies them as
-       one text (to paste into any AI chat) and moves them there;
-     · there, «حل شد», or «هنوز خرابه» — back to تازه with a note of what is
-       still wrong, which goes out with the next copy.
-   Phone: project chips, then one stage at a time. Desktop: the three stages
+   kept apart from «دفتر» (which can send lines here, ui-notes.js). An item is «تازه» until its circle
+   marks it «حل شد» (that one's check reopens it). Each card has a copy button; «انتخاب» turns the
+   circles into tick boxes to copy several at once. Copying moves nothing.
+   Phone: project chips, then one stage at a time. Desktop: the two stages
    side by side. Tables: projects, project_items, project_item_images
    (sql/projects.sql). Every delete waits out an undo window like elsewhere. */
 
@@ -18,7 +14,6 @@ const PROJECT_KINDS = {
 };
 const PROJECT_STAGES = {
   new:{ label:'تازه', icon:'circle-dot', empty:'چیز تازه‌ای نیست' },
-  ai:{ label:'دادم به AI', icon:'robot', empty:'چیزی دست AI نیست' },
   done:{ label:'حل شد', icon:'circle-check', empty:'هنوز چیزی حل نشده' },
 };
 // the colour a new project starts with (changeable like a tag's)
@@ -28,7 +23,8 @@ const PROJECT_PICK_KEY = 'medar-project'; // the project last open, on this devi
 /* ---------- rows ---------- */
 const projectFromRow = r => ({ id:r.id, name:r.name, color:r.color, position:r.position || 0, createdAt:r.created_at || '' });
 const projectItemFromRow = r => ({
-  id:r.id, projectId:r.project_id, kind:r.kind, stage:r.stage, body:r.body || '', note:r.note || '',
+  id:r.id, projectId:r.project_id, kind:r.kind, stage:r.stage === 'done' ? 'done' : 'new', // 'ai' («دادم به AI») is gone; old rows and backups may still say it
+  body:r.body || '', note:r.note || '',
   createdAt:r.created_at || '', stageAt:r.stage_at || r.created_at || '',
   images:(r.project_item_images || []).map(im => ({ id:im.id, dataUrl:im.data_url })),
 });
@@ -114,6 +110,7 @@ function currentProject(){
   return list.find(p => p.id === want) || list[0] || null;
 }
 function rememberProject(id){
+  state.projectKind = null;
   state.projectPick = id;
   try{ localStorage.setItem(PROJECT_PICK_KEY, id); }catch(_e){}
 }
@@ -121,14 +118,16 @@ function rememberProject(id){
 const projectItemsOf = (projectId, stage) => state.projectItems
   .filter(i => i.projectId === projectId && i.stage === stage)
   .sort((a, b) => b.stageAt.localeCompare(a.stageAt));
+// what the lists show: all of a stage, or only the kind picked in the filter
+const projectShown = (projectId, stage) => projectItemsOf(projectId, stage).filter(i => !state.projectKind || i.kind === state.projectKind);
 // the ticked ones still there to copy (another device may have moved or removed some)
-const projectSelected = p => p ? projectItemsOf(p.id, 'new').filter(i => state.projectSel.includes(i.id)) : [];
+const projectSelected = p => p ? projectShown(p.id, 'new').filter(i => state.projectSel.includes(i.id)) : [];
 // what finishing one is called: a bug is fixed, an idea done, a question answered
 const projectDoneLabel = i => i.kind === 'question' ? 'جواب گرفتم' : i.kind === 'idea' ? 'انجام شد' : 'حل شد';
 const projectColor = p => /^#[0-9a-f]{6}$/i.test(p.color || '') ? p.color : PROJECT_COLORS[0];
 
 /* ---------- choosing ---------- */
-function clearProjectMarks(){ state.projectSel = []; state.projectPicking = false; state.projectNote = null; }
+function clearProjectMarks(){ state.projectSel = []; state.projectPicking = false; }
 // «انتخاب» on/off: the circles of «تازه» become tick boxes and the bar comes up
 function setProjectPicking(on){ state.projectPicking = on; state.projectSel = []; render(); }
 function pickProject(id){
@@ -139,6 +138,7 @@ function pickProject(id){
   render();
 }
 function setProjectStage(stage){ state.projectStage = stage; clearProjectMarks(); render(); }
+function setProjectKind(kind){ state.projectKind = state.projectKind === kind ? null : kind; render(); } // the same one again: all of them
 function toggleProjectSel(id){
   const at = state.projectSel.indexOf(id);
   if(at === -1) state.projectSel.push(id); else state.projectSel.splice(at, 1);
@@ -147,91 +147,47 @@ function toggleProjectSel(id){
 function toggleProjectSelAll(){
   const p = currentProject();
   if(!p) return;
-  const all = projectItemsOf(p.id, 'new').map(i => i.id);
+  const all = projectShown(p.id, 'new').map(i => i.id);
   state.projectSel = projectSelected(p).length === all.length ? [] : all;
   render();
 }
 
 /* ---------- moving between stages ---------- */
-/* one stage (and note) for some items: on screen at once, then saved; returns what they were, for واگرد */
-function moveProjectItems(items, stage, note){
-  const was = items.map(i => ({ id:i.id, stage:i.stage, stageAt:i.stageAt, note:i.note }));
-  const at = new Date().toISOString();
-  const changes = { stage, stage_at:at };
-  if(note !== undefined) changes.note = note;
-  items.forEach(i => { i.stage = stage; i.stageAt = at; if(note !== undefined) i.note = note; });
+/* on screen at once, then saved; واگرد puts it back where it was */
+function moveWithUndo(i, stage, message){
+  const save = () => sb.from('project_items').update({ stage:i.stage, stage_at:i.stageAt }).eq('id', i.id)
+    .then(({ error }) => { if(error) writeFailed('move project item', error); });
+  const was = { stage:i.stage, stageAt:i.stageAt };
+  Object.assign(i, { stage, stageAt:new Date().toISOString() });
   render();
-  // a note is locked text (صندوق رمزدار, vault.js): sealed for each item's own row, so one update per item
-  const save = q => q.then(({ error }) => { if(error) writeFailed('move project items', error); });
-  if(note === undefined) save(sb.from('project_items').update(changes).in('id', was.map(w => w.id)));
-  else was.forEach(w => save(sb.from('project_items').update(changes).eq('id', w.id)));
-  return was;
-}
-function putProjectItemsBack(was){
-  was.forEach(w => {
-    const i = projectItem(w.id);
+  save();
+  showUndoToast(message, () => {
+    i = projectItem(i.id); // a reload may have replaced it
     if(!i) return;
-    Object.assign(i, { stage:w.stage, stageAt:w.stageAt, note:w.note });
-    sb.from('project_items').update({ stage:w.stage, stage_at:w.stageAt, note:w.note }).eq('id', w.id)
-      .then(({ error }) => { if(error) writeFailed('undo project move', error); });
+    Object.assign(i, was);
+    render();
+    save();
   });
-  render();
 }
-function moveWithUndo(items, stage, message, note){
-  const was = moveProjectItems(items, stage, note);
-  showUndoToast(message, () => putProjectItemsBack(was));
-}
-function doneProjectItem(id){ const i = projectItem(id); if(i) moveWithUndo([i], 'done', i.kind === 'bug' ? 'رفت توی «حل شد»' : `${projectDoneLabel(i)}؛ رفت توی «حل شد»`); }
-function reopenProjectItem(id){ const i = projectItem(id); if(i) moveWithUndo([i], 'new', 'برگشت به «تازه»'); }
-// «هنوز خرابه»: asks what is still wrong; the same button closes the question again
-function askProjectNote(id){
-  const open = state.projectNote && state.projectNote.id === id;
-  state.projectNote = open ? null : { id, text:'' };
-  render();
-  if(!open) focusEl('project-note');
-}
-function sendProjectItemBack(){
-  const ask = state.projectNote;
-  if(!ask) return;
-  const el = document.getElementById('project-note');
-  const text = (el ? el.value : ask.text).trim();
-  state.projectNote = null;
-  const i = projectItem(ask.id);
-  if(!i) return render();
-  moveWithUndo([i], 'new', 'برگشت به «تازه»', text || i.note); // nothing typed: the old note still holds
-}
-
-/* ---------- «کپی برای AI» ---------- */
-function projectCopyText(project, items){
-  let n = 0;
-  const parts = Object.entries(PROJECT_KINDS).map(([kind, k]) => {
-    const list = items.filter(i => i.kind === kind);
-    if(!list.length) return '';
-    return `${k.many}:\n` + list.map(i => {
-      const lines = [`${fd(++n)}. ${(i.body || '(فقط عکس)').replace(/\n/g, '\n   ')}`];
-      if(i.note) lines.push(`   ${kind === 'bug' ? 'هنوز خرابه' : 'هنوز'}: ${i.note.replace(/\n/g, '\n   ')}`);
-      if(i.images.length) lines.push('   (عکس داره، جدا می‌فرستم)');
-      return lines.join('\n');
-    }).join('\n');
-  }).filter(Boolean);
-  return `پروژه: ${project.name}\n\n${parts.join('\n\n')}`;
-}
+function doneProjectItem(id){ const i = projectItem(id); if(i) moveWithUndo(i, 'done', i.kind === 'bug' ? 'رفت توی «حل شد»' : `${projectDoneLabel(i)}؛ رفت توی «حل شد»`); }
+function reopenProjectItem(id){ const i = projectItem(id); if(i) moveWithUndo(i, 'new', 'برگشت به «تازه»'); }
+/* ---------- copying: only what the user typed, no project name, headings, numbers or labels ---------- */
+// the note («هنوز مونده», from when items came back from an AI) goes along where the card shows it
+const projectItemText = i => [i.body, i.stage !== 'done' && i.note].filter(Boolean).join('\n');
+const projectCopyText = items => items.map(projectItemText).filter(Boolean).join('\n\n');
+// the card's own button: copies that one and leaves it where it is
+function copyProjectItem(id){ const i = projectItem(id); if(i) copyText(projectItemText(i), 'کپی شد'); }
 async function copyProjectItems(){
   const p = currentProject();
   const items = projectSelected(p);
   if(!items.length) return;
-  if(!(await copyText(projectCopyText(p, items)))) return; // not copied: nothing moves
+  const text = projectCopyText(items);
+  if(!text) return showInfoToast('این‌ها فقط عکسن؛ متنی برای کپی ندارن');
+  if(!(await copyText(text))) return;
   state.projectSel = []; state.projectPicking = false;
-  moveWithUndo(items, 'ai', `${fd(items.length)} مورد کپی شد و رفت «دادم به AI»`);
+  showInfoToast(`${fd(items.length)} مورد کپی شد`);
+  render();
 }
-// told to the AI some other way: the ticked ones move without copying
-function giveProjectItems(){
-  const items = projectSelected(currentProject());
-  if(!items.length) return;
-  state.projectSel = []; state.projectPicking = false;
-  moveWithUndo(items, 'ai', `${fd(items.length)} مورد رفت «دادم به AI»`);
-}
-
 /* ---------- typed fields survive a repaint ---------- */
 function keepProjectFields(){
   const keep = (id, obj, key) => { const el = document.getElementById(id); if(el && obj) obj[key] = el.value; };
@@ -287,6 +243,7 @@ async function saveProjectQuick(forId){
   const item = { id:uid(), projectId, kind:q.kind, stage:'new', body, note:'', createdAt:at, stageAt:at, images:[...q.images] };
   state.projectItems.push(item);
   state.projectStage = 'new';
+  if(state.projectKind !== item.kind) state.projectKind = null; // the one just written must be on screen
   state.projectQuick = { kind:item.kind, body:'', images:[] };
   const box = document.getElementById('project-quick-body');
   if(box) box.value = ''; // a repaint held back while the box has focus would leave the saved text in it
@@ -472,15 +429,12 @@ function projectCard(i){
   const kind = PROJECT_KINDS[i.kind] || PROJECT_KINDS.bug;
   const picking = i.stage === 'new' && state.projectPicking;
   const picked = picking && state.projectSel.includes(i.id);
-  const asking = i.stage === 'ai' && state.projectNote && state.projectNote.id === i.id;
-  // the mark in front: an empty circle that finishes it, or while «انتخاب» a tick box (new); the robot (given); the green check that reopens (done)
+  // the mark in front: an empty circle that finishes it, or while «انتخاب» a tick box (new); the green check that reopens (done)
   const lead = i.stage === 'new' && !picking
     ? `<button type="button" onclick="doneProjectItem('${i.id}')" aria-label="${projectDoneLabel(i)}" class="shrink-0 p-2 -m-2"><span class="w-5 h-5 rounded-full border-2 border-slate-600 hover:border-emerald-500 block"></span></button>`
     : i.stage === 'new'
     ? `<button type="button" onclick="toggleProjectSel('${i.id}')" aria-label="انتخاب" aria-pressed="${picked}" class="shrink-0 p-2 -m-2"><span class="w-5 h-5 rounded-md border flex items-center justify-center ${picked ? 'bg-indigo-600 border-indigo-500 text-white' : 'border-slate-600'}">${picked ? fa('check', 'text-[10px]') : ''}</span></button>`
-    : i.stage === 'ai'
-      ? `<span class="shrink-0 w-5 h-5 flex items-center justify-center text-amber-400">${fa('robot', 'text-xs')}</span>`
-      : `<button type="button" onclick="reopenProjectItem('${i.id}')" aria-label="برگردوندن به تازه" class="shrink-0 p-2 -m-2 text-emerald-400"><span class="w-5 h-5 flex items-center justify-center">${fa('circle-check', 'text-sm')}</span></button>`;
+    : `<button type="button" onclick="reopenProjectItem('${i.id}')" aria-label="برگردوندن به تازه" class="shrink-0 p-2 -m-2 text-emerald-400"><span class="w-5 h-5 flex items-center justify-center">${fa('circle-check', 'text-sm')}</span></button>`;
   return `
     <div class="bg-slate-900/50 border ${picked ? 'border-indigo-500/50' : 'border-slate-800'} rounded-2xl p-3 flex items-start gap-3">
       ${lead}
@@ -488,45 +442,43 @@ function projectCard(i){
         <button type="button" onclick="openProjectItem('${i.id}')" class="block w-full text-start"><span class="block text-[12px] leading-relaxed font-bold whitespace-pre-line break-words ${i.stage === 'done' ? 'text-slate-500' : 'text-slate-200'}" dir="auto">${esc(i.body || 'فقط عکس')}</span></button>
         ${i.note && i.stage !== 'done' ? `<p class="text-[10px] text-amber-400 font-bold mt-1 break-words" dir="auto">${fa('rotate-left', 'ml-1')}هنوز: ${esc(i.note)}</p>` : ''}
         ${i.images.length ? `<div class="flex flex-wrap gap-2 mt-2">${i.images.map(im => `<button type="button" onclick="downloadProjectItemImage('${i.id}','${im.id}')" aria-label="دانلود عکس" class="block"><img class="w-12 h-12 rounded-lg object-cover border border-slate-800" src="${ea(im.dataUrl)}" alt=""></button>`).join('')}</div>` : ''}
-        <p class="mt-2 text-[10px] font-bold text-slate-500">${fa(kind.icon, 'ml-1')}${kind.one}</p>
-        ${i.stage === 'ai' ? `<div class="flex gap-2 mt-2">
-          <button type="button" onclick="doneProjectItem('${i.id}')" class="px-3 py-2 rounded-lg text-[10px] font-black bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">${fa('check', 'ml-1')}${projectDoneLabel(i)}</button>
-          <button type="button" onclick="askProjectNote('${i.id}')" aria-expanded="${!!asking}" class="px-3 py-2 rounded-lg text-[10px] font-black border ${asking ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30' : 'bg-slate-900 text-slate-400 border-slate-800'}">${i.kind === 'bug' ? 'هنوز خرابه' : 'برگردون'}</button>
-        </div>` : ''}
-        ${asking ? `<div class="mt-2 flex gap-2">
-          <input id="project-note" data-preserve dir="auto" value="${ea(state.projectNote.text)}" oninput="if(state.projectNote) state.projectNote.text=this.value" onkeydown="if(event.key==='Enter') sendProjectItemBack()" placeholder="چی هنوز مونده؟" class="flex-1 min-w-0 bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-[11px] font-bold text-white focus:outline-none focus:border-indigo-500/50">
-          <button type="button" onclick="sendProjectItemBack()" class="shrink-0 px-3 py-2 rounded-xl text-[10px] font-black bg-indigo-600 text-white">برگردون</button>
-        </div>` : ''}
+        <div class="mt-2 flex items-center text-[10px] font-bold text-slate-500">${fa(kind.icon, 'ml-1')}${kind.one}
+          ${!picking && projectItemText(i) ? `<button type="button" onclick="copyProjectItem('${i.id}')" aria-label="کپی متن" title="کپی متن" class="mr-auto p-2 -m-2 text-slate-400 hover:text-white">${fa('copy', 'text-sm')}</button>` : ''}</div>
       </div>
     </div>`;
 }
 function projectList(p, stage){
-  const list = projectItemsOf(p.id, stage);
-  return list.length ? list.map(projectCard).join('') : emptyNote(PROJECT_STAGES[stage].empty);
+  const list = projectShown(p.id, stage);
+  return list.length ? list.map(projectCard).join('') : emptyNote(state.projectKind ? 'با این فیلتر چیزی نیست' : PROJECT_STAGES[stage].empty);
 }
 const projectsEmpty = () => `
   <div class="flex flex-col items-center">
     ${emptyNote('هنوز پروژه‌ای نداری', 'folder-open')}
     <button type="button" onclick="openProjectFolder(null)" class="px-6 py-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-black">${fa('plus', 'ml-1')}پروژهٔ تازه</button>
   </div>`;
+// ایراد / ایده / سؤال over the lists; nothing to show while the project has only one kind
+function projectKindFilter(p){
+  const has = new Set(state.projectItems.filter(i => i.projectId === p.id).map(i => i.kind));
+  if(has.size < 2 && !state.projectKind) return '';
+  return Object.entries(PROJECT_KINDS).filter(([v]) => has.has(v) || v === state.projectKind).map(([v, k]) => {
+    const on = state.projectKind === v;
+    return `<button type="button" onclick="setProjectKind('${v}')" aria-pressed="${on}" aria-label="فقط ${k.many}" class="px-2 py-2 rounded-lg text-[10px] font-black ${on ? 'bg-indigo-500/20 text-indigo-300' : 'text-slate-500 hover:text-white'}">${fa(on ? 'xmark' : k.icon, 'ml-1')}${k.one}</button>`;
+  }).join('');
+}
 // «انتخاب»: shown while «تازه» has something and the tick boxes are not out
 function projectPickButton(p){
-  if(state.projectPicking || !projectItemsOf(p.id, 'new').length) return '';
+  if(state.projectPicking || !projectShown(p.id, 'new').length) return '';
   return `<button type="button" onclick="setProjectPicking(true)" class="mr-auto px-2 py-1 text-[10px] font-black text-indigo-400">${fa('list-check', 'ml-1')}انتخاب</button>`;
 }
 function projectCopyBar(p){
-  if(!state.projectPicking || state.moreMenuOpen || !projectItemsOf(p.id, 'new').length) return '';
+  if(!state.projectPicking || state.moreMenuOpen || !projectShown(p.id, 'new').length) return '';
   const n = projectSelected(p).length;
-  const all = n === projectItemsOf(p.id, 'new').length;
-  const act = on => `flex-1 px-3 py-2 rounded-xl text-[11px] font-black ${n ? on : 'bg-slate-800 text-slate-600'}`;
+  const all = n === projectShown(p.id, 'new').length;
   return `<div class="project-bar fixed z-50 ${isDesk() ? 'bottom-10 left-1/2 -translate-x-1/2 w-96' : 'bottom-24 inset-x-4'} border rounded-2xl p-3 space-y-3 shadow-2xl">
     <div class="flex items-center gap-3 px-1 text-[11px] font-black text-slate-300">${fd(n)} انتخاب
       <button type="button" onclick="toggleProjectSelAll()" class="text-indigo-400 py-1">${all ? 'هیچ‌کدوم' : 'همه'}</button>
       <button type="button" onclick="setProjectPicking(false)" class="mr-auto text-slate-400 py-1">لغو</button></div>
-    <div class="flex gap-2">
-      <button type="button" onclick="giveProjectItems()" ${n ? '' : 'disabled'} class="${act('bg-slate-900 text-amber-400 border border-slate-700')}">${fa('robot', 'ml-1')}دادم به AI</button>
-      <button type="button" onclick="copyProjectItems()" ${n ? '' : 'disabled'} class="${act('bg-indigo-600 text-white')}">${fa('copy', 'ml-1')}کپی برای AI</button>
-    </div>
+    <button type="button" onclick="copyProjectItems()" ${n ? '' : 'disabled'} class="w-full px-3 py-2 rounded-xl text-[11px] font-black ${n ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-600'}">${fa('copy', 'ml-1')}کپی</button>
   </div>`;
 }
 function renderProjectsDesktop(){
@@ -537,10 +489,11 @@ function renderProjectsDesktop(){
     <div class="max-w-6xl mx-auto">
       ${p ? `
         ${projectChips(p)}
-        <div class="mb-6">${projectComposer()}</div>
-        <div class="grid grid-cols-3 gap-6">${Object.entries(PROJECT_STAGES).map(([stage, s]) => `
+        <div class="mb-3">${projectComposer()}</div>
+        <div class="flex items-center gap-1 mb-3">${projectKindFilter(p)}</div>
+        <div class="grid grid-cols-2 gap-6">${Object.entries(PROJECT_STAGES).map(([stage, s]) => `
           <section class="space-y-2 min-w-0">
-            <h2 class="flex items-center gap-2 px-1 text-xs font-black text-white">${fa(s.icon, 'text-indigo-400')}${s.label}<span class="text-slate-600">${fd(projectItemsOf(p.id, stage).length)}</span>${stage === 'new' ? projectPickButton(p) : ''}</h2>
+            <h2 class="flex items-center gap-2 px-1 text-xs font-black text-white">${fa(s.icon, 'text-indigo-400')}${s.label}<span class="text-slate-600">${fd(projectShown(p.id, stage).length)}</span>${stage === 'new' ? projectPickButton(p) : ''}</h2>
             ${projectList(p, stage)}
           </section>`).join('')}</div>
         <div class="${state.projectPicking ? 'h-40' : 'h-24'}"></div>` : projectsEmpty()}
@@ -561,9 +514,9 @@ function renderProjectsMobile(){
       ${p ? `
         ${projectChips(p)}
         <div class="space-y-3">
-          ${segmented(Object.entries(PROJECT_STAGES).map(([v, s]) => [v, `${s.label}\u200F ${fd(projectItemsOf(p.id, v).length)}`]), stage, v => `setProjectStage('${v}')`)}
+          ${segmented(Object.entries(PROJECT_STAGES).map(([v, s]) => [v, `${s.label}\u200F ${fd(projectShown(p.id, v).length)}`]), stage, v => `setProjectStage('${v}')`)}
           ${stage === 'new' ? projectComposer() : ''}
-          ${stage === 'new' ? `<div class="flex">${projectPickButton(p)}</div>` : ''}
+          <div class="flex items-center gap-1">${projectKindFilter(p)}${stage === 'new' ? projectPickButton(p) : ''}</div>
           ${projectList(p, stage)}
           ${picking ? '<div class="h-40"></div>' : ''}
         </div>` : projectsEmpty()}

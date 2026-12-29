@@ -629,6 +629,7 @@ async function restoreSnapshot(){
     // a copy kept by a site from before the vault can hold sealed text: never into state (vault.js)
     SNAPSHOT_KEYS.forEach(k => { if(snap[k] !== undefined) state[k] = vaultScrub(k, snap[k]); });
     await nbWho();
+    (state.projectItems || []).forEach(i => { if(i.stage !== 'done') i.stage = 'new'; }); // a copy from before «دادم به AI» was dropped (ui-projects.js)
     state.ideas = nbFromSnapshot(state.ideas); // «دفتر» (ui-notes.js), and what it hadn't sent yet
     await nbRecover();
     if(nb.me && !nbInbox()) state.ideas.push(nbFresh({ id:nb.me, inbox:true }));
@@ -777,12 +778,12 @@ let state = {
   nbCap: '', nbCapImgs: [], // the quick box, half-written
   archiveSection: 'tasks', // 'tasks' | 'purchases'
   projects: [], // «پروژه‌ها» (ui-projects.js): [{ id, name, color, position, createdAt }]
-  projectItems: [], // [{ id, projectId, kind:'bug'|'idea'|'question', stage:'new'|'ai'|'done', body, note, createdAt, stageAt, images }]
+  projectItems: [], // [{ id, projectId, kind:'bug'|'idea'|'question', stage:'new'|'done', body, note, createdAt, stageAt, images }]
   projectPick: null, // the open project (also remembered on the device)
   projectStage: 'new', // phone: which stage's list is up
+  projectKind: null, // the lists show only this kind (bug | idea | question)
   projectPicking: false, // «انتخاب» on: tick boxes instead of the done circles in «تازه»
-  projectSel: [], // ticked for «دادم به AI» / «کپی برای AI»
-  projectNote: null, // { id, text } while «چی هنوز مونده؟» is open on a card
+  projectSel: [], // ticked, to copy together
   projectQuick: { kind:'bug', body:'', images:[] }, // the writing box on «پروژه‌ها»; a half-written text stays
   projectEditor: null, // { id, projectId, kind, stage, body, note, hadNote, images }
   projectFolder: null, // { id (null = a new one), name, color }

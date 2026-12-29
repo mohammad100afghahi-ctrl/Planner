@@ -764,7 +764,7 @@ function renderRepairsDesktop(){
             <div class="grid grid-cols-12 gap-4">
               <div class="col-span-6 relative">${fa('screwdriver-wrench', 'absolute right-4 top-1/2 -translate-y-1/2 text-indigo-500')}
                 <input type="text" id="new-part-name" dir="auto" placeholder="چه قطعه‌ای باید بخری؟" value="${ea(np.name)}" oninput="state.newPart.name=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault(); addRepairPart();}" class="w-full bg-slate-900 border border-slate-800 rounded-2xl py-3 pr-12 pl-4 text-sm text-slate-200 focus:outline-none focus:border-indigo-500/50 placeholder:text-slate-600"></div>
-              <div class="col-span-5"><select onchange="state.newPart.repairId=this.value" class="w-full bg-slate-900 border border-slate-800 rounded-2xl py-3 px-4 text-[11px] font-black text-slate-400 focus:outline-none focus:border-indigo-500/50">${open.map(r => `<option value="${r.id}" ${r.id === pickId ? 'selected' : ''}>برای: ${esc(r.title)}</option>`).join('')}</select></div>
+              <div class="col-span-5">${pickBox('new-part-repair', open.map(r => [r.id, r.title]), pickId, 'state.newPart.repairId=this.dataset.v', 'برای کدوم تعمیر', 'برای: ')}</div>
               <div class="col-span-1"><button type="button" onclick="addRepairPart()" aria-label="افزودن قطعه" class="w-full h-full bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl flex items-center justify-center transition-all shadow-lg shadow-indigo-900/20">${fa('plus')}</button></div>
             </div>
           </div>` : ''}
