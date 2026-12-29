@@ -4,7 +4,7 @@ import webpush from "npm:web-push@3.6.7";
 import jalaali from "npm:jalaali-js@1.2.8";
 import { hooshavarNightRun } from "./hooshavar-night.ts"; // هوشاور › گزارش شبانه — remove with it
 import { ringingToday, taskTitleAads, turnRingingToday } from "./reminders-today.ts";
-import { ticksWait, toolOver, toolRings, ToolRow, toolWaits } from "./tools-today.ts";
+import { ticksLeft, ticksWait, toolOver, toolRings, ToolRow, toolWaits } from "./tools-today.ts";
 
 /* ---------- اعلان روی گوشی ----------
    Three ways in:
@@ -534,7 +534,9 @@ async function digestFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
 
 /* ---------- «ابزارها» ----------
    «یادم بنداز» of a tool: once a day at its own time, a plain notification. A list says how many entries' turn
-   has come, a log that today is still empty, a few ticks a day each at its own hour; nothing waiting, nothing sent. */
+   has come, a log that today is still empty, a few ticks a day each at its own hour; nothing waiting, nothing sent.
+   «زنگ»: the push is a task reminder's to the Android app (tag medar-task-…, NotifyService), which rings by it; its
+   body is the name alone, like the site's own alarm for the same moment (toolAlarms, ui-tools.js), so it rings once. */
 async function toolCount(sb: SupabaseClient, uid: string, t: ToolRow, today: string): Promise<number> {
   const q = sb.from("tool_entries").select("id", { count: "exact", head: true }).eq("user_id", uid).eq("tool_id", t.id);
   const { count, error } = await (t.kind === "log" ? q.eq("on_day", today) : q.lte("on_day", today));
@@ -548,7 +550,7 @@ async function toolTicked(sb: SupabaseClient, uid: string, t: ToolRow, today: st
 }
 async function toolRemindRun(sb: SupabaseClient) {
   const local = new Date(Date.now() + TZ_OFFSET_HOURS * 3600_000).toISOString(), today = local.slice(0, 10), hm = local.slice(11, 16);
-  const { data, error } = await sb.from("tools").select("id, user_id, name, kind, remind_at, remind_ticks, until, reminded_on, reminded_hm")
+  const { data, error } = await sb.from("tools").select("id, user_id, name, kind, remind_at, remind_ticks, ring, until, reminded_on, reminded_hm")
     .or("remind_at.not.is.null,remind_ticks.not.is.null");
   if (error) throw error;
   const results: any[] = [];
@@ -556,14 +558,21 @@ async function toolRemindRun(sb: SupabaseClient) {
     try {
       const rings = toolRings(t, today, hm);
       if (!rings.length) continue;
-      const waits = t.remind_at ? toolWaits(t.kind, await toolCount(sb, t.user_id, t, today)) : ticksWait(rings, await toolTicked(sb, t.user_id, t, today));
+      const left = t.remind_at ? rings : ticksLeft(rings, await toolTicked(sb, t.user_id, t, today));
+      const waits = t.remind_at ? toolWaits(t.kind, await toolCount(sb, t.user_id, t, today)) : ticksWait(left);
       // the minute is marked first: of two runs over the same minute only one gets the row back
       const { data: mine, error: e2 } = await sb.from("tools").update({ reminded_on: today, reminded_hm: hm }).eq("id", t.id)
         .or(`reminded_on.is.null,reminded_on.lt.${today},and(reminded_on.eq.${today},reminded_hm.lt."${rings.map((r) => r.at).sort()[0]}")`).select("id");
       if (e2) throw e2;
       if (!waits || !mine?.length) continue;
       const sealed: Sealed[] = [];
-      const title = sealedText(sealed, t.name, `tools:name:${t.id}`, 40, "یکی از ابزارها");
+      const title = sealedText(sealed, t.name, `tools:name:${t.id}`, t.ring ? 160 : 40, "یکی از ابزارها");
+      if (t.ring) {
+        const hm = left[left.length - 1].at;
+        results.push(await sendTo(sb, t.user_id, { title: "یادآوری", body: title, tag: `medar-task-tool-${t.id}-${hm}`, view: "tools",
+          at: Date.parse(`${today}T${hm}:00+03:00`), ...(sealed.length ? { sealed } : {}) }));
+        continue;
+      }
       results.push(await sendTo(sb, t.user_id, { title, body: `${waits}${t.until === today ? "؛ امروز روز آخره" : ""}.`, tag: `medar-tool-${t.id}${t.remind_at ? "" : "-" + rings[0].at}`, view: "tools", ...(sealed.length ? { sealed } : {}) }));
     } catch (e) { console.error("tool reminder", t.id, e); results.push({ error: String((e as any)?.message ?? e) }); }
   }

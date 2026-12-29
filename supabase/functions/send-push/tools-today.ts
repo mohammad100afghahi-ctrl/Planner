@@ -7,6 +7,7 @@
 export type ToolRow = {
   id: string; name: string; kind: "list" | "log"; remind_at: string | null; reminded_on: string | null;
   reminded_hm?: string | null; remind_ticks?: { id: string; at: string }[] | null; until?: string | null;
+  ring?: boolean; // the phone's alarm instead of a notification
 };
 export type Ring = { id: string | null; at: string };
 
@@ -35,8 +36,8 @@ export function toolWaits(kind: string, n: number): string {
   return n ? `${fa(n)} مورد نوبتشه` : "";
 }
 
-/** The same for ticks with their own hours: which of the ones ringing now are not in `ticked`. */
-export function ticksWait(rings: Ring[], ticked: string[]): string {
-  const left = rings.filter((r) => r.id && !ticked.includes(r.id));
+/** Ticks with their own hours: the ones ringing now that are not in `ticked`, and the same in words. */
+export const ticksLeft = (rings: Ring[], ticked: string[]) => rings.filter((r) => r.id && !ticked.includes(r.id));
+export function ticksWait(left: Ring[]): string {
   return left.length ? `نوبت ساعت ${[...new Set(left.map((r) => fa(r.at)))].join(" و ")} هنوز تیک نخورده` : "";
 }

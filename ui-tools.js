@@ -6,7 +6,7 @@
      1. what do I write down?   cfg.fields  (text, number, choice, …) and cfg.mode:
                                 'list' = things in a list, 'log' = something that belongs to a day
      2. how do I see it?        cfg.views   (list, board, month, chart)
-     3. what does it do itself? cfg.<block> (done, cycle, task, reset, once, quick, goal, stats, brief, remind, span);
+     3. what does it do itself? cfg.<block> (done, cycle, task, reset, once, quick, goal, stats, brief, remind, ring, span);
                                 with a few ticks a day each tick has its own hour (field.remind) instead of cfg.remind
    No formulas and no «if this then that» on purpose: a job that needs those gets a section of its own.
    Two tables (sql/tools.sql): tools (name, config) and tool_entries (data) — both sealed (vault.js); a
@@ -184,7 +184,7 @@ function tlFix(raw){
     if(f.type === 'date') f.lead = tlSafeNum(f.lead);
     if('remind' in f && !(f.type === 'check' && tlSafeTime(f.remind))) delete f.remind;
   });
-  cfg.remind = tlSafeTime(cfg.remind);
+  cfg.remind = tlSafeTime(cfg.remind); cfg.ring = cfg.ring === true;
   cfg.span = cfg.span && tlSafeDay(cfg.span.from) ? { from:cfg.span.from, weeks:Math.min(104, Math.max(1, Math.round(tlSafeNum(cfg.span.weeks, 4)))) } : null;
   if(cfg.cycle) cfg.cycle = { days:Math.max(1, Math.round(tlSafeNum(cfg.cycle.days, 7))) };
   if(cfg.quick) cfg.quick = { field:cfg.quick.field, step:tlSafeNum(cfg.quick.step, 1) || 1 };
@@ -214,8 +214,8 @@ function toolEntryFromRow(r){
     every:Math.round(tlSafeNum(d.every, 0)) || null, last:tlSafeDay(d.last), past:(Array.isArray(d.past) ? d.past : []).filter(tlSafeDay), taskId:d.taskId || null, onDay:tlSafeDay(r.on_day), ticked:Array.isArray(r.ticked) ? r.ticked : null };
 }
 /* all the server may know (send-push/tools-today.ts) — when, never what: kind, brief, remind_at, until (the last day of
-   «تا چند هفته»), remind_ticks (a tick's hour by its random id, no name) and an entry's on_day and ticked (those ids) */
-const toolRow = t => ({ name:t.name, config:JSON.stringify(t.cfg), position:t.position, remind_at:t.cfg.remind || null, kind:t.cfg.mode, brief:!!t.cfg.brief,
+   «تا چند هفته»), ring (a notification or the phone's alarm), remind_ticks (a tick's hour by its random id, no name) and an entry's on_day and ticked (those ids) */
+const toolRow = t => ({ name:t.name, config:JSON.stringify(t.cfg), position:t.position, remind_at:t.cfg.remind || null, kind:t.cfg.mode, brief:!!t.cfg.brief, ring:t.cfg.ring,
   until:(tlSpan(t.cfg) || {}).last || null, remind_ticks:tlRingTicks(t.cfg).length ? tlRingTicks(t.cfg).map(f => ({ id:f.id, at:f.remind })) : null });
 const tlTickedIds = (tool, e) => tool && tlRingTicks(tool.cfg).length ? tlEach(tool.cfg).filter(f => e.v[f.id]).map(f => f.id) : null;
 // a list: the day the entry's turn starts; a log: its day, once it counts as kept
@@ -1132,6 +1132,7 @@ const tlStatAll = c => { const ready = tlStatChoices(c); return [...ready, ...c.
 function tlDoSum(key, c){
   if(key === 'cycle') return `هر ${fd(c.cycle.days)} روز`;
   if(key === 'span'){ const s = tlSpan(c); return `${fd(c.span.weeks)} هفته، تا ${jDate(s.last)}${s.over ? '، تموم شده' : ''}`; }
+  if(key === 'remind' && c.ring) return 'زنگ، ' + tlDoSum(key, { ...c, ring:false });
   if(key === 'remind' && !c.remind) return tlRingTicks(c).map(f => `${tlLabel(f)} ${fd(f.remind)}`).join('، ') + '، اگه تیک نزده باشم';
   if(key === 'remind') return `${fd(c.remind)}${c.mode === 'log' ? '، اگه ثبت نکرده باشم' : '، روزی که نوبتشه'}`;
   if(key === 'goal'){ const g = c.goal, f = g.field && tlField(c, g.field); return `${{ day:'هر روز', week:'هر هفته', month:'هر ماه' }[g.period]} ${g.dir === 'max' ? 'حداکثر' : 'حداقل'} ${fd(g.target)}${f ? (f.unit ? ' ' + f.unit : '') : ' بار'}`; }
@@ -1143,8 +1144,9 @@ const tlNumIn = (id, label, value, set) => `<input id="${id}" type="text" autoco
 function tlDoDetail(key, c){
   if(key === 'cycle') return c.cycle ? tlStepper(c.cycle.days, 1, 730, 'tlCycleDays', 'روز') : '';
   if(key === 'span') return c.span ? tlStepper(c.span.weeks, 1, 104, 'tlSpanWeeks', 'هفته', [1, 2, 4, 8, 12]) : '';
-  if(key === 'remind' && tlRingTicks(c).length) return tlEach(c).map(f => `<div class="space-y-2"><p class="text-[11px] font-black text-slate-400" dir="auto">${esc(tlLabel(f))}</p><div class="flex gap-2">${tlPickBtn(f.remind ? fd(f.remind) : 'بی‌یادآوری', f.remind, false, `tlTime('build', '${f.id}')`, 'clock')}${f.remind ? tlClearBtn(`tlTickQuiet('${f.id}')`) : ''}</div></div>`).join('');
-  if(key === 'remind') return c.remind ? tlPickBtn(fd(c.remind), true, false, "tlTime('build')", 'clock') : '';
+  const loud = key === 'remind' ? segmented([['n', 'اعلان'], ['r', 'زنگ']], c.ring ? 'r' : 'n', k => `tlCfg({ ring:${k === 'r'} })`) : '';
+  if(key === 'remind' && tlRingTicks(c).length) return loud + tlEach(c).map(f => `<div class="space-y-2"><p class="text-[11px] font-black text-slate-400" dir="auto">${esc(tlLabel(f))}</p><div class="flex gap-2">${tlPickBtn(f.remind ? fd(f.remind) : 'بی‌یادآوری', f.remind, false, `tlTime('build', '${f.id}')`, 'clock')}${f.remind ? tlClearBtn(`tlTickQuiet('${f.id}')`) : ''}</div></div>`).join('');
+  if(key === 'remind') return c.remind ? loud + tlPickBtn(fd(c.remind), true, false, "tlTime('build')", 'clock') : '';
   if(key === 'quick' && c.quick){
     const nums = tlOfType(c, 'number');
     return `${nums.length > 1 ? `<div class="flex flex-wrap gap-1.5">${nums.map(f => choiceChip(esc(tlLabel(f)), c.quick.field === f.id, `tlCfg({ quick:{ field:'${f.id}', step:1 } })`)).join('')}</div>` : ''}
@@ -1240,6 +1242,27 @@ function toolOverlays(){
   const up = html => html && `<div class="tl-fit">${html}</div>`;
   return [state.tlGallery ? renderToolGallery() : '', up(state.tlBuild ? renderToolBuilder() : ''), state.tlBuild && state.tlBuild.add ? renderToolAdd() : '', state.tlDayList ? renderToolDayList() : '', up(state.tlEd ? renderToolEntryDialog() : ''),
     state.timeDlg && state.timeDlg.key === 'tool' ? timeDialog() : ''].join('');
+}
+
+/* ---------- «زنگ»: what the phone rings for (widgetSnapshot, ui-widget.js) ----------
+   The same rule as the server's (toolRemindRun), a week ahead: [{ title, at }]. The title is the tool's name alone,
+   as in the server's push: the app knows by title and time that the two are one ring. An hour already gone is left
+   out — a tool made at noon must not ring for this morning. */
+function toolAlarms(){
+  if(vaultHides('tools')) return [];
+  const now = new Date(), today = dateKey(now), out = [];
+  (state.tools || []).filter(t => t.cfg.ring).forEach(t => {
+    const ticks = tlRingTicks(t.cfg), span = tlSpan(t.cfg), entries = tlEntriesOf(t.id);
+    if(!t.cfg.remind && !ticks.length) return;
+    const waits = t.cfg.mode === 'list' ? entries.map(e => tlOnDay(t, e)).filter(Boolean).sort()[0] : today; // the first day something waits
+    for(let i = 0; waits && i < 8; i++){
+      const day = addDaysKey(today, i);
+      if(day < waits || (span && day > span.last)) continue;
+      const hours = t.cfg.remind ? (t.cfg.mode === 'log' && tlDayKept(t, entries, day) ? [] : [t.cfg.remind]) : ticks.filter(f => !tlTicked(t.id, f.id, day)).map(f => f.remind);
+      new Set(hours).forEach(hm => { const at = new Date(`${day}T${hm}:00`).getTime(); if(at > now.getTime()) out.push({ title:t.name, at }); });
+    }
+  });
+  return out;
 }
 
 /* ---------- outside its own page: بریف (its reminders are send-push's, toolRemindRun) ---------- */

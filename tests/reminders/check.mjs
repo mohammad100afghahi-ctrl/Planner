@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { stripTypeScriptTypes } from 'node:module';
 import { ringingToday } from '../../supabase/functions/send-push/reminders-today.ts';
-import { ticksWait, toolRings, toolWaits } from '../../supabase/functions/send-push/tools-today.ts';
+import { ticksLeft, ticksWait, toolRings, toolWaits } from '../../supabase/functions/send-push/tools-today.ts';
 import * as mcpReminders from '../../supabase/functions/madar-mcp/reminders.ts';
 
 process.env.TZ = 'Asia/Baghdad';
@@ -269,9 +269,9 @@ const two = (p = {}) => tl({ remind_at:null, remind_ticks:[{ id:'a', at:'08:00' 
 check('ticks: each at its own hour', ['08:00', '21:00', '12:00'].map(hm => toolRings(two(), '2099-12-17', hm).map(r => r.id).join()), ['a', 'b', '']);
 check('ticks: the morning one does not use up the day', toolRings(two({ reminded_on:'2099-12-17', reminded_hm:'08:00' }), '2099-12-17', '21:00').map(r => r.id), ['b']);
 check('ticks: … and is not sent twice', toolRings(two({ reminded_on:'2099-12-17', reminded_hm:'08:00' }), '2099-12-17', '08:01').length, 0);
-check('ticks: the morning ticked, the night still says so', ticksWait([{ id:'b', at:'21:00' }], ['a']), 'نوبت ساعت ۲۱:۰۰ هنوز تیک نخورده');
+check('ticks: the morning ticked, the night still says so', ticksWait(ticksLeft([{ id:'b', at:'21:00' }], ['a'])), 'نوبت ساعت ۲۱:۰۰ هنوز تیک نخورده');
 check('ticks: a row of the wrong shape rings nothing and breaks nothing', [[{ id:'a', at:['21:00'] }], [null, 5], { at:'21:00' }, [{ id:{}, at:'21:00' }]].map(remind_ticks => toolRings(two({ remind_ticks }), '2099-12-17', '21:00').length), [0, 0, 0, 0]);
-check('ticks: ticked already, nothing', ticksWait([{ id:'b', at:'21:00' }], ['a', 'b']), '');
+check('ticks: ticked already, nothing', ticksWait(ticksLeft([{ id:'b', at:'21:00' }], ['a', 'b'])), '');
 check('tool: a log says so only while the day is empty', [toolWaits('log', 0), toolWaits('log', 1)], ['امروز هنوز ثبت نشده', '']);
 check('tool: a list counts whose turn it is', [toolWaits('list', 0), toolWaits('list', 12)], ['', '۱۲ مورد نوبتشه']);
 

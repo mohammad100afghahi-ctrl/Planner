@@ -26,6 +26,8 @@
 تازه کد بشه. سه سؤال: چی ثبت کنم (`cfg.fields`، `cfg.mode`: `list`/`log`)، چطوری ببینمش (`cfg.views`)، خودش چی کار کنه (بقیهٔ `cfg`).
 - «تا چند هفته» = `cfg.span` (`from`، `weeks`؛ `tlSpan`) و ستون `until`. چند تیک در روز (`tlEach`) هر کدوم ساعت خودشون رو توی `field.remind` دارن، نه `cfg.remind`؛ `tlRemindFit` توی سازنده یکی رو به
   اون یکی برمی‌گردونه. سرور فقط `remind_ticks` (`[{ id, at }]`، id تصادفی) و `tool_entries.ticked` (همون idها) رو می‌بینه. `reminded_on` + `reminded_hm` یعنی «تا این دقیقه رسیدگی شده».
+- «زنگ» = `cfg.ring` و ستون `ring`: `toolAlarms` کنار `reminderAlarms` توی `alarms` عکس ویجت می‌ره، و push همون لحظه tag ِ `medar-task-tool-…` و `at` داره تا `NotifyService` زنگش بزنه (اپ نسخهٔ تازه نخواست).
+  متن هر دو باید فقط اسم ابزار باشه، وگرنه دو بار زنگ می‌خوره.
 - عمداً نه فرمول داره نه «اگه این شد، اون بشه». درخواستی که با تکه‌ها ساخته می‌شه بخش تازه نمی‌خواد؛ چیزی که نمی‌شه، بخش خودش رو بگیره.
 - `tools.name/config` و `tool_entries.data` یکجا قفلن. باز فقط «کِی»: `kind`، `brief`، `remind_at`، `reminded_on` و `on_day` (فهرست: روز شروع نوبت؛
   روزانه: روزی که ثبت شده). `tlOnDay` می‌سازدش و send-push (`tools-today.ts`، `toolRemindRun`، `digestFor`) فقط همون رو می‌خونه. هوش به هیچ‌کدوم راه نداره.
@@ -37,7 +39,7 @@
 - هر ابزار روی گوشی و دسکتاپ یه بخش جداست: `toolTabs()` با id ِ `tool:<id>` وارد `tabOrder()` می‌شه و `setView`/`navigateTo` می‌شناسنش؛ بخش روشن رو از `tabNow()` بپرس، نه `state.view`.
   ابزار تازه بعد از «ابزارها» میاد و جای کسی رو توی نوار پایین نمی‌گیره. تا صندوق باز نشده، `saveTabOrder` جاش رو نگه می‌داره.
 - فرم و سازنده روی گوشی توی `.tl-fit`‌ان تا بالای کیبورد تموم بشن (`--nb-vh`).
-- برداشتن یه تکه فقط قایمش می‌کنه (`off`)؛ نوشته‌های قبلیش می‌مونن. یادآوری ابزار اعلان ساده‌ست، نه زنگ.
+- برداشتن یه تکه فقط قایمش می‌کنه (`off`)؛ نوشته‌های قبلیش می‌مونن. یادآوری ابزار پیش‌فرض اعلان ساده‌ست.
 - تست روی harness (`/app?view=tools&vault=open`): `(await import('/tests/ui-harness/tools-check.js')).run()` رفتار، و `tools-layout.js` چینش
   (دکمه و نوشته‌های یه ردیف هم‌خط باشن، چیزی بیرون نزنه)؛ دومی رو توی چند عرض بزن، خالی یعنی درست.
 
@@ -165,6 +167,7 @@ gate?, card, overlay?, summary?})` + `sql/hooshavar_<اسم>.sql` (خط‌های
 - تایمر «جلسهٔ امروز»: اپ (enFinishSession) و send-push (englishTimerRun روی cron هر دقیقهٔ task-reminders) — هر کدوم اول ببندش زنگ می‌زنه.
 - ظرفیت روزانه: `dailyCapacity()` در index.html.
 - ردیف‌های «بریف»: `briefSections` در ui-today.js و `digestFor` در send-push (اعلان صبح ردیف‌ها رو می‌شمره).
+- کِی خبر دادن «ابزارها»: `toolAlarms` در ui-tools.js (زنگ گوشی) و `toolRings` در send-push.
 - روز نوبت «ابزارها»: `tlOnDay` در ui-tools.js می‌نویسه و `tools-today.ts` در send-push می‌خونه.
 - تمام شدن تسک → `tlTaskSync` (مورد وصل‌شدهٔ «ابزارها») و `syncHomeJobsFromTask` (تعمیر/نگهداری وصل‌شده).
 

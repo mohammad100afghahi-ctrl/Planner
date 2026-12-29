@@ -1,7 +1,7 @@
 -- «ابزارها» (ui-tools.js): the user's own small sections, put together from ready pieces.
 --   tools         one row per tool: its name and its shape (config, JSON) — both sealed (vault.js)
 --   tool_entries  what is written in it: data (JSON) sealed whole
--- Plain, for send-push (tools-today.ts) — when, never what: kind (list / log), brief, remind_at (HH:MM), remind_ticks (a few
+-- Plain, for send-push (tools-today.ts) — when, never what: kind (list / log), brief, ring (a notification or the phone's alarm), remind_at (HH:MM), remind_ticks (a few
 -- ticks a day: [{ id, at }], the tick's random id and its hour), until (the last day of «تا چند هفته»), reminded_on and reminded_hm (the
 -- day and minute its reminders are dealt with up to), ticked (the random ids ticked in the entry) and on_day (a list: the day the entry's turn starts; a log: the day it was kept).
 
@@ -13,6 +13,7 @@ create table if not exists public.tools (
   position    integer not null default 0,
   kind        text not null default 'list' check (kind in ('list', 'log')),
   brief       boolean not null default false,
+  ring        boolean not null default false,
   remind_at   text check (remind_at ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
   reminded_on date,
   reminded_hm text check (reminded_hm ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),

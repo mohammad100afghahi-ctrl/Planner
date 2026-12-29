@@ -105,6 +105,18 @@ export async function run(){
   g(`tlTick('${eid}', '${am.id}')`); await wait(100);
   row = sent('tool_entries', eid); row = Array.isArray(row) ? row[0] : row;
   ok('ticks: the server learns which, by id only', JSON.stringify(row.ticked) === JSON.stringify([am.id]) && row.on_day === today);
+  // «زنگ»: the phone's alarms, in the widgets' snapshot
+  const al = () => g('widgetSnapshot().alarms').filter(a => a.title === 'آزمون'), hour = a => `${g('dateKey')(new Date(a.at))} ${new Date(a.at).toTimeString().slice(0, 5)}`;
+  ok('ring: a plain reminder is no alarm', al().length === 0);
+  g(`editTool('${eid}'); tlCfg({ ring:true }); saveToolBuild()`); await wait(100);
+  row = sent('tools', eid); row = Array.isArray(row) ? row[0] : row;
+  const day1 = g('addDaysKey')(today, 1), a1 = al().map(hour);
+  ok('ring: the server knows, both ticks ring tomorrow, none in the past', row.ring === true && a1.includes(day1 + ' 08:00') && a1.includes(day1 + ' 21:00') && al().every(a => a.at > Date.now()));
+  ok('ring: ticked this morning, no morning ring today', !a1.includes(today + ' 08:00'));
+  g(`tlTick('${eid}', '${pm.id}')`); ok('ring: ticked tonight, quiet tonight', !al().map(hour).some(x => x.startsWith(today))); g(`tlTick('${eid}', '${pm.id}')`);
+  g(`tlTool('${eid}').cfg.span.from = addDaysKey(dateKey(new Date()), -26)`); ok('ring: ends with the last day', al().map(hour).every(x => x <= day1 + ' 21:00') && al().length >= 2); g(`tlTool('${eid}').cfg.span.from = dateKey(new Date())`);
+  g(`startTool('cycle'); tlNameIn('آزمون'); tlCfg({ remind:'23:59', ring:true }); saveToolBuild(); tlAddEntry(state.tlOpen, { v:{}, every:7, last:addDaysKey(dateKey(new Date()), -4) })`);
+  const cid = state.tlOpen; ok('ring: a list rings from the day of its turn', al().map(hour).filter(x => x.endsWith('23:59')).sort()[0] === g('addDaysKey')(today, 3) + ' 23:59'); g(`tlDeleteTool('${cid}')`);
   g(`editTool('${eid}'); tlTickQuiet('${am.id}'); saveToolBuild()`); ok('ticks: one can be quiet', g(`toolRow(tlTool('${eid}')).remind_ticks.length`) === 1);
   g(`editTool('${eid}'); tlTickMany(false); saveToolBuild()`); ok('ticks: back to one, back to one hour', !!g(`toolRow(tlTool('${eid}'))`).remind_at === !!g(`tlTool('${eid}').cfg.remind`) && g(`toolRow(tlTool('${eid}')).remind_ticks`) === null);
   g(`tlTick('${eid}', '${am.id}'); tlTool('${eid}').cfg.span.from = addDaysKey(dateKey(new Date()), -27); render()`);
