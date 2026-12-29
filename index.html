@@ -2186,11 +2186,17 @@ async function toggleTaskDone(taskId, evt){
     const { error: subErr } = await sb.from('subtasks').update({ done:t.done }).eq('task_id', taskId);
     if(subErr) writeFailed('subtask sync', subErr);
   }
-  if(turningDone && !IN_TV_APP && !IN_WIDGET_APP){ // the TV and the widgets only tick: «how long did it take» is asked in the app
-    state.taskCompletionModal = { taskId, minutes:null };
-    render();
-  }
-}function completionSetMinutes(min){ state.taskCompletionModal.minutes = min; render(); }
+  if(turningDone) askTaskMinutes(t);
+}
+/* «چقدر طول کشید؟» only for a task whose tag has a weekly goal: the answer is that goal's exact number
+   (taskGoalMinutes). The TV and the widgets only tick. */
+const taskGoalTags = t => state.tags.filter(tag => t.tagIds.includes(tag.id) && state.tagGoals.some(g => g.tagId === tag.id && g.weeklyMinutes > 0));
+function askTaskMinutes(t){
+  if(IN_TV_APP || IN_WIDGET_APP || !taskGoalTags(t).length) return;
+  state.taskCompletionModal = { taskId:t.id, minutes:null };
+  render();
+}
+function completionSetMinutes(min){ state.taskCompletionModal.minutes = min; render(); }
 function completionSetCustomMinutes(value){
   const v = parseInt(toEnDigits(value));
   state.taskCompletionModal.minutes = (v && v > 0) ? v : null;
@@ -2275,10 +2281,7 @@ async function toggleSubtask(taskId, subId, evt){
     if(taskErr) writeFailed('parent sync', taskErr);
     // finishing a task by ticking its last subtask should ask how long it took
     // just like ticking the task itself does
-    if(t.done){
-      state.taskCompletionModal = { taskId, minutes:null };
-      render();
-    }
+    if(t.done) askTaskMinutes(t);
   }
 }
 const pendingSubtaskDeleteTimers = {}; // subId -> timeoutId, while the undo window is open
@@ -2456,75 +2459,6 @@ function calendarPageBackToGrid(){
 }
 function calendarPageEditTask(taskId){
   openTaskEditorEdit(taskId);
-}
-function editorQuickDuration(min){ state.taskEditor.draft.durationMin = min; render(); }
-
-/* ---------- duration suggestion engine ----------
-   Suggests a duration for a new/edited task based on ACTUAL time previously
-   logged (via Pomodoro) on similar past tasks. Three tiers, most confident first:
-   1. exact  — prior tasks with the exact same title (case-insensitive)
-   2. keyword — prior tasks sharing a tag AND at least one meaningful title word
-   3. tag     — prior tasks sharing a tag only (rough fallback)
-   Never invented from nothing: each tier requires real matching history. */
-const SUGGESTION_STOPWORDS = new Set([
-  'و','در','با','برای','از','به','رو','این','آن','یک','تا','هم','که','یا','بر','را','های','ها',
-  'می','شد','شده','کن','کردن','است','بود','چند','هر','یه','اون','این‌','روی','بین','چه',
-]);
-const SUGGESTION_NUMBER_WORDS = new Set([
-  'صفر','یک','دو','سه','چهار','پنج','شش','هفت','هشت','نه','ده',
-  'یازده','دوازده','سیزده','چهارده','پانزده','شانزده','هفده','هجده','نوزده','بیست',
-  'سی','چهل','پنجاه','شصت','هفتاد','هشتاد','نود','صد',
-]);
-function tokenizeTaskTitle(str){
-  return toEnDigits(str || '')
-    .replace(/[^\u0600-\u06FF\u0750-\u077Fa-zA-Z0-9\s]/g, ' ')
-    .split(/\s+/)
-    .map(w => w.trim())
-    .filter(w => w.length >= 2)
-    .filter(w => !SUGGESTION_STOPWORDS.has(w))
-    .filter(w => !SUGGESTION_NUMBER_WORDS.has(w))
-    .filter(w => !/^[0-9]+$/.test(w));
-}
-function computeDurationSuggestion(){
-  const ed = state.taskEditor;
-  if(!ed) return null;
-  const title = (ed.draft.title || '').trim();
-  const tagIds = ed.draft.tagIds;
-  if(!tagIds.length) return null;
-
-  const candidates = state.tasks.filter(t =>
-    t.actualMin && t.actualMin > 0 &&
-    t.tagIds.some(id => tagIds.includes(id)) &&
-    (!ed.taskId || t.id !== ed.taskId)
-  );
-  if(!candidates.length) return null;
-
-  if(title){
-    const exact = candidates.filter(t => t.title.trim().toLowerCase() === title.toLowerCase());
-    if(exact.length){
-      const avg = Math.round(exact.reduce((s,t) => s + t.actualMin, 0) / exact.length);
-      return { minutes: avg, tier:'exact', count: exact.length };
-    }
-  }
-
-  const myTokens = new Set(tokenizeTaskTitle(title));
-  if(myTokens.size){
-    const keywordMatches = candidates.filter(t => tokenizeTaskTitle(t.title).some(tok => myTokens.has(tok)));
-    if(keywordMatches.length >= 3){
-      const avg = Math.round(keywordMatches.reduce((s,t) => s + t.actualMin, 0) / keywordMatches.length);
-      return { minutes: avg, tier:'keyword', count: keywordMatches.length };
-    }
-  }
-
-  if(candidates.length >= 3){
-    const avg = Math.round(candidates.reduce((s,t) => s + t.actualMin, 0) / candidates.length);
-    return { minutes: avg, tier:'tag', count: candidates.length };
-  }
-  return null;
-}
-function updateDurationSuggestionLive(){
-  const el = document.getElementById('duration-suggestion-slot');
-  if(el) el.innerHTML = renderDurationSuggestionChip();
 }
 function editorSetDurationCustom(value){
   const v = parseInt(toEnDigits(value));
@@ -3023,39 +2957,6 @@ async function unshelveTask(taskId){
   render();
   const { error } = await sb.from('tasks').update({ shelved_at:null }).eq('id', taskId);
   if(error) writeFailed('unshelveTask', error);
-}
-
-/* ---------- daily capacity ----------
-   From the user's own good days: 75th percentile of the minutes finished on active days over the last
-   four weeks, at 80%, between 1 and 8 hours (the tasks page's day bars). */
-const DEFAULT_TASK_MIN = 30;
-const DEFAULT_CAPACITY_MIN = 180;
-function dailyCapacity(){
-  const since = Date.now() - 28 * 86400000;
-  const perDay = {};
-  state.tasks.forEach(t => {
-    if(!t.done || !t.completedAt || new Date(t.completedAt).getTime() < since) return;
-    const k = dateKey(new Date(t.completedAt));
-    perDay[k] = (perDay[k] || 0) + (t.actualMin > 0 ? t.actualMin : t.durationMin || DEFAULT_TASK_MIN);
-  });
-  const mins = Object.values(perDay).sort((a, b) => a - b);
-  if(mins.length < 3) return DEFAULT_CAPACITY_MIN;
-  return Math.min(480, Math.max(60, Math.round(mins[Math.floor((mins.length - 1) * 0.75)] * 0.8)));
-}
-/* Minutes already on a day: its tasks plus the habits that will be generated
-   on that weekday. `dateOf` counts a draft instead of the saved dates;
-   `skipId` leaves out the task being edited. */
-function dayLoad(key, { dateOf, skipId } = {}){
-  const when = dateOf || (t => t.date);
-  let mins = 0;
-  state.tasks.forEach(t => { if(t.id !== skipId && !t.done && when(t) === key) mins += t.durationMin || DEFAULT_TASK_MIN; });
-  const weekday = new Date(key + 'T00:00:00').getDay();
-  state.recurringTemplates.forEach(tpl => {
-    if(!tpl.active || !tpl.weekdays.includes(weekday)) return;
-    if(state.tasks.some(t => t.recurringTemplateId === tpl.id && t.date === key)) return;
-    mins += tpl.durationMin || DEFAULT_TASK_MIN;
-  });
-  return mins;
 }
 
 function setArchiveSection(section){ state.archiveSection = section; render(); }

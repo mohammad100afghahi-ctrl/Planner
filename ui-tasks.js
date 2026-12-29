@@ -229,29 +229,9 @@ function refreshTasksMobileList(){
 }
 
 /* ---------- task editor ---------- */
-function renderDurationSuggestionChip(){
-  const sug = computeDurationSuggestion();
-  if(!sug) return '';
-  const labels = {
-    exact:`پیشنهادی (دقیق، بر اساس ${fd(sug.count)} کار هم‌نام)`,
-    keyword:`پیشنهادی (مشابه، بر اساس ${fd(sug.count)} کار مرتبط)`,
-    tag:`تخمین کلی برچسب (بر اساس ${fd(sug.count)} کار، شاید دقیق نباشه)`,
-  };
-  return `<button type="button" onclick="editorQuickDuration(${sug.minutes})" title="${labels[sug.tier]}" class="w-full text-right text-[9px] font-black text-indigo-400 bg-indigo-500/10 border border-indigo-500/10 px-2 py-1.5 rounded-lg leading-relaxed">${fa('bullseye', 'ml-1')}${labels[sug.tier]}: ${formatDuration(sug.minutes)}</button>`;
-}
 function editorToggleTagPicker(){ state.taskEditor.tagPickerOpen = !state.taskEditor.tagPickerOpen; render(); }
 /* Picking a day keeps the calendar open and lists that day's tasks right under
    it, so you can look through days before settling; «تأیید تاریخ» closes it. */
-/* «هشدار شلوغی»: what the picked day already holds plus this task, against
-   the user's daily capacity (dailyCapacity, index.html). */
-function editorDayLoadLine(){
-  const ed = state.taskEditor, d = ed.draft;
-  if(!d.date || ed.mode === 'edit' && state.tasks.some(t => t.id === ed.taskId && t.done)) return '';
-  const cap = dailyCapacity();
-  const load = dayLoad(d.date, { skipId:ed.taskId }) + (d.durationMin || DEFAULT_TASK_MIN);
-  const over = load > cap;
-  return `<p class="text-[10px] font-bold ${over ? 'text-rose-400' : 'text-slate-500'} px-1">${fa(over ? 'triangle-exclamation' : 'gauge', 'ml-1')}${jDate(d.date)}: ${formatDuration(load)} از ظرفیت معمولت (${formatDuration(cap)})${over ? ' — این روز زیادی پره' : ''}</p>`;
-}
 function renderTaskCalendarPicker(){
   const ed = state.taskEditor;
   const key = ed.draft.date || dateKey(new Date());
@@ -277,7 +257,7 @@ function taskEditorBody(){
   const todayStr = dateKey(new Date()), tomorrowStr = dateKey(tomorrowDate());
   const recurringCreate = ed.mode === 'create' && d.recurring.enabled;
   const mic = voiceMic('task', 'w-12 rounded-2xl bg-slate-900 border border-slate-800');
-  const titleInput = `<input type="text" id="editor-title" value="${ea(d.title)}" placeholder="چیزی بنویسید..." oninput="state.taskEditor.draft.title=this.value; updateDurationSuggestionLive();" class="${titleInputCls()}${mic ? ' min-w-0' : ''}">`;
+  const titleInput = `<input type="text" id="editor-title" value="${ea(d.title)}" placeholder="چیزی بنویسید..." oninput="state.taskEditor.draft.title=this.value;" class="${titleInputCls()}${mic ? ' min-w-0' : ''}">`;
   const title = field('عنوان تسک', mic ? `<div class="flex gap-2">${titleInput}${mic}</div>` : titleInput, desk ? 'space-y-1' : 'space-y-1.5');
   const notes = field('یادداشت‌ها', `<textarea id="editor-notes" placeholder="جزئیات بیشتر..." oninput="state.taskEditor.draft.notes=this.value" class="${textareaCls()}">${esc(d.notes || '')}</textarea>`, desk ? 'space-y-1' : 'space-y-1.5');
   const chosen = d.tagIds.map(tagById).filter(Boolean);
@@ -294,22 +274,18 @@ function taskEditorBody(){
   const dateBtn = `<button type="button" onclick="toggleTaskCalendar()" class="${desk ? 'flex-1 bg-slate-900 border border-slate-800 p-3 rounded-2xl text-xs font-bold text-slate-300 flex items-center justify-between hover:border-indigo-500/50 transition-colors' : 'w-full bg-slate-900 border border-slate-800 p-4 rounded-2xl text-xs font-bold text-white flex items-center justify-between'}"><span>${d.date ? jDate(d.date, true) : 'بدون تاریخ — انتخاب از تقویم'}</span>${fa('calendar-day', 'text-indigo-500')}</button>`;
   const quickDates = [quick(d.date === todayStr, 'امروز', "editorQuickDate('today')"), quick(d.date === tomorrowStr, 'فردا', "editorQuickDate('tomorrow')"), quick(!d.date, 'بدون تاریخ', 'editorClearDate()')].join('');
   const date = recurringCreate ? '' : field('تاریخ (جلالی)', desk
-    ? `<div class="flex items-center gap-2">${dateBtn}</div><div class="flex gap-1">${quickDates}</div>${editorDayLoadLine()}`
-    : `<div class="space-y-2">${dateBtn}<div class="grid grid-cols-3 gap-2">${quickDates}</div>${editorDayLoadLine()}</div>`, desk ? 'space-y-2' : 'space-y-1.5');
+    ? `<div class="flex items-center gap-2">${dateBtn}</div><div class="flex gap-1">${quickDates}</div>`
+    : `<div class="space-y-2">${dateBtn}<div class="grid grid-cols-3 gap-2">${quickDates}</div></div>`, desk ? 'space-y-2' : 'space-y-1.5');
   const duration = field('مدت زمان (دقیقه)', `
     <div class="relative">
       <input type="text" inputmode="numeric" value="${d.durationMin || ''}" oninput="normalizeNumericInput(this)" onchange="editorSetDurationCustom(this.value)" aria-label="مدت به دقیقه"
         class="${desk ? 'w-full bg-slate-900 border border-slate-800 rounded-2xl p-3 text-sm font-black text-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500/50 focus:outline-none transition-all pl-12' : 'w-full bg-slate-900 border border-slate-800 rounded-xl p-3 text-xs font-black text-white focus:outline-none focus:border-indigo-500/50 transition-all text-center'}">
       <span class="absolute ${desk ? 'left-4 text-[10px]' : 'left-3 text-[8px]'} top-1/2 -translate-y-1/2 font-bold text-slate-500 pointer-events-none">MIN</span>
     </div>
-    <div id="duration-suggestion-slot" class="empty:hidden">${renderDurationSuggestionChip()}</div>
     ${ed.mode === 'edit' && ed.actualMinReadonly ? `<p class="text-[10px] font-bold text-slate-500">${fa('clock', 'ml-1')}زمان واقعی ثبت‌شده: ${formatDuration(ed.actualMinReadonly)}</p>` : ''}`, desk ? 'space-y-2' : 'space-y-1.5');
   const subtasks = `
     <div class="space-y-3">
-      <div class="flex items-center justify-between px-1">
-        <label class="text-[10px] font-black text-slate-600 uppercase tracking-widest">${desk ? 'زیرمجموعه (Subtasks)' : 'زیرمجموعه'}</label>
-        <button type="button" onclick="(document.getElementById('editor-subtask-input')||{}).focus&&document.getElementById('editor-subtask-input').focus()" class="text-[10px] font-black text-indigo-400">${desk ? '+ افزودن' : '+ افزودن مورد'}</button>
-      </div>
+      <label class="block px-1 text-[10px] font-black text-slate-600 uppercase tracking-widest">${desk ? 'زیرمجموعه (Subtasks)' : 'زیرمجموعه'}</label>
       <div class="space-y-2">
         ${d.subtasks.map((s, idx) => `
           <div class="flex items-center gap-3 ${desk ? 'bg-slate-900/50 border border-slate-800' : 'bg-slate-900/40 border border-slate-800/50'} p-3 rounded-xl group" draggable="${desk}"

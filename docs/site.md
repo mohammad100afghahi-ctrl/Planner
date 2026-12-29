@@ -160,7 +160,6 @@ send-push (`at` + urgency high؛ sw.js اون رو `timestamp` اعلان می�
 - روزهای کلاس انگلیسی: اپ و send-push.
 - انگلیسی «جدول عادت»: روز استراحت (rest_day) در اپ و englishFor در send-push؛ «انجام‌شده» (جلسه‌ها + نسخهٔ حداقل با هر دو تیک) در computeStreak و streakState.
 - تایمر «جلسهٔ امروز»: اپ (enFinishSession) و send-push (englishTimerRun روی cron هر دقیقهٔ task-reminders) — هر کدوم اول ببندش زنگ می‌زنه.
-- ظرفیت روزانه: `dailyCapacity()` در index.html.
 - «سررسیدها»: `dueRows` در ui-today.js و `digestFor` در send-push.
 - اجازهٔ اعلان: `notifyAllowed` در notify.js و `notify-prefs.ts` در send-push (`tests/reminders/check.mjs` هر دو رو با هم می‌سنجه).
 - کِی خبر دادن «ابزارها»: `toolAlarms` در ui-tools.js (زنگ گوشی) و `toolRings` در send-push.
