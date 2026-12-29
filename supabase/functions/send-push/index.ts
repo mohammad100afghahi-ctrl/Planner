@@ -541,8 +541,8 @@ async function toolCount(sb: SupabaseClient, uid: string, t: ToolRow, today: str
   if (error) throw error;
   return count || 0;
 }
-async function toolTicked(sb: SupabaseClient, t: ToolRow, today: string): Promise<string[]> {
-  const { data, error } = await sb.from("tool_entries").select("ticked").eq("tool_id", t.id).eq("on_day", today);
+async function toolTicked(sb: SupabaseClient, uid: string, t: ToolRow, today: string): Promise<string[]> {
+  const { data, error } = await sb.from("tool_entries").select("ticked").eq("user_id", uid).eq("tool_id", t.id).eq("on_day", today);
   if (error) throw error;
   return (data || []).flatMap((e: any) => e.ticked || []);
 }
@@ -553,10 +553,10 @@ async function toolRemindRun(sb: SupabaseClient) {
   if (error) throw error;
   const results: any[] = [];
   for (const t of (data || []) as (ToolRow & { user_id: string })[]) {
-    const rings = toolRings(t, today, hm);
-    if (!rings.length) continue;
     try {
-      const waits = t.remind_at ? toolWaits(t.kind, await toolCount(sb, t.user_id, t, today)) : ticksWait(rings, await toolTicked(sb, t, today));
+      const rings = toolRings(t, today, hm);
+      if (!rings.length) continue;
+      const waits = t.remind_at ? toolWaits(t.kind, await toolCount(sb, t.user_id, t, today)) : ticksWait(rings, await toolTicked(sb, t.user_id, t, today));
       // the minute is marked first: of two runs over the same minute only one gets the row back
       const { data: mine, error: e2 } = await sb.from("tools").update({ reminded_on: today, reminded_hm: hm }).eq("id", t.id)
         .or(`reminded_on.is.null,reminded_on.lt.${today},and(reminded_on.eq.${today},reminded_hm.lt."${rings.map((r) => r.at).sort()[0]}")`).select("id");

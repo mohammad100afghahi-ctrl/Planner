@@ -24,8 +24,9 @@ export function toolRings(t: ToolRow, today: string, hm: string): Ring[] {
   if (toolOver(t, today) || (t.reminded_on && t.reminded_on > today)) return [];
   // dealt with up to this minute; a day with no minute is dealt with whole
   const upTo = t.reminded_on === today ? t.reminded_hm || "24:00" : "";
+  // remind_ticks is whatever a client wrote: only a text hour is looked at
   const all: Ring[] = t.remind_at ? [{ id: null, at: t.remind_at }] : Array.isArray(t.remind_ticks) ? t.remind_ticks : [];
-  return all.filter((r) => HM.test(r?.at || "") && r.at > upTo && min(hm) >= min(r.at) && min(hm) - min(r.at) < LATE_MIN);
+  return all.filter((r) => typeof r?.at === "string" && HM.test(r.at) && (r.id === null || typeof r.id === "string") && r.at > upTo && min(hm) >= min(r.at) && min(hm) - min(r.at) < LATE_MIN);
 }
 
 /** What the tool waits for, in words; "" when nothing. n: a list's entries whose turn has come, a log's entries of today. */
