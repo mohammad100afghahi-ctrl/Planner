@@ -353,25 +353,9 @@ begin
 end $$;
 
 -- ============================================================
---  Part 6 (2026-12-20, migration vault_hooshavar): هوشاور › گزارش شبانه.
---  Locked: hooshavar_night mood, did, step (its place is the day: aad
---  hooshavar_night:<col>:<day>). mood becomes text so the number travels
---  sealed too; its 0–10 check moves to the page. The length checks are
---  loosened to fit sealed text. Plain: day, zero_day, tomorrow, complete
---  and the prefs' notify_at (send-push rings then). No AI reads it any more.
+--  Part 6 (2026-12-20): vault_guard for tables whose place is a day, not an id.
 --  The plain copy of a replaced value is keyed by id, else by day.
---  The retired exercises' tables (hooshavar_morning, hooshavar_english_*):
---  nothing read or wrote them, so nothing could seal them; with the user's
---  yes they were dropped, data and all (migration hooshavar_drop_retired).
 -- ============================================================
-alter table public.hooshavar_night drop constraint if exists hooshavar_night_mood_check;
-alter table public.hooshavar_night alter column mood type text using mood::text;
-alter table public.hooshavar_night drop constraint if exists hooshavar_night_did_check;
-alter table public.hooshavar_night add constraint hooshavar_night_did_check check (did is null or length(did) <= 6000);
-alter table public.hooshavar_night drop constraint if exists hooshavar_night_step_check;
-alter table public.hooshavar_night add constraint hooshavar_night_step_check check (step is null or length(step) <= 1000);
-alter table public.hooshavar_night add constraint hooshavar_night_mood_len check (length(mood) <= 200);
-
 create or replace function private.vault_guard() returns trigger language plpgsql set search_path = '' as $$
 declare
   c text;
@@ -392,15 +376,6 @@ begin
   end loop;
   return new;
 end $$;
-
-drop trigger if exists vault_guard on public.hooshavar_night;
-create trigger vault_guard before insert or update on public.hooshavar_night
-  for each row execute function private.vault_guard('mood', 'did', 'step');
-
-drop policy if exists "ai only via mcp" on public.hooshavar_night;
-drop policy if exists "no ai" on public.hooshavar_night;
-create policy "no ai" on public.hooshavar_night as restrictive for all to authenticated
-  using ((select private.not_ai())) with check ((select private.not_ai()));
 
 -- ============================================================
 --  Part 7 (2026-12-20, migration vault_english): انگلیسی.

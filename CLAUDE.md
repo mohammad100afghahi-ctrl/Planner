@@ -17,7 +17,6 @@ Chrome با بخش‌های بومی مثل «قفل»، ویجت‌ها و زن
 |---|---|
 | `index.html` | state، داده، Supabase، realtime، پشتیبان، push |
 | `ui-*.js` | صفحه‌ها: shell (ناوبری، ورود)، today (امروز و بریف)، tasks، pages (انگلیسی، اشتراک‌ها، مادر و…)، notes (دفتر)، projects، tools (ابزارها: بخش‌هایی که کاربر خودش می‌سازه)، system (تنظیمات)، security (ورود دومرحله‌ای)، lock، tv، widget، voice |
-| `hooshavar*.js` | تب «هوشاور» و تمرین‌هاش |
 | `ui.css`، `themes.css`، `skins.css`، `tailwind.css` | ظاهر؛ `tailwind.css` ساخته می‌شه و دستی ویرایش نمی‌شه |
 | `sw.js` | service worker و کش |
 | `sql/` | شِمای هر بخش، برای مستندسازی (دوباره اجراش نکن) |

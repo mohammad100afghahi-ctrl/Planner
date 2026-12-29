@@ -1,7 +1,7 @@
 /* App-shell cache for مدار.
    Bump CACHE_NAME (e.g. medar-shell-v2) whenever index.html/manifest/icons change,
    so returning visitors pick up the new version instead of a stale cached copy. */
-const CACHE_NAME = 'medar-shell-v210';
+const CACHE_NAME = 'medar-shell-v211';
 const APP_SHELL = [
   './',
   './index.html',
@@ -25,8 +25,6 @@ const APP_SHELL = [
   './ui-tv.js',
   './ui-widget.js',
   './ui-voice.js',
-  './hooshavar.js',
-  './hooshavar-night.js',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',
@@ -150,7 +148,7 @@ self.addEventListener('push', (event) => {
       badge: './icon-192.png',
       // a task reminder's own time: the Android app knows by it that it has already rung for this one
       ...(data.at ? { timestamp: data.at } : {}),
-      data: { view: data.view || null }, // a page to open on tap (e.g. هوشاور)
+      data: { view: data.view || null }, // a page to open on tap (e.g. brief)
     })
   ));
 });

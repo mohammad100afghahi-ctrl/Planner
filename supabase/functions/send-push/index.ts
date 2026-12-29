@@ -2,7 +2,6 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
 import jalaali from "npm:jalaali-js@1.2.8";
-import { hooshavarNightRun } from "./hooshavar-night.ts"; // هوشاور › گزارش شبانه — remove with it
 import { ringingToday, taskTitleAads, turnRingingToday } from "./reminders-today.ts";
 import { ticksLeft, ticksWait, toolOver, toolRings, ToolRow, toolWaits } from "./tools-today.ts";
 
@@ -14,8 +13,7 @@ import { ticksLeft, ticksWait, toolOver, toolRings, ToolRow, toolWaits } from ".
      x-cron-secret + {action:"tasks"}    — the every-minute pg_cron job: task reminders,
                                           English practice timers that ran out (englishTimerRun),
                                           the evening streak warning at the user's own time (streakWarnRun),
-                                          the reminders of «ابزارها» (toolRemindRun),
-                                          and هوشاور › گزارش شبانه's nightly reminder (hooshavar-night.ts)
+                                          and the reminders of «ابزارها» (toolRemindRun)
      user JWT + {action:"publicKey"}     — the app asks for the VAPID public key before subscribing
      user JWT + {action:"test"}          — «ارسال اعلان آزمایشی»: the caller's digest right now
    The morning digest is one notification for «بریف» (the app's brief page,
@@ -705,9 +703,7 @@ Deno.serve(async (req: Request) => {
         try { streakWarn = await streakWarnRun(sb); } catch (e) { console.error(e); streakWarn = { error: String((e as any)?.message ?? e) }; }
         let tools: any;
         try { tools = await toolRemindRun(sb); } catch (e) { console.error(e); tools = { error: String((e as any)?.message ?? e) }; }
-        let night: any; // هوشاور › گزارش شبانه — remove with it
-        try { night = await hooshavarNightRun(sb, sendTo); } catch (e) { console.error(e); night = { error: String((e as any)?.message ?? e) }; }
-        return json({ ...tasks, englishTimers, streakWarn, tools, night });
+        return json({ ...tasks, englishTimers, streakWarn, tools });
       }
       if (action !== "digest" && action !== "english") return json({ error: "unknown action" }, 400);
       const results: any[] = [];

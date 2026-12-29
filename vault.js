@@ -39,9 +39,6 @@ const VAULT_FIELDS = {
   // next_renewal, notify_days_before and cycle stay plain: send-push picks the day; the name it can't read goes in the push sealed
   purchases:           { key:'id', cols:['title', 'price'], state:'purchases', label:'خریدها' },
   subscriptions:       { key:'id', cols:['name', 'note'], state:'subscriptions', label:'اشتراک‌ها' },
-  // هوشاور › گزارش شبانه (2026-12-20): one row a day, its place is the day. mood is text on the server since (it was
-  // numeric); zero_day, tomorrow and complete stay plain. The rows live in hvNight (hooshavar-night.js), not in `state`
-  hooshavar_night:     { key:'day', cols:['mood', 'did', 'step'], state:'hvNight', label:'هوشاور' },
   // انگلیسی (2026-12-20): the user's own words only. Days, times, minutes, ticks and reasons stay plain: send-push, the
   // streak and «اول انگلیسی» on the phone and the TV work with them. A ریز کار's title goes in its push sealed
   english_homework:    { key:'id', cols:['title', 'unit'], state:'englishHomework', label:'انگلیسی' },
@@ -82,8 +79,6 @@ const VAULT_PLAIN = {
   project_items: ['kind', 'stage'], // 'bug' | 'idea' | 'question', 'new' | 'ai' | 'done': the database checks them
   purchases: ['priority'], // 'high' | 'medium' | 'low'
   subscriptions: ['cycle'], // 'monthly' … 'once' | 'lifetime': send-push says «تمدید» or «پایان»
-  hooshavar_night: ['tomorrow'], // 'step' | 'rest': the database checks it
-  hooshavar_night_prefs: ['notify_at'], // HH:MM: send-push rings then
   english_chunks: ['skips', 'difficulty'], // [{ day, reason }] and 'easy' | 'medium' | 'hard': kinds, not words
   english_misses: ['reason'], // 'forgot' | 'tired' | 'time' | 'unsure' | 'other'
   english_sessions: ['source'], // 'timer' | 'manual': «اول انگلیسی» counts timers only
@@ -121,7 +116,6 @@ const VAULT_AI_AREAS = {
   repairs:       { label:'تعمیرات', tables:['home_repairs', 'home_repair_parts', 'home_maintenance'] },
   english:       { label:'انگلیسی', tables:['english_homework', 'english_chunks', 'english_misses'] },
   wins:          { label:'تونستم', tables:['wins'] },
-  hooshavar:     { label:'هوشاور', tables:['hooshavar_night'], readOnly:true }, // the night reports: an AI only reads them
 };
 
 const VAULT_PREFIX = 'v1:';
@@ -549,10 +543,6 @@ function vaultHides(table){
   if(vault.status === 'locked' || vault.opening) return true;
   // one page shows every table of its section (label): a blank in any of them keeps the whole section behind the card
   return [...vault.blank].some(t => t === table || (!!spec.label && VAULT_FIELDS[t] && VAULT_FIELDS[t].label === spec.label));
-}
-// a table read whole outside loadAll() (هوشاور's exercises load on their own): its text is in place now
-function vaultFreshTable(table){
-  if(vault.fresh.delete(table)) vault.blank.delete(table);
 }
 // end of loadAll(): the tables it read whole with the key hold their real text now
 function vaultFresh(){

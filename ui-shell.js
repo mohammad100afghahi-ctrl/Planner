@@ -74,14 +74,13 @@ const NAV_GROUPS = [
   { label:'محتوا', items:[['ideas','دفتر','book-open'], ['projects','پروژه‌ها','folder-open'], ['prompts','پرامپت‌ها','terminal']] },
   { label:'ابزارهای من', items:[['tools','ابزارها','shapes']], more:() => toolsNavItems() },
   { label:'مالی', items:[['purchases','خریدها','cart-shopping'], ['subscriptions','اشتراک‌ها','credit-card']] },
-  { label:'شخصی', items:[['wins','تونستم','trophy'], ['mother','مادر','heart'], ['repairs','تعمیرات','hammer'], ['hooshavar','هوشاور','seedling'], ...(IN_ANDROID_APP ? [['lock','قفل','lock']] : [])] },
+  { label:'شخصی', items:[['wins','تونستم','trophy'], ['mother','مادر','heart'], ['repairs','تعمیرات','hammer'], ...(IN_ANDROID_APP ? [['lock','قفل','lock']] : [])] },
   { label:'سیستم', items:[['settings','تنظیمات','gear'], ['archive','آرشیو','box-archive']] },
 ];
 // the active item's colours and icon tint, exactly as each reference page draws its own entry
 const NAV_ACTIVE = {
   english:['bg-amber-500/10 text-amber-400 border-amber-500/20', ''],
   mother:['bg-rose-500/10 text-rose-400 border-rose-500/20', 'text-rose-500'],
-  hooshavar:['bg-emerald-500/10 text-emerald-400 border-emerald-500/20', 'text-emerald-500'],
 };
 const NAV_ICON_TINT = new Set(['brief','tasks','calendar','ideas','projects','prompts','subscriptions','wins','archive']);
 let resetScrollOnRender = false;
@@ -743,7 +742,7 @@ const DESKTOP_VIEWS = {
   english:() => renderEnglishDesktop(), ideas:() => renderDaftarDesktop(), projects:() => renderProjectsDesktop(), prompts:() => renderPromptsDesktop(),
   purchases:() => renderPurchasesDesktop(), subscriptions:() => renderSubscriptionsDesktop(), wins:() => renderWinsDesktop(),
   mother:() => renderMotherDesktop(), repairs:() => renderRepairsDesktop(), settings:() => renderSettingsDesktop(),
-  archive:() => renderArchiveDesktop(), hooshavar:() => renderHooshavarDesktop(),
+  archive:() => renderArchiveDesktop(),
   lock:() => renderLockDesktop(), tools:() => renderToolsDesktop(),
 };
 const MOBILE_VIEWS = {
@@ -751,7 +750,7 @@ const MOBILE_VIEWS = {
   english:() => renderEnglishMobile(), ideas:() => renderDaftarMobile(), projects:() => renderProjectsMobile(), prompts:() => renderPromptsMobile(),
   purchases:() => renderPurchasesMobile(), subscriptions:() => renderSubscriptionsMobile(), wins:() => renderWinsMobile(),
   mother:() => renderMotherMobile(), repairs:() => renderRepairsMobile(), settings:() => renderSettingsMobile(),
-  archive:() => renderArchiveMobile(), hooshavar:() => renderHooshavarMobile(),
+  archive:() => renderArchiveMobile(),
   lock:() => renderLockMobile(), tools:() => renderToolsMobile(),
 };
 function renderOverlays(){
@@ -783,7 +782,6 @@ function renderOverlays(){
     state.vaultGive ? renderVaultGive() : '',
     state.streakPanel ? renderStreakPanel() : '',
     state.winSos && !vaultHides('wins') ? renderWinSos() : '',
-    hooshavarOverlays(),
     toolOverlays(),
     lockOverlays(),
     !desk && state.moreMenuOpen ? renderMoreMenu() : '',
@@ -857,9 +855,6 @@ function render(){
     tvSyncNative();
     return;
   }
-  // an exercise that has to be done before the app (هوشاور, gate()) takes the whole screen
-  const gate = hooshavarGate();
-  if(gate){ app.innerHTML = vaultScreen(gate + (state.saveError ? renderSaveErrorToast() : '')); return; }
   const scrolls = saveScrolls();
   const desk = isDesk();
   document.body.className = desk ? 'text-slate-100 overflow-hidden' : 'text-slate-100 bg-slate-950 selection:bg-indigo-500/30';

@@ -418,9 +418,6 @@ window.addEventListener('unhandledrejection', e => noteError('promise', e.reason
 <script src="./ui-tv.js"></script>
 <script src="./ui-widget.js"></script>
 <script src="./ui-voice.js"></script>
-<!-- هوشاور: the tab, then one file per exercise (remove an exercise = drop its line) -->
-<script src="./hooshavar.js"></script>
-<script src="./hooshavar-night.js"></script>
 <script>
 /* ---------- storage keys ---------- */
 const SUPABASE_URL = 'https://byqowlvyupcusjjyxwaf.supabase.co';
@@ -5702,7 +5699,6 @@ async function bootApp(){
   loadAll();
   refreshPushStatus();
   loadBackups();
-  hooshavarLoad();
   if(byVoice) voiceTaskByVoice();
 }
 function startApp(){

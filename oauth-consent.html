@@ -129,7 +129,7 @@ const whenFa = iso => new Date(iso).toLocaleString('fa-IR', { month:'long', day:
 /* «اجازهٔ هوش» (docs/security.md مرحلهٔ ۳): the areas the user opened to AI in مدار's settings — the same for every AI —
    and what an AI read there (ai_reads, kept 30 days). Same names as vault.js VAULT_AI_AREAS. */
 const AREA_FA = { tasks:'کارها', ideas:'دفتر', projects:'پروژه‌ها', prompts:'پرامپت‌ها', purchases:'خریدها', subscriptions:'اشتراک‌ها',
-  repairs:'تعمیرات', english:'انگلیسی', wins:'تونستم', hooshavar:'هوشاور' };
+  repairs:'تعمیرات', english:'انگلیسی', wins:'تونستم' };
 const TOOL_FA = { get_today:'امروز رو دید', activity_report:'گزارش فعالیت گرفت', query:'خوند' };
 async function openAreas(){
   const { data, error } = await sb.from('ai_access').select('area,level');

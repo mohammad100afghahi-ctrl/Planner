@@ -82,7 +82,6 @@ type Section = {
   fields: Record<string, string>;
   order: [string, boolean];
   search?: string[];
-  readOnly?: boolean;
   hide?: string[];
   area?: string | null; // filled in below from TABLE_AREA
   tags?: { link: string; fk: string };
@@ -244,11 +243,6 @@ const SECTIONS: Record<string, Section> = {
     about: "Answers to «دیروز کجا گیر کرد؟» for a practice day with nothing logged; id = the missed day. reason null = closed without an answer.",
     fields: { day: "YYYY-MM-DD, required", reason: "'forgot' | 'tired' | 'time' | 'unsure' | 'other' | null", note: "text (for 'other')" },
   },
-  hooshavar_night: {
-    table: "hooshavar_night", label: "هوشاور — گزارش شبانه", key: "day", order: ["day", false], readOnly: true, search: ["did", "step"],
-    about: "Counsellor exercise «گزارش شبانه» (read-only): one short report per day; id = the day (07:00→07:00, so a report written at 02:00 belongs to the day before). A day with no row = no report that day. mood = «حالت امروز از ۰ تا ۱۰ چند بود؟» (0–10, steps of 0.5). did = «یه کاری که امروز کردم»; zero_day = the user tapped «امروز روز صفر بود» instead (did is then null). tomorrow = 'step' («یه قدم کوچیک», step = what) or 'rest' («فردا استراحت»), null = skipped. complete = finished with «ثبت»; false = «فقط عدد کافیه» or left after the number. created_at = first saved, saved_at = last saved (a later edit moves it).",
-    fields: { day: "YYYY-MM-DD", mood: "number 0-10 (kept as text)", did: "text", zero_day: "boolean", tomorrow: "'step' | 'rest' | null", step: "text", complete: "boolean", created_at: "timestamp", saved_at: "timestamp" },
-  },
 };
 const SECTION_NAMES = Object.keys(SECTIONS);
 
@@ -261,11 +255,11 @@ const TABLE_AREA: Record<string, string | null> = {
   prompts: "prompts", purchases: "purchases", subscriptions: "subscriptions", wins: "wins",
   home_repairs: "repairs", home_repair_parts: "repairs", home_maintenance: "repairs",
   english_homework: "english", english_chunks: "english", english_settings: "english", english_practice: "english",
-  english_sessions: "english", english_misses: "english", hooshavar_night: "hooshavar", streak_settings: null,
+  english_sessions: "english", english_misses: "english", streak_settings: null,
 };
 const AREA_FA: Record<string, string> = {
   tasks: "کارها", ideas: "دفتر", projects: "پروژه‌ها", prompts: "پرامپت‌ها", purchases: "خریدها", subscriptions: "اشتراک‌ها",
-  repairs: "تعمیرات", english: "انگلیسی", wins: "تونستم", hooshavar: "هوشاور",
+  repairs: "تعمیرات", english: "انگلیسی", wins: "تونستم",
 };
 for (const s of Object.values(SECTIONS)) s.area = TABLE_AREA[s.table] ?? null;
 
@@ -277,7 +271,7 @@ const canRead = (sb: SupabaseClient, area: string | null | undefined) => area ==
 const canWrite = (sb: SupabaseClient, area: string | null | undefined) => area === null || (!!area && accessOf(sb)[area] === "write");
 const tableWritable = (sb: SupabaseClient, t: string) => known(t) && canWrite(sb, TABLE_AREA[t]);
 const openSections = (sb: SupabaseClient) => SECTION_NAMES.filter((n) => canRead(sb, SECTIONS[n].area));
-const writableSections = (sb: SupabaseClient) => SECTION_NAMES.filter((n) => canWrite(sb, SECTIONS[n].area) && !SECTIONS[n].readOnly);
+const writableSections = (sb: SupabaseClient) => SECTION_NAMES.filter((n) => canWrite(sb, SECTIONS[n].area));
 const SETTINGS_PATH = "مدار → تنظیمات → هوش مصنوعی‌های وصل";
 // a section this request may name: open for reading, and for a write open for writing
 function secFor(sb: SupabaseClient, name: string, write = false): Section {
@@ -285,7 +279,6 @@ function secFor(sb: SupabaseClient, name: string, write = false): Section {
   if (!s || !canRead(sb, s.area)) {
     throw new ToolError(`«${name}» is not open to AI. Open now: ${openSections(sb).join(", ") || "nothing but streak_settings"}. The user opens more areas in ${SETTINGS_PATH}.`);
   }
-  if (write && s.readOnly) throw new ToolError(`${name} is read-only`);
   if (write && !canWrite(sb, s.area)) throw new ToolError(`«${name}» is open to AI for reading only; the user can allow changes in ${SETTINGS_PATH}.`);
   return s;
 }
@@ -338,7 +331,7 @@ function strip(s: Section, row: any) {
    a row counts, so the entry always holds the state from before the call. */
 const PK: Record<string, string[]> = {
   task_tags: ["task_id", "tag_id"], idea_tags: ["idea_id", "tag_id"], recurring_template_tags: ["template_id", "tag_id"],
-  tag_goals: ["tag_id"], english_practice: ["user_id", "day"], english_misses: ["user_id", "day"], hooshavar_night: ["user_id", "day"],
+  tag_goals: ["tag_id"], english_practice: ["user_id", "day"], english_misses: ["user_id", "day"],
   english_settings: ["user_id"], tv_settings: ["user_id"], streak_settings: ["user_id"],
 };
 const pkOf = (t: string) => PK[t] || ["id"];
@@ -494,7 +487,6 @@ function noteStamp(row: Record<string, unknown>) {
 async function updateRows(j: Journal, name: string, ids: string[], changesIn: Record<string, unknown>) {
   const sb = j.sb;
   const s = sec(name);
-  if (s.readOnly) throw new ToolError(`${name} is read-only`);
   if (s.key) ids = idList(ids);
   const changes = clean(s, changesIn, true);
   const tagNames = (changesIn as any)?.tags;
@@ -563,7 +555,6 @@ async function updateRows(j: Journal, name: string, ids: string[], changesIn: Re
 async function createRows(j: Journal, name: string, records: any[]) {
   const sb = j.sb;
   const s = sec(name);
-  if (s.readOnly) throw new ToolError(`${name} is read-only`);
   if (!Array.isArray(records) || !records.length) throw new ToolError("records must be a non-empty array");
   if (records.length > MAX_RECORDS) throw new ToolError(`at most ${MAX_RECORDS} records per call — split it up`);
   const out: any[] = [];
@@ -655,7 +646,6 @@ async function queryRows(sb: SupabaseClient, a: any) {
 async function deleteRows(j: Journal, name: string, ids: string[]) {
   const sb = j.sb;
   const s = sec(name);
-  if (s.readOnly) throw new ToolError(`${name} is read-only`);
   if (!s.key) throw new ToolError(`${name} is a settings row; update it instead of deleting`);
   ids = idList(ids);
   // order matters for undo: the rows themselves, then what cascades with them, then rows that only point at them
@@ -876,7 +866,7 @@ async function activity(sb: SupabaseClient, from?: string, to?: string) {
    later must already be in it. What is open is checked on every call instead (secFor, canRead / canWrite), and the
    policies check the same; get_today and describe_sections tell the AI what is open right now. */
 const READABLE = SECTION_NAMES;
-const WRITABLE = SECTION_NAMES.filter((n) => !SECTIONS[n].readOnly);
+const WRITABLE = SECTION_NAMES;
 function toolsFor() {
   const readable = READABLE, writable = WRITABLE;
   const tools: any[] = [
@@ -1019,7 +1009,7 @@ async function callTool(sb: SupabaseClient, name: string, a: any, client: string
       const names = a.section ? [secFor(sb, a.section) && a.section] : openSections(sb);
       return Object.fromEntries(names.map((k) => {
         const s = SECTIONS[k];
-        return [k, { label: s.label, about: s.about, id: s.key ?? "(one row — no id)", read_only: !!s.readOnly || !canWrite(sb, s.area), fields: s.fields }];
+        return [k, { label: s.label, about: s.about, id: s.key ?? "(one row — no id)", read_only: !canWrite(sb, s.area), fields: s.fields }];
       }));
     }
     case "query": {

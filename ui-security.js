@@ -390,8 +390,7 @@ async function vaultMakeFinish(){
 async function vaultOpened(toast){
   vault.opening = true;
   vaultUiReset();
-  // هوشاور's exercises load on their own (hooshavar.js), so they are read again too
-  try{ await Promise.all([loadAll(), hooshavarLoad()]); }catch(e){ console.error('vault: load after opening', e); }
+  try{ await loadAll(); }catch(e){ console.error('vault: load after opening', e); }
   finally{ vault.opening = false; }
   showInfoToast(toast);
   render();
@@ -543,7 +542,7 @@ const AI_LEVELS = [['none', 'بسته'], ['read', 'ببینه'], ['write', 'بن
 async function aiAccessSet(area, level){
   const spec = VAULT_AI_AREAS[area];
   const was = vault.ai[area] || 'none';
-  if(!spec || aiUi.busy || was === level || (spec.readOnly && level === 'write')) return;
+  if(!spec || aiUi.busy || was === level) return;
   if(vault.status !== 'open' && vault.status !== 'none') return showSaveError('اول صندوق رو روی همین دستگاه باز کن.');
   if(!navigator.onLine) return showSaveError('اول اینترنت رو وصل کن.');
   if(was === 'none' && vault.status === 'open' && !confirm(`«${spec.label}» برای هوش باز بشه؟ متنش از صندوق درمیاد و روی سرور خوانا می‌شه، تا وقتی دوباره ببندیش.`)) return;
@@ -571,7 +570,7 @@ function aiAccessBody(){
   const row = ([area, spec]) => {
     const cur = vault.ai[area] || 'none';
     const busy = aiUi.busy === area;
-    const opts = AI_LEVELS.filter(([lv]) => !(spec.readOnly && lv === 'write')).map(([lv, name]) => {
+    const opts = AI_LEVELS.map(([lv, name]) => {
       const on = cur === lv;
       return `<button type="button" ${!can || aiUi.busy ? 'disabled' : ''} aria-pressed="${on}" onclick="aiAccessSet('${area}', '${lv}')"
         class="px-2.5 py-1.5 rounded-lg text-[10px] font-black transition-all ${on ? (lv === 'none' ? 'bg-slate-800 text-slate-200' : 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/20') : 'text-slate-500'} ${!can && !on ? 'opacity-50' : ''}">${name}</button>`;

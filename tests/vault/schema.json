@@ -10,8 +10,6 @@
   "home_maintenance": ["title", "room", "who", "trade", "note"],
   "home_repair_parts": ["name"],
   "home_repairs": ["title", "room", "urgency", "who", "trade", "status", "est_cost", "actual_cost", "note"],
-  "hooshavar_night": ["mood", "did", "tomorrow", "step"],
-  "hooshavar_night_prefs": ["notify_at"],
   "idea_images": ["data_url"],
   "ideas": ["body", "title", "doc", "rev"],
   "mcp_history": ["action", "section", "label", "detail", "client", "entries"],

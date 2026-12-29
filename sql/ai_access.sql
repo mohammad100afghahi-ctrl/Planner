@@ -24,11 +24,10 @@
 
 create table if not exists public.ai_access (
   user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
-  area text not null check (area in ('tasks', 'ideas', 'projects', 'prompts', 'purchases', 'subscriptions', 'wins', 'repairs', 'english', 'hooshavar')),
+  area text not null check (area in ('tasks', 'ideas', 'projects', 'prompts', 'purchases', 'subscriptions', 'wins', 'repairs', 'english')),
   level text not null default 'none' check (level in ('none', 'read', 'write')),
   updated_at timestamptz not null default now(),
-  primary key (user_id, area),
-  constraint ai_access_hooshavar_read_only check (area <> 'hooshavar' or level <> 'write')
+  primary key (user_id, area)
 );
 alter table public.ai_access enable row level security;
 revoke all on public.ai_access from public, anon;
@@ -84,7 +83,6 @@ language sql immutable set search_path = '' as $$
     when t = 'wins' then 'wins'
     when t in ('home_repairs', 'home_repair_parts', 'home_maintenance') then 'repairs'
     when t in ('english_homework', 'english_chunks', 'english_settings', 'english_practice', 'english_sessions', 'english_misses') then 'english'
-    when t = 'hooshavar_night' then 'hooshavar'
   end
 $$;
 -- the account's level for an area: 'read' | 'write', or null when it is closed
@@ -142,7 +140,7 @@ begin
   foreach t in array array['tasks', 'subtasks', 'tags', 'task_tags', 'tag_goals', 'recurring_templates', 'recurring_template_tags', 'task_date_changes',
     'ideas', 'idea_tags', 'idea_images', 'projects', 'project_items', 'project_item_images', 'prompts', 'purchases', 'subscriptions', 'wins',
     'home_repairs', 'home_repair_parts', 'home_maintenance',
-    'english_homework', 'english_chunks', 'english_settings', 'english_practice', 'english_sessions', 'english_misses', 'hooshavar_night'] loop
+    'english_homework', 'english_chunks', 'english_settings', 'english_practice', 'english_sessions', 'english_misses'] loop
     a := private.ai_area_of(t);
     rd := format('(select private.not_ai()) or ((select private.request_ok()) and (select private.ai_level((select auth.uid()), %L)) in (''read'', ''write''))', a);
     wr := format('(select private.not_ai()) or ((select private.request_ok()) and (select private.ai_level((select auth.uid()), %L)) = ''write'')', a);
