@@ -36,9 +36,7 @@
 **Play Protect:** `tests/android/play-protect.sh <apk>` (هر release گوشی قبل از انتشار). دستی: `adb shell settings put global verifier_verify_adb_installs 1` و `adb install -r` همون اسکن آپدیت واقعی رو اجرا می‌کنه
 (بعدش برگردون به 0). هر چیزی که به سرویس دسترس‌پذیری یا مجوزها دست می‌زنه، قبل از انتشار این‌جوری امتحان بشه.
 
-«اول انگلیسی»: `node tests/android/bridge.mjs 'tAsk("english.on", { goal:30, rest:5 })'` (سرویس قفل باید روشن باشه) ← `closed: true`؛
-یوتیوب ← لاگ `stop 1 NoEnglish`، دکمهٔ «شروع انگلیسی» صفحهٔ بستن مدار رو روی بخش انگلیسی باز می‌کنه و مدار باز می‌مونه. ساعت رو با
-`tAsk("english.start", { minutes:1 })` یا جلو کشیدن ساعت امتحان کن. خاموش کردن رمز می‌خواد (یا `english.off` رو با `lock_off` قبلش).
+دستورهای «قفل» بی‌ورود: `node tests/android/bridge.mjs 'tAsk("state")'` (سرویس قفل روشن).
 **این رو با ساخت release تست کن، نه debug:** ساخت debug (`app.madar.debug`) assetlinks نداره، پس مدار توی Custom Tab با نوار آدرس باز
 می‌شه و قفل اون رو «سایت github.io» می‌بینه و می‌بنده.
 

@@ -203,45 +203,10 @@ const SECTIONS: Record<string, Section> = {
     about: "Periodic home upkeep (every N months).",
     fields: { title: "text, required", room: "text", every_months: "integer", next_due: "YYYY-MM-DD, required", last_done: "YYYY-MM-DD", who: "'self' | 'pro'", trade: "text", note: "text", task_id: "linked task uuid" },
   },
-  english_homework: {
-    table: "english_homework", label: "انگلیسی — تکلیف‌ها", key: "id", order: ["due_on", true], search: ["title", "unit"],
-    about: "English class homework; each is split into daily chunks (english_chunks). shelved_at set = «کنار گذاشته» (off the lists, kept).",
-    fields: { title: "text, required", unit: "text", assigned_on: "YYYY-MM-DD, required", due_on: "YYYY-MM-DD, required", shelved_at: "timestamp or null" },
-    children: [{ table: "english_chunks", fk: "homework_id" }],
-  },
-  english_chunks: {
-    table: "english_chunks", label: "انگلیسی — تکه‌های روزانه", key: "id", order: ["day", true], search: ["title"],
-    about: "Daily pieces of an English homework, shown on امروز.",
-    fields: {
-      homework_id: "uuid, required", title: "text, required", minutes: "planned minutes", day: "YYYY-MM-DD, required", position: "order",
-      done: "boolean", done_at: "timestamp (auto)", actual_min: "minutes", difficulty: "'easy' | 'medium' | 'hard'", skips: "json list of skip reasons",
-    },
-  },
-  english_settings: {
-    table: "english_settings", label: "انگلیسی — تنظیمات", key: null, order: ["updated_at", false],
-    about: "English class schedule and practice settings. One row. «جدول عادت»: habit_start = day 1 of the habit table (daily goal 30→35→45→60 min, a step a week while the week before had ≥4 done days of 6, else habit_steps holds the user's 'up'/'stay' per Saturday); rest_day = the weekly rest day (getDay 0-6, 5 = Friday).",
-    fields: { class_days: "int array 0-6", class_times: "json {weekday: 'HH:MM'}", class_minutes: "integer", practice_time: "HH:MM", push: "boolean", habit_start: "YYYY-MM-DD or null", rest_day: "integer 0-6", habit_steps: "json {'<Saturday YYYY-MM-DD>': 'up' | 'stay'}" },
-    hide: ["pushed", "class_time", "weekly_goal_min"],
-  },
   streak_settings: {
     table: "streak_settings", label: "زنجیره — ساعت هشدارها", key: null, order: ["updated_at", false],
     about: "When the evening warning comes on a day nothing is done yet while the chain (streak) is at stake. One row; no row = the defaults. warn_time = the notification (default 21:00), ring_time = the phone app's alarm (default 22:30), ring2 = a second alarm at ring2_time (default off, 23:30). Local HH:MM. Only the user chooses these.",
     fields: { warn_time: "HH:MM", ring_time: "HH:MM", ring2: "boolean", ring2_time: "HH:MM" },
-  },
-  english_practice: {
-    table: "english_practice", label: "انگلیسی — نسخهٔ حداقل", key: "day", order: ["day", false],
-    about: "«روز بد: نسخهٔ حداقل» — one row per day (id = the day, 07:00→07:00). The day counts as done (minimum) only when spoke and listened are both true.",
-    fields: { day: "YYYY-MM-DD, required", spoke: "boolean — spoke English for 30 seconds", listened: "boolean — listened to English for 10 minutes" },
-  },
-  english_sessions: {
-    table: "english_sessions", label: "انگلیسی — جلسه‌های تمرین", key: "id", order: ["created_at", false],
-    about: "English practice sessions: a timer (started_at + target_min; ended_at null while running, closed by the server when it runs out) or a manual entry (minutes only). day = the app day (07:00→07:00). A day is done when its minutes reach that day's habit goal. Rows made here are always 'manual', and a timer's own fields can't be changed here: the TV lock's «اول انگلیسی» counts only timers run in the app.",
-    fields: { day: "YYYY-MM-DD, required", source: "'timer' | 'manual'", started_at: "timestamp", target_min: "integer", ended_at: "timestamp", minutes: "integer 0-180", completed: "boolean — the timer ran out", recalled: "boolean — said aloud in English what was learned" },
-  },
-  english_misses: {
-    table: "english_misses", label: "انگلیسی — دیروز کجا گیر کرد", key: "day", order: ["day", false],
-    about: "Answers to «دیروز کجا گیر کرد؟» for a practice day with nothing logged; id = the missed day. reason null = closed without an answer.",
-    fields: { day: "YYYY-MM-DD, required", reason: "'forgot' | 'tired' | 'time' | 'unsure' | 'other' | null", note: "text (for 'other')" },
   },
 };
 const SECTION_NAMES = Object.keys(SECTIONS);
@@ -254,12 +219,11 @@ const TABLE_AREA: Record<string, string | null> = {
   ideas: "ideas", idea_tags: "ideas", idea_images: "ideas", projects: "projects", project_items: "projects", project_item_images: "projects",
   prompts: "prompts", purchases: "purchases", subscriptions: "subscriptions", wins: "wins",
   home_repairs: "repairs", home_repair_parts: "repairs", home_maintenance: "repairs",
-  english_homework: "english", english_chunks: "english", english_settings: "english", english_practice: "english",
-  english_sessions: "english", english_misses: "english", streak_settings: null,
+  streak_settings: null,
 };
 const AREA_FA: Record<string, string> = {
   tasks: "کارها", ideas: "دفتر", projects: "پروژه‌ها", prompts: "پرامپت‌ها", purchases: "خریدها", subscriptions: "اشتراک‌ها",
-  repairs: "تعمیرات", english: "انگلیسی", wins: "تونستم",
+  repairs: "تعمیرات", wins: "تونستم",
 };
 for (const s of Object.values(SECTIONS)) s.area = TABLE_AREA[s.table] ?? null;
 
@@ -331,8 +295,7 @@ function strip(s: Section, row: any) {
    a row counts, so the entry always holds the state from before the call. */
 const PK: Record<string, string[]> = {
   task_tags: ["task_id", "tag_id"], idea_tags: ["idea_id", "tag_id"], recurring_template_tags: ["template_id", "tag_id"],
-  tag_goals: ["tag_id"], english_practice: ["user_id", "day"], english_misses: ["user_id", "day"],
-  english_settings: ["user_id"], tv_settings: ["user_id"], streak_settings: ["user_id"],
+  tag_goals: ["tag_id"], tv_settings: ["user_id"], streak_settings: ["user_id"],
 };
 const pkOf = (t: string) => PK[t] || ["id"];
 const HISTORY_KEEP_DAYS = 30;
@@ -442,10 +405,6 @@ async function enrich(sb: SupabaseClient, name: string, rows: any[]) {
     const parts = must(await sb.from("home_repair_parts").select("id,repair_id,name,bought").in("repair_id", ids), "parts") as any[];
     for (const r of rows) r.parts = parts.filter((x) => x.repair_id === r.id).map(({ repair_id: _r, ...x }) => x);
   }
-  if (name === "english_homework") {
-    const ch = must(await sb.from("english_chunks").select("id,homework_id,title,day,minutes,done").in("homework_id", ids).order("day"), "chunks") as any[];
-    for (const r of rows) r.chunks = ch.filter((x) => x.homework_id === r.id).map(({ homework_id: _h, ...x }) => x);
-  }
   return rows;
 }
 
@@ -498,7 +457,6 @@ async function updateRows(j: Journal, name: string, ids: string[], changesIn: Re
   const now = new Date().toISOString();
   if (name === "tasks" && "done" in changes && !("completed_at" in changes)) changes.completed_at = changes.done ? now : null;
   if (name === "purchases" && "bought" in changes && !("bought_at" in changes)) changes.bought_at = changes.bought ? now : null;
-  if (name === "english_chunks" && "done" in changes && !("done_at" in changes)) changes.done_at = changes.done ? now : null;
   if (name === "home_repairs" && "status" in changes && !("done_at" in changes)) changes.done_at = changes.status === "done" ? now : null;
 
   if (name === "ideas" && Object.keys(changes).length) { delete changes.id; noteStamp(changes); }
@@ -508,12 +466,6 @@ async function updateRows(j: Journal, name: string, ids: string[], changesIn: Re
   if (s.key && !before.length) throw new ToolError(`no ${name} row matched ${ids.join(", ")}`);
   if (name === "tasks") checked(() => prepareTaskReminder(changes, before, Date.now()));
   if (name === "recurring_templates") checked(() => prepareTemplate(changes, false));
-  // «اول انگلیسی» (the TV lock) counts the app's own timers: an AI can't make or stretch one
-  if (name === "english_sessions") {
-    if ("source" in changes) throw new ToolError("source can't be changed here");
-    const timerFields = ["day", "started_at", "target_min", "ended_at", "minutes", "completed"].filter((f) => f in changes);
-    if (timerFields.length && before.some((b) => b.source === "timer")) throw new ToolError(`a timer session's ${timerFields.join(", ")} can't be changed here`);
-  }
 
   let rows: any[] = [];
   if (Object.keys(changes).length) {
@@ -584,7 +536,6 @@ async function createRows(j: Journal, name: string, records: any[]) {
     if (name === "home_repairs") { row.status ??= "open"; row.who ??= "self"; row.urgency ??= "soon"; }
     if (name === "tags") row.color ??= DEFAULT_TAG_COLOR;
     if (name === "ideas") { row.body ??= ""; noteStamp(row); }
-    if (name === "english_sessions") { row.source = "manual"; delete row.started_at; delete row.target_min; delete row.ended_at; delete row.completed; }
     let created: any;
     if (s.key === null) {
       const had = await j.snapOwn(s.table);
@@ -786,7 +737,6 @@ async function today(sb: SupabaseClient, day?: string) {
     out.open_home_repairs = must(repairs, "repairs");
     out.home_upkeep_due_14_days = must(upkeep, "upkeep");
   }
-  if (canRead(sb, "english")) out.english_today = must(await sb.from("english_chunks").select("id,title,minutes,done,homework_id").eq("day", d).order("position"), "english");
   if (canRead(sb, "purchases")) out.high_priority_purchases = must(await sb.from("purchases").select("id,title,priority,price").eq("bought", false).eq("priority", "high"), "purchases");
   return out;
 }
@@ -841,21 +791,6 @@ async function activity(sb: SupabaseClient, from?: string, to?: string) {
       completed_tasks: done.map(({ id, title, completed_at, actual_min, duration_min }) => ({ id, title, completed_on: localDayOf(completed_at), minutes: actual_min || duration_min || null })),
     });
   }
-  if (canRead(sb, "english")) {
-    const [chunksR, practiceR, sessionsR] = await Promise.all([
-      sb.from("english_chunks").select("id,minutes,actual_min,done,day").gte("day", start).lte("day", end),
-      sb.from("english_practice").select("day,spoke,listened").gte("day", start).lte("day", end),
-      sb.from("english_sessions").select("day,minutes,source").gte("day", start).lte("day", end).not("ended_at", "is", null),
-    ]);
-    const chunks = must(chunksR, "english") as any[];
-    const sessions = must(sessionsR, "sessions") as any[];
-    out.english = {
-      chunks_planned: chunks.length, chunks_done: chunks.filter((c) => c.done).length,
-      minimum_days: (must(practiceR, "practice") as any[]).filter((p) => p.spoke && p.listened).length,
-      session_minutes: sessions.reduce((a, x) => a + (x.minutes || 0), 0),
-      session_minutes_by_day: sessions.reduce((o: Record<string, number>, x) => (o[x.day] = (o[x.day] || 0) + (x.minutes || 0), o), {}),
-    };
-  }
   if (canRead(sb, "wins")) out.wins = must(await sb.from("wins").select("title,happened_on").gte("happened_on", start).lte("happened_on", end), "wins");
   if (canRead(sb, "repairs")) out.repairs_done = must(await sb.from("home_repairs").select("title,actual_cost,done_at").eq("status", "done").gte("done_at", fromTs).lt("done_at", toTs), "repairs");
   return out;
@@ -872,14 +807,14 @@ function toolsFor() {
   const tools: any[] = [
     {
       name: "get_today",
-      description: "Start here. Today's date and weekday in the user's timezone, which areas of مدار are open to you, and a snapshot of the open ones: the day's tasks with subtasks/tags, overdue tasks, unscheduled backlog, reminders in the next week, weekly tasks coming up (they have no task row until their day), renewals, open home repairs, upkeep due, English homework pieces, top purchases.",
+      description: "Start here. Today's date and weekday in the user's timezone, which areas of مدار are open to you, and a snapshot of the open ones: the day's tasks with subtasks/tags, overdue tasks, unscheduled backlog, reminders in the next week, weekly tasks coming up (they have no task row until their day), renewals, open home repairs, upkeep due, top purchases.",
       inputSchema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD, default today" } } },
       annotations: { readOnlyHint: true },
     },
   ];
   tools.push({
     name: "activity_report",
-    description: "Review what the user actually did over a period (default: last 7 days), in the areas open to you: tasks done per day and minutes, time per tag vs weekly tag goals, difficulty, most-postponed tasks, overdue tasks, English practice, wins, finished repairs. Use for «review my week/activity».",
+    description: "Review what the user actually did over a period (default: last 7 days), in the areas open to you: tasks done per day and minutes, time per tag vs weekly tag goals, difficulty, most-postponed tasks, overdue tasks, wins, finished repairs. Use for «review my week/activity».",
     inputSchema: { type: "object", properties: { from: { type: "string", description: "YYYY-MM-DD" }, to: { type: "string", description: "YYYY-MM-DD, default today" } } },
     annotations: { readOnlyHint: true },
   });
@@ -912,7 +847,7 @@ function toolsFor() {
     },
     {
       name: "update",
-      description: "Change rows. ids: the rows' ids (for english_practice and english_misses the day, for tag_goals the tag_id; omit for one-row settings sections). changes: the fields to set. Side effects match the app where their area is open for changes too: tasks done → completed_at, subtasks and linked repair/upkeep; tasks date → logged as postponement; purchases bought → bought_at; repairs status done → linked task; tags: [names] replaces tags.",
+      description: "Change rows. ids: the rows' ids (for tag_goals the tag_id; omit for one-row settings sections). changes: the fields to set. Side effects match the app where their area is open for changes too: tasks done → completed_at, subtasks and linked repair/upkeep; tasks date → logged as postponement; purchases bought → bought_at; repairs status done → linked task; tags: [names] replaces tags.",
       inputSchema: {
         type: "object", required: ["section", "changes"],
         properties: { section: { type: "string", enum: writable }, ids: { type: "array", items: { type: "string" } }, changes: { type: "object" } },
@@ -1000,9 +935,9 @@ async function callTool(sb: SupabaseClient, name: string, a: any, client: string
       return r;
     }
     case "activity_report": {
-      if (!["tasks", "english", "wins", "repairs"].some((x) => canRead(sb, x))) throw new ToolError(`no area this report covers is open to AI (${SETTINGS_PATH})`);
+      if (!["tasks", "wins", "repairs"].some((x) => canRead(sb, x))) throw new ToolError(`no area this report covers is open to AI (${SETTINGS_PATH})`);
       const r = await activity(sb, a.from, a.to);
-      await logRead(sb, client, name, ["tasks", "english", "wins", "repairs"].filter((x) => canRead(sb, x)), countRows(r));
+      await logRead(sb, client, name, ["tasks", "wins", "repairs"].filter((x) => canRead(sb, x)), countRows(r));
       return r;
     }
     case "describe_sections": {

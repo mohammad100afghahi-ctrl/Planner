@@ -163,8 +163,7 @@ const REPORT_LABELS = {
   tags:'تگ‌ها', tasks:'کارها', recurringTemplates:'کارهای تکراری', tagGoals:'اهداف هفتگی', purchases:'خریدها',
   ideas:'دفتر', projects:'پروژه‌ها', projectItems:'موردهای پروژه‌ها', tools:'ابزارها', toolEntries:'ثبت‌های ابزارها', subscriptions:'اشتراک‌ها', reminders:'یادآورها', prompts:'پرامپت‌ها',
   wins:'تونستم', motherItems:'مادر — ملاحظه‌ها', motherSettings:'مادر — تنظیمات', homeRepairs:'تعمیرات', homeParts:'قطعه‌های تعمیر',
-  homeMaint:'نگهداری خونه', englishSettings:'انگلیسی — تنظیمات', englishHomework:'تکلیف‌های انگلیسی', englishChunks:'ریزکارهای انگلیسی',
-  englishPractice:'نسخهٔ حداقل انگلیسی', englishSessions:'جلسه‌های انگلیسی', englishMisses:'«کجا گیر کرد؟»', tvSettings:'تلویزیون',
+  homeMaint:'نگهداری خونه', tvSettings:'تلویزیون',
 };
 const reportState = { picked:new Set() };
 const reportLocked = () => new Set(Object.values(VAULT_FIELDS).map(s => s.state));
@@ -205,8 +204,8 @@ function renderReportModal(){
     ${chipBox(chips)}`,
     footer: dlgPrimary('کپی گزارش', 'reportCopy()') });
 }
-/* Settings come in groups. The desktop shows one group at a time under tabs in the header (segTabs, as انگلیسی
-   and تعمیرات do); the phone lists the groups and opens each as its own page — «back» (the arrow or the phone's
+/* Settings come in groups. The desktop shows one group at a time under tabs in the header (segTabs, as
+   تعمیرات does); the phone lists the groups and opens each as its own page — «back» (the arrow or the phone's
    back, index.html popstate) returns to the list. state.settingsGroup: null = the phone's list / the desktop's first tab. */
 const SETTINGS_GROUPS = [
   ['tags', 'تگ‌ها و اهداف', 'tags'],
@@ -224,7 +223,6 @@ function setSettingsGroup(g){
   if(!isDesk()) window.scrollTo(0, 0);
   render();
 }
-function openSettings(g){ navigateTo('settings'); setSettingsGroup(g); }
 const settingsGroupNow = () => SETTINGS_GROUPS.some(([id]) => id === state.settingsGroup) ? state.settingsGroup : null;
 // the line under each group on the phone's list: what's worth knowing without opening it
 function settingsGroupNote(id){

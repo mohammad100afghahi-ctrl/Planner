@@ -70,7 +70,7 @@ const fmtMin = m => `${fd(m || 0)} دقیقه`;
 /* Inside the Android app (the site in Chrome, full-screen): «قفل» is a section only there (ui-lock.js). */
 const IN_ANDROID_APP = /android/i.test(navigator.userAgent) && (window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true);
 const NAV_GROUPS = [
-  { label:'برنامه‌ریزی', items:[['today','امروز','calendar-day'], ['tasks','تسک‌ها','list-check'], ['calendar','تقویم جلالی','calendar-days'], ['english','انگلیسی','language']] },
+  { label:'برنامه‌ریزی', items:[['today','امروز','calendar-day'], ['tasks','تسک‌ها','list-check'], ['calendar','تقویم جلالی','calendar-days']] },
   { label:'محتوا', items:[['ideas','دفتر','book-open'], ['projects','پروژه‌ها','folder-open'], ['prompts','پرامپت‌ها','terminal']] },
   { label:'ابزارهای من', items:[['tools','ابزارها','shapes']], more:() => toolsNavItems() },
   { label:'مالی', items:[['purchases','خریدها','cart-shopping'], ['subscriptions','اشتراک‌ها','credit-card']] },
@@ -79,7 +79,6 @@ const NAV_GROUPS = [
 ];
 // the active item's colours and icon tint, exactly as each reference page draws its own entry
 const NAV_ACTIVE = {
-  english:['bg-amber-500/10 text-amber-400 border-amber-500/20', ''],
   mother:['bg-rose-500/10 text-rose-400 border-rose-500/20', 'text-rose-500'],
 };
 const NAV_ICON_TINT = new Set(['tasks','calendar','ideas','projects','prompts','subscriptions','wins','archive']);
@@ -140,7 +139,7 @@ const ALL_TABS = NAV_GROUPS.flatMap(g => g.items);
 const TAB_SHORT = { calendar:'تقویم' }; // the bar is narrower than the sidebar
 const tabLabel = (id, label) => TAB_SHORT[id] || label;
 const BAR_SIZE = 4;
-const DEFAULT_BAR = ['today','tasks','calendar','english'];
+const DEFAULT_BAR = ['today','tasks','calendar','ideas'];
 const DEFAULT_TAB_ORDER = [...DEFAULT_BAR, ...ALL_TABS.map(t => t[0]).filter(id => !DEFAULT_BAR.includes(id))];
 const TAB_ORDER_KEY = 'medar-tab-order-v1';
 function tabOrder(){
@@ -771,7 +770,7 @@ function renderInfoToast(){
 /* ---------- render ---------- */
 const DESKTOP_VIEWS = {
   today:() => renderTodayDesktop(), tasks:() => renderTasksDesktop(), calendar:() => renderCalendarDesktop(),
-  english:() => renderEnglishDesktop(), ideas:() => renderDaftarDesktop(), projects:() => renderProjectsDesktop(), prompts:() => renderPromptsDesktop(),
+  ideas:() => renderDaftarDesktop(), projects:() => renderProjectsDesktop(), prompts:() => renderPromptsDesktop(),
   purchases:() => renderPurchasesDesktop(), subscriptions:() => renderSubscriptionsDesktop(), wins:() => renderWinsDesktop(),
   mother:() => renderMotherDesktop(), repairs:() => renderRepairsDesktop(), settings:() => renderSettingsDesktop(),
   archive:() => renderArchiveDesktop(),
@@ -779,7 +778,7 @@ const DESKTOP_VIEWS = {
 };
 const MOBILE_VIEWS = {
   today:() => renderTodayMobile(), tasks:() => renderTasksMobile(), calendar:() => renderCalendarMobile(),
-  english:() => renderEnglishMobile(), ideas:() => renderDaftarMobile(), projects:() => renderProjectsMobile(), prompts:() => renderPromptsMobile(),
+  ideas:() => renderDaftarMobile(), projects:() => renderProjectsMobile(), prompts:() => renderPromptsMobile(),
   purchases:() => renderPurchasesMobile(), subscriptions:() => renderSubscriptionsMobile(), wins:() => renderWinsMobile(),
   mother:() => renderMotherMobile(), repairs:() => renderRepairsMobile(), settings:() => renderSettingsMobile(),
   archive:() => renderArchiveMobile(),
@@ -802,14 +801,11 @@ function renderOverlays(){
     state.repairEditor && !vaultHides('home_repairs') ? renderRepairEditorModal() : '',
     state.newRepairOpen && !vaultHides('home_repairs') ? renderNewRepairModal() : '',
     state.maintEditor && !vaultHides('home_maintenance') ? renderMaintEditorModal() : '',
-    state.enHwEditor && !vaultHides('english_homework') ? renderEnglishHwEditorModal() : '',
-    state.enSplitAsk && !vaultHides('english_homework') ? renderEnglishSplitAsk() : '',
-    state.enMissAsk && !vaultHides('english_misses') ? renderEnMissAsk() : '',
     state.repairDoneModal && !vaultHides('home_repairs') ? renderRepairDoneModal() : '',
     state.moveTaskPicker && !tasksLocked() ? renderMoveTaskPicker() : '',
     state.restorePreview ? renderRestoreModal() : '',
     state.reportOpen ? renderReportModal() : '',
-    state.taskCompletionModal && (state.taskCompletionModal.chunkId ? !vaultHides('english_chunks') : !tasksLocked()) ? renderTaskCompletionModal() : '',
+    state.taskCompletionModal && !tasksLocked() ? renderTaskCompletionModal() : '',
     state.tvApprove ? renderTvApprove() : '',
     state.vaultGive ? renderVaultGive() : '',
     state.streakPanel ? renderStreakPanel() : '',

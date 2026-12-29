@@ -39,11 +39,6 @@ const VAULT_FIELDS = {
   // next_renewal, notify_days_before and cycle stay plain: send-push picks the day; the name it can't read goes in the push sealed
   purchases:           { key:'id', cols:['title', 'price'], state:'purchases', label:'خریدها' },
   subscriptions:       { key:'id', cols:['name', 'note'], state:'subscriptions', label:'اشتراک‌ها' },
-  // انگلیسی (2026-12-20): the user's own words only. Days, times, minutes, ticks and reasons stay plain: send-push, the
-  // streak and «اول انگلیسی» on the phone and the TV work with them. A ریز کار's title goes in its push sealed
-  english_homework:    { key:'id', cols:['title', 'unit'], state:'englishHomework', label:'انگلیسی' },
-  english_chunks:      { key:'id', cols:['title'], state:'englishChunks', label:'انگلیسی' },
-  english_misses:      { key:'day', cols:['note'], state:'englishMisses', label:'انگلیسی' },
   // تعمیرات (2026-12-20). est_cost and actual_cost are text on the server now (they were numbers): the amounts travel
   // sealed too. urgency, who, status, every_months and the days stay plain: send-push picks the morning's rows by them
   // and names what it can't read sealed
@@ -80,10 +75,6 @@ const VAULT_PLAIN = {
   project_items: ['kind', 'stage'], // 'bug' | 'idea' | 'question', 'new' | 'done': the database checks them
   purchases: ['priority'], // 'high' | 'medium' | 'low'
   subscriptions: ['cycle'], // 'monthly' … 'once' | 'lifetime': send-push says «تمدید» or «پایان»
-  english_chunks: ['skips', 'difficulty'], // [{ day, reason }] and 'easy' | 'medium' | 'hard': kinds, not words
-  english_misses: ['reason'], // 'forgot' | 'tired' | 'time' | 'unsure' | 'other'
-  english_sessions: ['source'], // 'timer' | 'manual': «اول انگلیسی» counts timers only
-  english_settings: ['class_time', 'practice_time', 'pushed', 'class_times', 'habit_steps'], // times and days: send-push rings by them
   home_repairs: ['urgency', 'who', 'status'], // the database checks them; send-push names the urgent open ones
   home_maintenance: ['who'], // 'self' | 'pro'
   tasks: ['priority', 'difficulty', 'reminder_kind'], // kinds: the database checks them; send-push and the streak use reminder_kind
@@ -115,7 +106,6 @@ const VAULT_AI_AREAS = {
   purchases:     { label:'خریدها', tables:['purchases'] },
   subscriptions: { label:'اشتراک‌ها', tables:['subscriptions'] },
   repairs:       { label:'تعمیرات', tables:['home_repairs', 'home_repair_parts', 'home_maintenance'] },
-  english:       { label:'انگلیسی', tables:['english_homework', 'english_chunks', 'english_misses'] },
   wins:          { label:'تونستم', tables:['wins'] },
 };
 

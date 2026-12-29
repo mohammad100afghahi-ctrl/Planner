@@ -244,67 +244,6 @@ function focusCard(mob){
       </div>
     </div>`;
 }
-function englishTodayCard(mob){
-  const card = mob ? 'bg-slate-900 border border-slate-800 rounded-3xl p-5 relative overflow-hidden group' : 'bg-slate-950 border border-slate-800 rounded-3xl p-6 relative overflow-hidden group';
-  const head = (right) => `
-    <div class="flex items-center justify-between mb-4 relative z-10">
-      <h4 class="${mob ? 'text-[10px]' : 'text-xs'} font-black text-white flex items-center gap-2 uppercase tracking-widest">${fa('language', 'text-amber-500')} تمرین انگلیسی</h4>
-      ${right}
-    </div>`;
-  const watermark = mob ? '' : fa('graduation-cap', 'absolute -bottom-4 -left-4 text-7xl text-white/5 -rotate-12 transition-transform group-hover:scale-110');
-  if(!state.englishSettings && !(state.englishHomework || []).length) return `
-    <div class="${card}">
-      ${head('')}
-      <p class="text-[11px] text-slate-400 leading-relaxed mb-4 relative z-10">روزهای کلاست رو بگو تا مهلت هر تکلیف خودکار جلسه‌ی بعد بشه و بعد از کلاس یادت بندازم تکلیف رو بنویسی.</p>
-      <button type="button" onclick="state.englishTab='settings'; navigateTo('english')" class="w-full py-3 bg-amber-500/10 text-amber-400 rounded-xl text-[10px] font-black hover:bg-amber-500/20 transition-all border border-amber-500/10 tracking-widest uppercase relative z-10">تنظیم روزهای کلاس</button>
-      ${watermark}
-    </div>`;
-  const today = dateKey(new Date());
-  const chunks = enTodayChunks();
-  // locked on this device (صندوق رمزدار): no titles and no new homework here; the session still starts from the English page
-  const locked = vaultHides('english_chunks');
-  const askFor = !locked && enNeedsHomeworkPrompt();
-  // today's practice against the habit table's goal; the session itself is on the English page
-  const habit = enHabitNow(), appDay = enAppDay();
-  const dayState = enDayStatus(appDay, habit.goal), practised = dayState === 'done' || dayState === 'min';
-  const classLater = enIsClassDay(today) && !enClassEndedToday();
-  const row = c => `
-      <div>
-        <button type="button" onclick="toggleEnglishChunk('${c.id}')" class="w-full flex items-center gap-2 text-right">
-          ${c.done ? fa('circle-check', 'text-emerald-500 text-[10px]') : '<div class="w-2.5 h-2.5 border border-slate-700 rounded-sm shrink-0"></div>'}
-          <span class="text-[11px] ${c.done ? 'text-slate-400' : 'text-slate-300'}" dir="auto">${esc(c.title)} (${c.done ? 'تکمیل شده' : fmtMin(c.minutes)})</span>
-        </button>
-      </div>`;
-  return `
-    <div class="${card}">
-      ${head(`<button type="button" onclick="navigateTo('english')" class="${mob ? 'text-[9px]' : 'text-[10px]'} font-black text-amber-500">تکالیف فعال</button>`)}
-      <div class="space-y-3 relative z-10">
-        ${classLater ? `<p class="text-[10px] font-bold text-amber-400/80 flex items-center gap-1.5">${fa('clock', 'text-[9px]')} امروز ساعت ${fd(enClassTime(enWeekday(today)))} کلاس داری</p>` : ''}
-        ${askFor ? `
-          <div class="p-3 bg-amber-500/5 rounded-xl border border-amber-500/10 space-y-2">
-            <p class="text-[11px] font-bold text-slate-300">کلاسِ ${enDayLabel(askFor)} تموم شد — تکلیف چی بود؟</p>
-            <input type="text" id="en-quick-title" data-preserve placeholder="مثلاً: Workbook صفحه‌ی ۲۱ تا ۲۳" value="${ea(state.newHomework.title)}"
-              oninput="state.newHomework.title=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault(); addEnglishHomework();}"
-              class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-[11px] text-slate-200 focus:outline-none focus:border-amber-500/50 placeholder:text-slate-600" />
-            <div class="flex gap-2">
-              <button type="button" onclick="addEnglishHomework()" class="flex-1 py-2 bg-amber-500 text-slate-950 rounded-lg text-[10px] font-black">ثبت تکلیف</button>
-              <button type="button" onclick="enNoHomework()" class="px-3 py-2 bg-slate-800 text-slate-400 rounded-lg text-[10px] font-black">تکلیف نداشتیم</button>
-            </div>
-          </div>` : ''}
-        <div class="${mob ? 'p-3 bg-slate-950 rounded-xl' : 'p-4 bg-slate-900/80 rounded-2xl'} border border-slate-800">
-          <p class="text-[10px] text-slate-500 mb-2">ریز کارهای تکلیف:</p>
-          <div class="space-y-2">
-            ${locked ? `<p class="text-[11px] text-slate-400 leading-relaxed">${fa('lock', 'text-[9px] text-indigo-400 ml-1')} روی این دستگاه قفلن</p>`
-              : chunks.length ? chunks.map(row).join('') : `<p class="text-[11px] text-slate-400 leading-relaxed">ریز کار بازی نداری.</p>`}
-          </div>
-        </div>
-        ${practised
-          ? `<div class="w-full py-3 bg-emerald-500/10 text-emerald-400 rounded-xl text-[10px] font-black border border-emerald-500/10 tracking-widest uppercase text-center">${fa('check', 'ml-1')} ${dayState === 'min' ? 'امروز انجام شد (حداقل)' : 'امروز انجام شد'}</div>`
-          : `<button type="button" onclick="navigateTo('english')" class="w-full py-3 ${mob ? 'bg-amber-500 text-slate-950 shadow-lg shadow-amber-900/10' : 'bg-amber-500/10 text-amber-400 hover:bg-amber-500/20 border border-amber-500/10'} rounded-xl text-[10px] font-black transition-all">${enRunning() ? `${fa('stopwatch', 'ml-1')} جلسه در جریانه` : dayState === 'rest' ? 'امروز روز استراحته' : `جلسهٔ امروز: ${fd(enDayMinutes(appDay))} از ${fd(habit.goal)} دقیقه`}</button>`}
-      </div>
-      ${watermark}
-    </div>`;
-}
 function motherTodayCard(mob){
   if(!motherSettings().showOnToday || motherReadToday()) return '';
   const item = motherItemForDay(new Date());
@@ -445,7 +384,6 @@ function renderTodayDesktop(){
       </div>
       <div class="col-span-4 space-y-8">
         ${locked ? '' : focusCard(false)}
-        ${englishTodayCard(false)}
         ${motherTodayCard(false)}
         ${locked ? '' : remindersCard(false)}
       </div>
@@ -558,7 +496,6 @@ function renderTodayMobile(){
           </section>` : ''}`}
         ${dueCard(true)}
         <div class="space-y-4">
-          ${englishTodayCard(true)}
           ${motherTodayCard(true)}
           ${locked ? '' : focusCard(true)}
           ${locked ? '' : remindersCard(true)}
@@ -692,7 +629,7 @@ function renderStreakPanel(){
       <div class="grid grid-cols-7 gap-1 text-center">${cells.join('')}</div>
       <div class="flex flex-wrap justify-center gap-x-4 gap-y-2 mt-4 text-[10px] font-bold text-slate-400">${legend}</div>
     </div>
-    <p class="text-[10px] text-slate-500 leading-relaxed">هر روزی که دست‌کم یه کار رو تموم کنی (یا یه ریز کار انگلیسی، یا ۵ دقیقه تمرینش) یه روز به زنجیره اضافه می‌شه (روزِ تموم‌شدن حسابه، نه روزی که برنامه‌ش بود). هر ${fd(STREAK_FREEZE_EVERY)} روز فعال یه فریز جایزه می‌گیری، حداکثر ${fd(STREAK_FREEZE_MAX)} تا؛ روزی که جا بندازی خودش خرج می‌شه و زنجیره می‌مونه، ولی اون روز شمرده نمی‌شه.</p>`,
+    <p class="text-[10px] text-slate-500 leading-relaxed">هر روزی که دست‌کم یه کار رو تموم کنی یه روز به زنجیره اضافه می‌شه (روزِ تموم‌شدن حسابه، نه روزی که برنامه‌ش بود). هر ${fd(STREAK_FREEZE_EVERY)} روز فعال یه فریز جایزه می‌گیری، حداکثر ${fd(STREAK_FREEZE_MAX)} تا؛ روزی که جا بندازی خودش خرج می‌شه و زنجیره می‌مونه، ولی اون روز شمرده نمی‌شه.</p>`,
     footer: dlgSecondary('بستن', 'closeStreakPanel()'),
   });
 }
@@ -700,16 +637,16 @@ function renderStreakPanel(){
 function streakPagePrev(){ state.streakPage = (state.streakPage || 0) + 1; render(); }
 function streakPageNext(){ state.streakPage = Math.max(0, (state.streakPage || 0) - 1); render(); }
 
-/* ---------- after ticking a task (or an English chunk) done ---------- */
+/* ---------- after ticking a task done ---------- */
 function renderTaskCompletionModal(){
   const m = state.taskCompletionModal;
-  const t = m.chunkId ? (state.englishChunks || []).find(c => c.id === m.chunkId) : state.tasks.find(x => x.id === m.taskId);
+  const t = state.tasks.find(x => x.id === m.taskId);
   if(!t){ state.taskCompletionModal = null; return ''; }
-  const quickVals = m.chunkId ? [5, 10, 15, 20, 30] : [15, 30, 45, 60];
+  const quickVals = [15, 30, 45, 60];
   const customVal = (m.minutes && !quickVals.includes(m.minutes)) ? m.minutes : '';
   const quick = (on, label, onclick) => `<button type="button" onclick="${onclick}" class="flex-1 py-2 rounded-lg text-[10px] font-black ${on ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-400'}">${label}</button>`;
   return renderDialog({ title:`${fa('circle-check', 'text-emerald-500 ml-1')} ${esc(t.title)}`, onClose:'skipTaskCompletion()', body:`
-    ${field(`چقدر واقعاً طول کشید؟ ${m.chunkId ? '(دقیقه — می‌ره توی هدف هفتگیِ تب انگلیسی)' : `(دقیقه — می‌ره توی هدف هفتگیِ ${taskGoalTags(t).map(tag => `«${esc(tag.name)}»`).join(' و ')})`}`, `
+    ${field(`چقدر واقعاً طول کشید؟ (دقیقه — می‌ره توی هدف هفتگیِ ${taskGoalTags(t).map(tag => `«${esc(tag.name)}»`).join(' و ')})`, `
       <div class="flex gap-1">${quickVals.map(v => quick(m.minutes === v, fd(v), `completionSetMinutes(${v})`)).join('')}</div>
       <div class="relative">
         <input type="text" inputmode="numeric" placeholder="سفارشی" value="${customVal}" oninput="normalizeNumericInput(this); completionSetCustomMinutes(this.value)"

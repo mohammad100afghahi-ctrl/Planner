@@ -72,17 +72,12 @@ class BlockActivity : Activity() {
       when (why) {
         TAMPER -> R.string.block_tamper_title
         HOURS -> R.string.block_hours_title
-        ENGLISH -> R.string.block_english_title
         else -> R.string.block_limit_title
       },
     )
     val chip = when (why) {
       TAMPER -> getString(R.string.block_tamper_text)
       HOURS -> getString(R.string.block_hours_chip, Fa.clock(s.to))
-      ENGLISH -> TvEnglish.load(this).let { e ->
-        val left = (e.goal - TvEnglish.doneMin(e, TvClock.now(this), TvClock.zone(this))).coerceAtLeast(1)
-        getString(R.string.block_english_chip, Fa.length(left * 60_000L))
-      }
       else -> getString(R.string.block_limit_chip, Fa.length(s.limitMin * 60_000L))
     }
     val chipGlyph = when (why) {
@@ -188,7 +183,6 @@ class BlockActivity : Activity() {
   companion object {
     const val LIMIT = "limit"
     const val HOURS = "hours"
-    const val ENGLISH = "english"
     const val TAMPER = "tamper"
     private const val EXTRA_PKG = "pkg"
     private const val EXTRA_WHY = "why"

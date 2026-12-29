@@ -25,8 +25,6 @@ import android.widget.TextView
 import androidx.annotation.DrawableRes
 import app.madar.LauncherActivity
 import app.madar.R
-import app.madar.widget.WidgetOpenActivity
-import app.madar.widget.Widgets
 import kotlin.math.min
 
 /** What shows over a closed app: Madar's page that leaves by itself, and black over floating windows. */
@@ -49,8 +47,7 @@ class BlockScreen(private val service: AccessibilityService) {
 
   /**
    * What was closed: [icon] the app's own (greyed in the emblem), or [glyph] in its place; [chip] the
-   * reason in a word or two (with [chipGlyph]), or [note] when it takes a sentence. [go]: a view of
-   * Madar the main button opens (Widgets.VIEWS), with [goLabel] on it, in place of Madar's front page.
+   * reason in a word or two (with [chipGlyph]), or [note] when it takes a sentence.
    */
   class Block(
     val title: String,
@@ -59,8 +56,6 @@ class BlockScreen(private val service: AccessibilityService) {
     val chip: String = "",
     @DrawableRes val chipGlyph: Int = 0,
     val note: String = "",
-    val go: String = "",
-    val goLabel: String = "",
   )
 
   /**
@@ -115,12 +110,9 @@ class BlockScreen(private val service: AccessibilityService) {
       block.note.isNotEmpty() -> ui.text(block.note, 14f, Ui.MUTED, center = true, weight = 500)
       else -> null
     }
-    val toMadar = ui.button(block.goLabel.ifEmpty { service.getString(R.string.lock_to_madar) }, primary = true) {
+    val toMadar = ui.button(service.getString(R.string.lock_to_madar), primary = true) {
       hideMessage()
-      service.startActivity(
-        if (block.go.isEmpty()) Intent(service, LauncherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        else Intent(service, WidgetOpenActivity::class.java).putExtra(Widgets.EXTRA_VIEW, block.go).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-      )
+      service.startActivity(Intent(service, LauncherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }.apply { typeface = Fonts.get(service, 900); minHeight = ui.dp(54) }
     val ok = ui.button(service.getString(R.string.lock_ok)) { hideMessage() }.apply { typeface = Fonts.get(service, 800); minHeight = ui.dp(54) }
     val buttons = LinearLayout(service).apply {

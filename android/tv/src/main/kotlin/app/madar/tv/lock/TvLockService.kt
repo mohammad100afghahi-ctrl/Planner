@@ -12,6 +12,7 @@ import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import androidx.core.content.edit
 import app.madar.tv.R
 import app.madar.tv.Reminders
 import app.madar.tv.TvCard
@@ -42,6 +43,7 @@ class TvLockService : AccessibilityService() {
 
   override fun onServiceConnected() {
     instance = this
+    TvLock.prefs(this).edit { remove("english") } // «اول انگلیسی» is gone (1.14)
     lastCheck = SystemClock.elapsedRealtime()
     tick()
   }
@@ -124,7 +126,6 @@ class TvLockService : AccessibilityService() {
     when (TvLock.closed(this, now)) {
       TvLock.Why.LIMIT -> return block(pkg, BlockActivity.LIMIT)
       TvLock.Why.HOURS -> return block(pkg, BlockActivity.HOURS)
-      TvLock.Why.ENGLISH -> return block(pkg, BlockActivity.ENGLISH)
       null -> Unit
     }
     cards(s, now)

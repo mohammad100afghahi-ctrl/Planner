@@ -49,13 +49,9 @@
       ['org.videolan.vlc','VLC','#FF8800'], ['com.plexapp.android','Plex','#E5A00D'], ['com.android.vending','Play Store','#01875F']]
       .map(([pkg, label, c]) => ({ pkg, label, icon:svg(c, label[0]) }));
     const st = { service: opts.tvlock !== '0', password: opts.tvlockpw === '1', openUntil:0, resetAt:0,
-      apps:['com.google.android.youtube.tv', 'com.netflix.ninja'], limitMin:120, nudgeMin:60, from:23 * 60, to:7 * 60, usedMin:47,
-      // tvenglish=1: «اول انگلیسی» on (the minutes come from the page, op 'english')
-      english:{ on: opts.tvenglish === '1', goal:30, rest:5, doneMin:0, restNext:null } };
-    const tvEn = () => ({ on:st.english.on, goal:st.english.goal, rest:st.english.rest, doneMin:st.english.doneMin, restToday:false,
-      closed: st.english.on && st.english.doneMin < st.english.goal, ...(st.english.restNext != null ? { restNext:st.english.restNext, restFrom:'2026-12-19' } : {}) });
+      apps:['com.google.android.youtube.tv', 'com.netflix.ninja'], limitMin:120, nudgeMin:60, from:23 * 60, to:7 * 60, usedMin:47 };
     const snap = () => ({ service:st.service, running:st.service, password:st.password, waitMs:0, resetAt:st.resetAt, now:Date.now(), openUntil:st.openUntil,
-      apps:st.apps.map(p => ({ pkg:p, label:(apps.find(a => a.pkg === p) || { label:p }).label })), limitMin:st.limitMin, nudgeMin:st.nudgeMin, from:st.from, to:st.to, usedMin:st.usedMin, english:tvEn() });
+      apps:st.apps.map(p => ({ pkg:p, label:(apps.find(a => a.pkg === p) || { label:p }).label })), limitMin:st.limitMin, nudgeMin:st.nudgeMin, from:st.from, to:st.to, usedMin:st.usedMin });
     const looser = a => (a.apps && st.apps.some(p => !a.apps.includes(p))) || (a.limitMin !== undefined && st.limitMin > 0 && (a.limitMin === 0 || a.limitMin > st.limitMin)) ||
       ((a.from !== undefined || a.to !== undefined) && st.from >= 0 && (a.from < 0 || a.from > st.from || a.to < st.to));
     const bridge = { onmessage:null, log:[], postMessage(raw){
@@ -64,17 +60,7 @@
       const event = name => setTimeout(() => bridge.onmessage && bridge.onmessage({ data:JSON.stringify({ event:name }) }), 600);
       const a = m.args || {};
       switch(m.op){
-        case 'hello': return answer({ version:3, voice:true, record: opts.tvrec !== '0', lock:true, english:true });
-        case 'english': {
-          const e = st.english; window.__tvEnglish = a;
-          if(e.on){ e.goal = Math.max(e.goal, a.goal); if(a.rest !== e.rest) e.restNext = a.rest; } else { e.goal = a.goal; e.rest = a.rest; }
-          e.doneMin = a.doneMin; return answer({});
-        }
-        case 'lock.english': {
-          if(a.on){ Object.assign(st.english, { on:true, goal:a.goal, rest:a.rest, restNext:null }); return answer(snap()); }
-          if(st.password){ event('lock'); setTimeout(() => { st.english.on = false; }, 500); return answer({ needPassword:true }); }
-          st.english.on = false; return answer(snap());
-        }
+        case 'hello': return answer({ version:3, voice:true, record: opts.tvrec !== '0', lock:true });
         case 'sync': window.__tvSync = a; return answer({});
         case 'voice': { // a few words as they come (the event «voice»), then the whole sentence
           const words = String(opts.voice || '').split(' ');
@@ -123,9 +109,6 @@
     const st = { service: opts.lockservice !== '0', admin: opts.lockadmin === '1', password: opts.lockpw !== '0',
       openUntil: opts.lockopen === '1' ? Date.now() + 40 * 60000 : 0, lockUntil: opts.lockphone === '1' ? Date.now() + 25 * 60000 : 0,
       resetAt: opts.lockreset === '1' ? Date.now() + 6.5 * 86400000 : 0, stops:7, always:['com.spotify.music'],
-      // lockenglish=1: «اول انگلیسی» on, 12 of 30 minutes done today (android …/lock/English.kt)
-      // locktop=1: set to the ten most used apps; locktop=learn: on that, but still learning (under a day counted)
-      english:{ on: opts.lockenglish === '1', goal:30, rest:5, doneMs:12 * 60000, runAt:0, runMs:0, restNext:null, top: opts.locktop === '1' || opts.locktop === 'learn', count:10 },
       rules:[rule('APP','com.instagram.android','ALWAYS'), rule('APP','com.google.android.youtube','LIMIT',30,0,0,12), rule('APP','com.android.vending','ALWAYS'),
         rule('SITE','instagram.com','ALWAYS'), rule('SITE','youtube.com','LIMIT',30,0,0,31), rule('SITE','youtu.be','HOURS',0,22 * 60,7 * 60)] };
     // lockmany=1: a longer list that shares its hours (open 9 to 15), a second pair of hours, a limit and a store
@@ -135,17 +118,7 @@
     if(opts.lockmany === '0') st.rules = [];
     const snap = () => ({ service:st.service, admin:st.admin, password:st.password, now:Date.now(), openUntil:st.openUntil, lockUntil:st.lockUntil,
       resetAt:st.resetAt, waitMs:0, stops:st.stops, minPassword:6, rules:st.rules.map(r => ({ ...r, icon: r.kind === 'APP' ? app(r.target).icon : undefined })),
-      alwaysOpen:st.always.map(app), stores:['com.android.vending', 'com.sec.android.app.samsungapps'], english:enInfo() });
-    const enInfo = () => {
-      const e = st.english, now = Date.now(), running = e.runAt > 0 && now - e.runAt < e.runMs;
-      const doneMin = Math.floor((e.doneMs + (e.runAt ? Math.min(now - e.runAt, e.runMs) : 0)) / 60000);
-      const top = e.top ? (opts.locktop === 'learn' ? { learning:true } : { apps:['com.instagram.android', 'org.telegram.messenger', 'com.google.android.youtube', 'com.anthropic.claude', 'com.android.chrome'].map(app) }) : {};
-      return { on:e.on, goal:e.goal, rest:e.rest, doneMin, restToday:false, closed: e.on && doneMin < e.goal, running, top:!!e.top, count:e.count,
-        ...(Number(opts.lockver) < 29 ? { count:undefined } : { counts:[5, 10, 15, 20] }), ...top,
-        ...(running ? { runEndsAt:e.runAt + e.runMs } : {}), ...(e.restNext != null ? { restNext:e.restNext, restFrom:'2026-12-19' } : {}) };
-    };
-    const enStop = () => { const e = st.english; if(e.runAt){ e.doneMs += Math.min(Date.now() - e.runAt, e.runMs); e.runAt = 0; e.runMs = 0; } };
-    const enSync = a => { const e = st.english; if(!e.on){ e.goal = a.goal; e.rest = a.rest; return; } e.goal = Math.max(e.goal, a.goal); e.restNext = a.rest === e.rest ? null : a.rest; };
+      alwaysOpen:st.always.map(app), stores:['com.android.vending', 'com.sec.android.app.samsungapps'] });
     let pending = null;
     // every loosening asks for the password on its own (LockOps.gate)
     const gate = (op, needed, _always, fn) => {
@@ -183,14 +156,6 @@
       if(op === 'open.for') return gate(op, true, true, () => { st.openUntil = Date.now() + a.minutes * 60000; });
       if(op === 'off') return gate(op, true, true, () => { st.admin = false; st.password = false; st.lockUntil = 0; st.resetAt = 0; });
       if(op === 'reset.cancel'){ st.resetAt = 0; return snap(); }
-      if(op === 'english.on'){ if(!st.service) fail('اول «اجازهٔ دیدن پنجره‌ها» رو روشن کن'); if(st.english.on){ enSync(a); if(!a.top) st.english.top = false; return snap(); } Object.assign(st.english, { on:true, goal:a.goal, rest:a.rest, restNext:null, top:!!a.top, count:a.count || 10 }); return snap(); }
-      // fewer closed (everything → the most used, or fewer of them) waits for the password (English.scopeLoosens)
-      if(op === 'english.scope'){ const e = st.english, n = a.count || e.count;
-        return gate(op, e.on && a.top && (!e.top || n < e.count), false, () => { e.top = !!a.top; e.count = n; }); }
-      if(op === 'english.off') return gate(op, st.english.on, false, () => { st.english.on = false; st.english.restNext = null; });
-      if(op === 'english.sync'){ enSync(a); return snap(); }
-      if(op === 'english.start'){ enSync(a); const e = st.english; if(!(e.runAt && Date.now() - e.runAt < e.runMs)){ enStop(); e.runAt = Date.now(); e.runMs = a.minutes * 60000; } return snap(); }
-      if(op === 'english.stop'){ enStop(); return snap(); }
       if(op === 'leave'){ pending = null; return snap(); }
       // the home-screen widgets (android/…/widget, ui-widget.js): the last snapshot and the session handed over
       if(op === 'widget.snapshot'){ window.__widgetSnap = a; return { needSession: opts.wsession === '0' && !window.__widgetToken }; }

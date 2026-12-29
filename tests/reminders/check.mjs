@@ -10,7 +10,7 @@ import vm from 'node:vm';
 import { stripTypeScriptTypes } from 'node:module';
 import { ringingToday } from '../../supabase/functions/send-push/reminders-today.ts';
 import { ticksLeft, ticksWait, toolRings, toolWaits } from '../../supabase/functions/send-push/tools-today.ts';
-import { morningDue, notifyAllowed, notifyAt, notifySilent } from '../../supabase/functions/send-push/notify-prefs.ts';
+import { morningDue, notifyAllowed, notifySilent } from '../../supabase/functions/send-push/notify-prefs.ts';
 import * as mcpReminders from '../../supabase/functions/madar-mcp/reminders.ts';
 
 process.env.TZ = 'Asia/Baghdad';
@@ -131,10 +131,10 @@ check('تسک‌ها: filtered to a tag it lacks', rows([], filters({ tagIds:['x
   const ctx = vm.createContext({ state:{}, TIME_FIELDS:{}, streakSettings:() => ({ ring2:true }), motherSettings:() => ({ push:true }) });
   vm.runInContext(read('notify.js'), ctx);
   const SAT_DAY = '2026-12-19', cases = [
-    ['nothing saved: on', null, 'en_practice', true],
-    ['switched off', { items:{ en_practice:{ off:true } } }, 'en_practice', false],
-    ['not one of its days', { items:{ en_practice:{ days:[0, 1] } } }, 'en_practice', false],
-    ['one of its days', { items:{ en_practice:{ days:[6] } } }, 'en_practice', true],
+    ['nothing saved: on', null, 'streak_warn', true],
+    ['switched off', { items:{ streak_warn:{ off:true } } }, 'streak_warn', false],
+    ['not one of its days', { items:{ streak_warn:{ days:[0, 1] } } }, 'streak_warn', false],
+    ['one of its days', { items:{ streak_warn:{ days:[6] } } }, 'streak_warn', true],
     ['«امروز ساکت» holds a tool', { quiet_on:SAT_DAY }, 'tool:x', false],
     ['… not a task', { quiet_on:SAT_DAY }, 'task', true],
     ['… nor a task that is off', { quiet_on:SAT_DAY, items:{ task:{ off:true } } }, 'task', false],
@@ -146,7 +146,6 @@ check('تسک‌ها: filtered to a tag it lacks', rows([], filters({ tagIds:['x
     check(`app: ${name}`, vm.runInContext(`state.notifyPrefs = row && notifyPrefsFromRow(row); notifyAllowed('${kind}', '${SAT_DAY}')`, ctx), want);
   }
   check('silent', [notifySilent({ items:{ morning:{ silent:true } } }, 'morning'), notifySilent(null, 'morning')], [true, false]);
-  check('an hour of its own, else the default', [notifyAt({ items:{ en_eve:{ at:'20:00' } } }, 'en_eve', '21:00'), notifyAt({ items:{ en_eve:{ at:'x' } } }, 'en_eve', '21:00')], ['20:00', '21:00']);
   check('morning: before, at, late, too late, done', ['07:59', '08:00', '09:59', '10:00'].map(hm => morningDue(null, SAT_DAY, hm)).concat(morningDue({ morning_day:SAT_DAY }, SAT_DAY, '08:00'), morningDue({ morning_at:'06:30', morning_day:'2026-12-18' }, SAT_DAY, '06:30')), [false, true, true, false, false, true]);
 }
 

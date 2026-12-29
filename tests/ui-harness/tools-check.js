@@ -38,7 +38,7 @@ export async function run(){
   g(`navigateTo('today'); navigateTo('tool:tl-books')`); ok('tab: opens its own page', state.view === 'tools' && state.tlOpen === 'tl-books');
   history.back(); await wait(300); ok('tab: back goes where it came from', state.view === 'today');
   localStorage.removeItem('medar-tab-order-v1');
-  ok('tab: after «ابزارها», bar untouched', g(`tabOrder().slice(0, 4).join()`) === 'today,tasks,calendar,english' && g(`tabOrder()[tabOrder().indexOf('tools') + 1]`) === 'tool:tl-water');
+  ok('tab: after «ابزارها», bar untouched', g(`tabOrder().slice(0, 4).join()`) === 'today,tasks,calendar,ideas' && g(`tabOrder()[tabOrder().indexOf('tools') + 1]`) === 'tool:tl-water');
   g(`saveTabOrder(['tool:tl-books', ...tabOrder().filter(x => x !== 'tool:tl-books')])`); ok('tab: can sit on the bar', g('tabOrder()[0]') === 'tool:tl-books');
   g(`{ const t = state.tools; state.tools = []; toolsTableReady = false; saveTabOrder(tabOrder()); state.tools = t; toolsTableReady = true; }`); ok('tab: its place outlives a shut vault', g('tabOrder()[0]') === 'tool:tl-books');
   localStorage.removeItem('medar-tab-order-v1');

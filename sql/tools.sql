@@ -73,8 +73,6 @@ returns text[] language sql immutable set search_path = '' as $$
     'purchases','subscriptions','reminders','prompts','wins',
     'mother_care','mother_care_items',
     'home_repairs','home_repair_parts','home_maintenance',
-    'english_settings','english_homework','english_chunks','english_practice',
-    'english_sessions','english_misses',
     'projects','project_items','project_item_images',
     'tv_settings','streak_settings',
     'tools','tool_entries'];

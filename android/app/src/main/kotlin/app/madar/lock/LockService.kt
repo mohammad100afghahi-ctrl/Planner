@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Rect
 import android.os.Build
+import androidx.core.content.edit
 import app.madar.BuildConfig
 import android.os.Handler
 import android.os.Looper
@@ -46,8 +47,6 @@ class LockService : AccessibilityService() {
   private val tries = HashMap<Int, Int>()
   private var lastScan = 0L
   private var lastLimited = emptyList<String>()
-  /** The apps on screen at the last look: their time since goes to Usage. */
-  private var lastShown = emptyList<String>()
   /** Looks again soon for a window whose content wasn't there yet (an app still opening). */
   private var noRootTries = 0
   private var lastStop: Pair<String, Long> = "" to 0L
@@ -62,6 +61,8 @@ class LockService : AccessibilityService() {
   override fun onServiceConnected() {
     instance = this
     screen = BlockScreen(this)
+    // «اول انگلیسی» is gone (1.37): what it kept on this phone, the time spent in each app too
+    LockStore.prefs(this).edit { listOf("english", "usage", "usage_since").forEach { remove(it) } }
     ContextCompat.registerReceiver(
       this, installs, IntentFilter(Intent.ACTION_PACKAGE_ADDED).apply { addDataScheme("package") }, ContextCompat.RECEIVER_NOT_EXPORTED,
     )
@@ -71,7 +72,6 @@ class LockService : AccessibilityService() {
 
   override fun onDestroy() {
     if (instance === this) instance = null
-    Usage.save(this)
     runCatching { unregisterReceiver(installs) }
     main.removeCallbacksAndMessages(null)
     if (::screen.isInitialized) screen.clear()
@@ -98,7 +98,7 @@ class LockService : AccessibilityService() {
     if (pkg == packageName || pkg !in labels || pkg in essentials || pkg in browsers) return false
     val now = LockClock.now(this)
     if (now < LockStore.openUntil(this)) return false
-    if (pkg !in LockStore.alwaysOpen(this) && (now < LockStore.lockUntil(this) || (English.closed(this, now) && English.closes(this, pkg)))) return true
+    if (pkg !in LockStore.alwaysOpen(this) && now < LockStore.lockUntil(this)) return true
     return LockStore.rules(this).any { it.kind == Kind.APP && Families.sameApp(it, pkg, labels[pkg]) }
   }
 
@@ -137,7 +137,6 @@ class LockService : AccessibilityService() {
     data class Site(val rule: Rule, val browser: Boolean) : Hit
     data class UnreadableBrowser(val label: String) : Hit
     data object PhoneLocked : Hit
-    data object NoEnglish : Hit
     data object Tampering : Hit
   }
 
@@ -147,10 +146,6 @@ class LockService : AccessibilityService() {
     val nowUp = SystemClock.elapsedRealtime()
     val sinceLast = (nowUp - lastScan).coerceIn(0, 20_000)
     if (lastLimited.isNotEmpty()) LockStore.addUse(this, lastLimited, sinceLast)
-    // free time only: while «اول انگلیسی» closes things, what's used instead isn't a habit (Usage)
-    if (lastShown.isNotEmpty() && getSystemService(PowerManager::class.java).isInteractive && !English.closed(this, LockClock.now(this))) {
-      Usage.add(this, lastShown, sinceLast)
-    }
     lastScan = nowUp
 
     val seen = HashSet<Int>()
@@ -159,7 +154,6 @@ class LockService : AccessibilityService() {
     val covers = ArrayList<Rect>()
     var browserUp = false
     var noRoot = false
-    val shown = ArrayList<String>()
     val wins = appWindows().map { it to runCatching { it.root }.getOrNull() }
     browserWindows = wins.count { (_, r) -> r?.packageName?.toString() in browsers }
     // The install question on top (Madar's own update, most of all) is a dialog: going home or covering the window
@@ -190,13 +184,11 @@ class LockService : AccessibilityService() {
       val hit = check(w, root, pkg, host, web, limited)
       if (hit == null) {
         tries.remove(w.id)
-        if (web != null) shown += web else if (counts(w, pkg)) shown += pkg
         continue
       }
       again = true
       stop(w, root, pkg, hit, covers)
     }
-    lastShown = shown
     // Madar's page isn't up, whatever the browser last said; not when a window couldn't be read — often the
     // browser's own, for a moment, and the page left up then was closed, as the
     // browser says nothing more. A window that stays unreadable (some never can be read) doesn't keep it on for long.
@@ -207,12 +199,6 @@ class LockService : AccessibilityService() {
     screen.cover(covers)
     noRootTries = if (noRoot) noRootTries + 1 else 0
     if (again) scan(700) else if (noRoot && noRootTries <= 8) scan(150)
-  }
-
-  /** An app's time on screen that tells what the user reaches for (Usage): not Madar, its page or what is always open. */
-  private fun counts(w: AccessibilityWindowInfo, pkg: String): Boolean {
-    if (pkg == packageName || pkg !in labels || pkg in essentials) return false
-    return pkg !in browsers || !(MadarTab.onScreen(pkg) || inMadarTask(w, pkg) || madarTaskShown(pkg))
   }
 
   private fun appWindows(): List<AccessibilityWindowInfo> {
@@ -240,7 +226,6 @@ class LockService : AccessibilityService() {
     val isBrowser = web == null && pkg in browsers
     val siteHost = host ?: web?.let { webApps[it]?.host }
     if (now < LockStore.lockUntil(this) && !openInPhoneLock(w, root, pkg, isBrowser, host)) return Hit.PhoneLocked
-    if (English.closed(this, now) && English.closes(this, pkg) && !openInPhoneLock(w, root, pkg, isBrowser, host)) return Hit.NoEnglish
 
     val minute = LockClock.minuteOfDay(this, now)
     fun closed(rule: Rule): Boolean {
@@ -446,10 +431,6 @@ class LockService : AccessibilityService() {
     if (hit is Hit.Tampering) {
       return screen.show(BlockScreen.Block(getString(R.string.lock_tamper_title), glyph = R.drawable.lock_glyph_shield, note = getString(R.string.lock_tamper_text)), leave)
     }
-    if (hit is Hit.NoEnglish) {
-      countStop("english")
-      return screen.show(english(), leave)
-    }
     val name = plainName(
       when (hit) {
         is Hit.Closed -> hit.rule.label
@@ -478,20 +459,6 @@ class LockService : AccessibilityService() {
     val t = SystemClock.elapsedRealtime()
     if (lastStop.first != name || t - lastStop.second > 10_000) LockStore.countStop(this)
     lastStop = name to t
-  }
-
-  /** «اول انگلیسی»: how much is left of today's, and the way to the English page. */
-  private fun english(): BlockScreen.Block {
-    val s = English.now(this)
-    val now = LockClock.now(this)
-    val left = s.goal * 60_000L - English.doneMs(s, now, LockClock.zone(this))
-    val running = s.runAt > 0 && now - s.runAt < s.runMs
-    return BlockScreen.Block(
-      getString(R.string.lock_english_title), glyph = R.drawable.lock_glyph_phone,
-      chip = getString(if (running) R.string.lock_english_running else R.string.lock_english_left, Fa.span(left)),
-      chipGlyph = R.drawable.lock_glyph_hourglass,
-      go = "english", goLabel = getString(if (running) R.string.lock_english_back else R.string.lock_english_go),
-    )
   }
 
   private fun appIcon(pkg: String) = runCatching { packageManager.getApplicationIcon(pkg) }.getOrNull()

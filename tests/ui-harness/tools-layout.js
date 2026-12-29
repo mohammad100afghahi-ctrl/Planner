@@ -35,8 +35,7 @@ function audit(where, out){
 const LONG = 'یه اسم خیلی خیلی بلند که باید بره خط بعد و کارت رو بلند کنه ولی چیزی رو جابه‌جا نکنه', WORD = 'Pneumonoultramicroscopicsilicovolcanoconiosis';
 export async function run(){
   const out = new Set(), state = g('state'), today = g('dateKey(new Date())');
-  // the English question opens by itself over every page: shut, or it alone would be looked at
-  window.enMaybeAskMisses = () => {}; state.enMissAsk = null; g('render()');
+  g('render()');
   if(document.querySelector('#app .modal-overlay')) return ['something else is open over the page: nothing was checked'];
   audit.seen = 0;
   const fill = tool => { const list = tool.cfg.mode === 'list'; for(let i = 0; i < 14; i++){ const v = {}; tool.cfg.fields.forEach((f, n) => { if(i % 5 === 4 && n) return; v[f.id] = { text:[f.label, LONG, WORD, 'کوتاه'][(i + n) % 4], number:[3, 1250000, 7.5, 98765][i % 4], check:i % 3 !== 0, rate:1 + i % 5, date:g('addDaysKey')(today, i - 4), time:'08:30', long:i % 2 ? LONG + ' ' + LONG : '', choice:f.options && f.options.length ? (i % 6 === 5 ? null : f.options[i % f.options.length].id) : null }[f.type]; });

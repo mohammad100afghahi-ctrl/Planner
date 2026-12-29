@@ -49,15 +49,13 @@ function lockOnMessage(data){
     madarVersion.app = m.name || (m.version > 2 ? `1.${m.version - 2}` : '');
     if(state.view === 'settings') render();
     widgetPortUp();
-    lockEnglishHello();
     return;
   }
   // madar://lock while the page is up (the icon's shortcut, the warning notification)
   // a widget opens Madar at its own view (android …/widget/WidgetOpenActivity)
-  // the block screen's «شروع انگلیسی» opens the English page (android …/lock/BlockScreen)
   if(m.type === 'open'){
     if(m.view === 'voice-task'){ if(state.view !== 'today') navigateTo('today'); voiceTaskByVoice(); }
-    else if(['lock', 'today', 'brief', 'english'].includes(m.view)) navigateTo(m.view);
+    else if(['lock', 'today', 'brief'].includes(m.view)) navigateTo(m.view);
     return;
   }
   if(m.type === 'state'){
@@ -281,47 +279,6 @@ async function lockOpenFor(minutes){
   await lockDo('open.for', { minutes });
 }
 
-/* ---------- «اول انگلیسی» ----------
-   Until today's English is done the phone stays as in «قفل کل گوشی». The phone counts the minutes
-   itself (android …/lock/English.kt): this page only tells it when the English page's timer starts and
-   stops on this phone, and today's goal and rest day; a lower goal or a new rest day can't free today. */
-const lockEnglishArgs = () => ({ goal:Math.min(180, Math.max(1, enHabitNow().goal)), rest:englishSettings().restDay });
-const lockEnglish = () => (lockLink.state && lockLink.state.english) || null;
-function lockEnglishSet(d){ lockSetState(d); if(state.view === 'lock') render(); }
-// the page came up in the app: whatever changed in the English page meanwhile reaches the phone
-function lockEnglishHello(){ lockAsk('state').then(d => { lockSetState(d); lockEnglishSync(); }, () => {}); }
-function lockEnglishSync(){
-  const en = lockEnglish();
-  if(!lockLink.port || !en || !en.on || !englishTableReady) return;
-  const a = lockEnglishArgs();
-  if(a.goal <= en.goal && a.rest === (en.restNext != null ? en.restNext : en.rest)) return;
-  lockAsk('english.sync', a).then(lockEnglishSet, () => {});
-}
-// the English page's timer, on this phone (enStartSession / enFinishSession)
-function lockEnglishRun(op, minutes){
-  if(!lockLink.port || !englishTableReady) return;
-  lockAsk(op === 'start' ? 'english.start' : 'english.stop', op === 'start' ? { ...lockEnglishArgs(), minutes } : {}).then(lockEnglishSet, () => {});
-}
-// what the phone still waits for today, in minutes (the timer asks for at least that much)
-function lockEnglishLeft(){
-  const en = lockEnglish();
-  return en && en.on && en.closed && !en.running ? Math.max(0, en.goal - en.doneMin) : 0;
-}
-async function lockEnglishOn(){
-  if(!englishTableReady){ showSaveError('صفحهٔ انگلیسی هنوز بار نشده؛ چند ثانیه دیگه دوباره بزن'); return; }
-  await lockDo('english.on', { ...lockEnglishArgs(), top:!!state.lockEnTop, count:lockEnCount(lockEnglish()) });
-}
-/* what it closes: the whole phone, or only the N apps used most lately (android …/lock/Usage.kt; N one of
-   en.counts, from app 1.27 — 1.26 has ten and no choice); chosen before turning it on, changed after with
-   english.scope (everything → the most used, or fewer of them, asks for the password) */
-const lockEnCount = en => state.lockEnCount || (en && en.count) || 10;
-function lockEnglishScope(top, count){
-  const en = lockEnglish();
-  if(count === undefined) count = en && en.on ? (en.count || 10) : lockEnCount(en);
-  if(!en || !en.on){ state.lockEnTop = top; state.lockEnCount = count; render(); return; }
-  if(!!en.top !== top || (top && en.count !== undefined && en.count !== count)) lockDo('english.scope', { top, count });
-}
-
 /* ---------- pieces ---------- */
 function lockAppIcon(src, size = 'w-9 h-9'){
   return src ? `<img src="${ea(src)}" alt="" class="${size} rounded-xl shrink-0">`
@@ -389,16 +346,16 @@ function lockNextChange(rules){
   return `ساعت ${lockClock(t)}، ${fd(n)} مورد ${closed ? 'باز' : 'بسته'} می‌شه`;
 }
 /* The top of the page: what the phone is doing right now, and the two things done from here. What wins is the
-   phone's own order (LockService.hit): opened for a while, the whole phone, «اول انگلیسی», then the list. */
+   phone's own order (LockService.hit): opened for a while, the whole phone, then the list. */
 function lockNowCard(st, mob){
   if(!st.service) return '';
-  const now = lockNow(), en = st.english, rules = st.rules.filter(r => r.mode !== 'NO_INSTALL');
+  const now = lockNow(), rules = st.rules.filter(r => r.mode !== 'NO_INSTALL');
   const n = rules.filter(r => lockClosedNow(r)).length;
   const phoneBtn = lockBtn(`${fa('lock', 'ml-1')} قفل کل گوشی`, "lockOpenDlg({ kind:'phone', minutes:30 })", true);
   const openBtn = st.password ? lockBtn(`${fa('lock-open', 'ml-1')} باز کردن موقت`, "lockOpenDlg({ kind:'openFor' })") : '';
   let icon = n ? 'lock' : 'lock-open', tone = n ? 'text-indigo-400 bg-indigo-500/10 border-indigo-500/20' : 'text-emerald-400 bg-emerald-500/10 border-emerald-500/10';
   let title = !rules.length ? 'هنوز چیزی نبستی' : !n ? 'الان همه‌چیز بازه' : n === rules.length ? `هر ${fd(n)} مورد بسته‌ست` : `${fd(n)} از ${fd(rules.length)} مورد بسته‌ست`;
-  let sub = lockNextChange(rules), extra = '', btns = [phoneBtn, openBtn];
+  let sub = lockNextChange(rules), btns = [phoneBtn, openBtn];
   if(now < st.openUntil){
     icon = 'lock-open'; tone = 'text-amber-400 bg-amber-500/10 border-amber-500/20';
     title = `همه‌چیز تا ${lockTime(st.openUntil)} بازه`; sub = 'بعدش خودش دوباره بسته می‌شه';
@@ -407,14 +364,6 @@ function lockNowCard(st, mob){
     icon = 'mobile-screen-button'; tone = 'text-indigo-400 bg-indigo-500/10 border-indigo-500/20';
     title = `کل گوشی تا ${lockTime(st.lockUntil)} قفله`; sub = '';
     btns = [lockBtn('باز کردن گوشی', "lockDo('phone.unlock')")];
-  } else if(en && en.on && en.closed && !en.restToday){
-    icon = 'language'; tone = 'text-amber-400 bg-amber-500/10 border-amber-500/20';
-    title = en.running ? 'تایمر انگلیسی روشنه' : en.top && en.apps ? 'اپ‌های پرکار بسته‌ان' : 'گوشی بسته‌ست';
-    sub = `انگلیسی امروز: ${fd(en.doneMin)} از ${fd(en.goal)} دقیقه`;
-    extra = `<div class="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden mt-4"><div class="bg-amber-500 h-full rounded-full" style="width:${Math.max(3, Math.min(100, Math.round(en.doneMin / en.goal * 100)))}%"></div></div>`;
-    extra += `<div class="mt-4">${lockBtn(en.running ? 'برگرد به تایمر' : 'شروع انگلیسی', "navigateTo('english')", true)}</div>`;
-    // with only the most used apps closed, locking the rest is still a step further
-    btns = [en.top && en.apps ? lockBtn(`${fa('lock', 'ml-1')} قفل کل گوشی`, "lockOpenDlg({ kind:'phone', minutes:30 })") : '', openBtn];
   }
   btns = btns.filter(Boolean);
   const stops = lockStops(st);
@@ -427,7 +376,6 @@ function lockNowCard(st, mob){
           ${sub ? `<p class="text-xs font-bold text-slate-400 mt-0.5">${sub}</p>` : ''}
         </div>
       </div>
-      ${extra}
       ${btns.length ? `<div class="grid ${btns.length > 1 ? 'grid-cols-2' : 'grid-cols-1'} gap-3 mt-6">${btns.join('')}</div>` : ''}
       ${stops ? `<p class="text-[10px] font-bold text-slate-500 text-center mt-4">${stops}</p>` : ''}
     </section>`;
@@ -500,43 +448,14 @@ function lockListSection(st, mob){
         : `<p class="py-8 text-[11px] font-bold text-slate-500 text-center border border-dashed border-slate-800 rounded-3xl">اپ یا سایتی رو که می‌خوای بسته بشه اضافه کن</p>`}
     </div>`;
 }
-// open through «قفل کل گوشی» and «اول انگلیسی»
+// open through «قفل کل گوشی»
 function lockAlwaysCard(st, mob){
   return lockCard('همیشه باز', 'door-open', `
-    <p class="text-[11px] text-slate-500 leading-relaxed">موقع «قفل کل گوشی» و «اول انگلیسی» هم باز می‌مونن.</p>
+    <p class="text-[11px] text-slate-500 leading-relaxed">موقع «قفل کل گوشی» هم باز می‌مونن.</p>
     <div class="flex flex-wrap gap-2 mt-4">${st.alwaysOpen.map(a => `
       <span class="flex items-center gap-2 p-1.5 max-w-full bg-slate-800 border border-slate-700 rounded-xl">${lockAppIcon(a.icon, 'w-6 h-6')}<span class="text-[10px] font-black text-slate-200 truncate" dir="auto">${esc(a.label)}</span><button type="button" onclick="lockRemoveAlways(this.dataset.pkg)" data-pkg="${ea(a.pkg)}" aria-label="برداشتن" class="w-7 h-7 flex items-center justify-center text-slate-500 hover:text-rose-400 shrink-0">${fa('xmark', 'text-[10px]')}</button></span>`).join('')}
       <button type="button" onclick="lockAddApp('always')" class="px-4 py-2.5 text-[10px] font-black text-indigo-400 border border-dashed border-slate-700 rounded-xl">${fa('plus', 'ml-1')} افزودن</button>
     </div>`, mob);
-}
-function lockEnglishCard(st, mob){
-  const en = st.english;
-  if(!en) return ''; // an app from before it (1.20 and older)
-  // which apps: an app before 1.26 has no choice (no `top`) and closes the whole phone; 1.26 closes ten, 1.27 on lets you pick how many (`counts`)
-  const top = en.on ? !!en.top : !!state.lockEnTop;
-  const n = en.on ? (en.count || 10) : lockEnCount(en);
-  const scope = en.top === undefined ? '' : `<div class="mt-4">${segmented([['all', 'کل گوشی'], ['top', en.counts ? 'اپ‌های پرکار' : `${fd(10)} اپ پرکار`]], top ? 'top' : 'all', v => `lockEnglishScope(${v === 'top'})`)}</div>
-    ${top && en.counts ? `<div class="mt-2">${segmented(en.counts.map(c => [String(c), `${fd(c)} تا`]), String(n), v => `lockEnglishScope(true, ${Number(v)})`)}</div>` : ''}`;
-  if(!en.on) return lockCard('اول انگلیسی', 'language', `
-    <p class="text-[11px] text-slate-500 leading-relaxed">${top && en.top !== undefined ? `تا انگلیسی امروز تموم نشده، ${fd(n)} اپی که بیشترین وقتت رو می‌گیرن بسته می‌مونن. فهرست با استفاده‌ت عوض می‌شه و فقط وقتی گوشی بازه شمرده می‌شه.` : 'تا انگلیسی امروز تموم نشده، گوشی مثل «قفل کل گوشی» بسته می‌مونه.'} فقط تایمر جلسه‌ای که روی همین گوشی بزنی حساب می‌شه.</p>
-    ${scope}
-    <div class="mt-4">${lockBtn('روشن کن', 'lockEnglishOn()', true)}</div>`, mob);
-  // while the phone waits for it, the top card has the progress and the way to start
-  const [line, cls] = en.restToday ? ['امروز روز استراحته', 'text-slate-400']
-    : !en.closed ? ['امروز انجام شد', 'text-emerald-400'] : [`روشنه، روزی ${fd(en.goal)} دقیقه`, 'text-slate-400'];
-  return lockCard('اول انگلیسی', 'language', `
-    <p class="text-[11px] font-black ${cls} leading-relaxed mb-2">${line}</p>
-    ${en.restNext != null ? `<p class="text-[10px] text-slate-500 mt-3">روز استراحت از شنبهٔ بعد می‌شه ${WEEKDAYS_FA[en.restNext]}</p>` : ''}
-    ${scope}
-    ${en.top ? lockTopApps(en) : ''}
-    <div class="mt-4">${lockBtn('خاموش کردن', "lockDo('english.off')")}</div>`, mob);
-}
-// the apps «اپ‌های پرکار» closes right now, or while there's under a day of use to go by, that everything is
-function lockTopApps(en){
-  if(en.learning || !en.apps) return `<p class="text-[10px] text-slate-500 leading-relaxed mt-3">مدار تا فردا یاد می‌گیره کدوم اپ‌ها بیشترین وقتت رو می‌گیرن؛ تا اون موقع کل گوشی بسته می‌شه.</p>`;
-  if(!en.apps.length) return '';
-  return `<div class="grid grid-cols-5 gap-x-2 gap-y-3 mt-4">${en.apps.map(a => `
-    <div class="flex flex-col items-center gap-1 min-w-0">${lockAppIcon(a.icon, 'w-8 h-8')}<span class="w-full text-[9px] font-bold text-slate-500 text-center truncate" dir="auto">${esc(a.label)}</span></div>`).join('')}</div>`;
 }
 function lockPasswordCard(st, mob){
   if(!st.password) return '';
@@ -568,7 +487,6 @@ function renderLockMobile(){
         ${lockSetupCard(st, true)}
         ${lockNowCard(st, true)}
         ${lockListSection(st, true)}
-        ${lockEnglishCard(st, true)}
         ${lockAlwaysCard(st, true)}
         ${lockPasswordCard(st, true)}`}
     </main>`;
@@ -585,7 +503,6 @@ function renderLockDesktop(){
         ${lockListSection(st, false)}
       </div>
       <div class="col-span-4 space-y-6">
-        ${lockEnglishCard(st, false)}
         ${lockAlwaysCard(st, false)}
         ${lockPasswordCard(st, false)}
       </div>

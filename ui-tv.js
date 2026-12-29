@@ -3,8 +3,7 @@
    with "MadarTV/<version>" in its user agent. There the whole interface is one
    dashboard made for the far side of a room, built from the site's own cards:
    the clock and date with «بعدی» (the next thing with a time today), today's
-   tasks (OK on one ticks it, OK again unticks), the streak with today's
-   English (OK opens its big timer), and what's coming due (the «سررسیدها»
+   tasks (OK on one ticks it, OK again unticks), the streak, and what's coming due (the «سررسیدها»
    «سررسیدها»); the arrows move to the nearest thing that way. A button by
    the clock turns on guest mode (the clock alone). From settings (tv_settings)
    it also shows the age and one town's temperature, and it looks after the
@@ -25,7 +24,6 @@ const TV_QR_SRI = 'sha384-e9EFD6BGC90bkW9aDV5xbbBfzwN7G8YImHao2lfLVKV/hPB0E0go+H
 const TV_PAGE_MS = 20000; // the due list turns a page this often while the remote is elsewhere (tvTurnPages)
 const TV_GUEST_MS = 3 * 3600_000; // guest mode goes back to the dashboard by itself after this (OK ends it sooner)
 const TV_GUEST_KEY = 'madar-tv-guest'; // when guest mode ends (ms); kept on the TV so a reload keeps it
-const TV_TIMER_DONE_MS = 30_000; // «جلسه تموم شد» stays this long before the dashboard comes back
 const TV_SHIFT_MS = 3 * 60_000; // the stage moves to its next offset this often (tvShift)
 const TV_WEATHER_MS = 30 * 60_000; // the temperature is asked for again this often (tvWeatherFetch)
 const TV_WEATHER_KEY = 'madar-tv-weather'; // the last temperature, kept on the TV across a reload
@@ -56,16 +54,14 @@ function tvTick(){
   const age = document.getElementById('tv-age'), ageText = tvAgeText();
   if(age && age.textContent !== ageText) age.textContent = ageText;
   if(document.querySelector('[data-tv-guest]') && !tvGuestUntil()) return render(); // guest mode ran out
-  if(state.tvView === 'timer' && state.tvTimerDoneAt && Date.now() - state.tvTimerDoneAt > TV_TIMER_DONE_MS) return tvCloseTimer();
   const next = document.getElementById('tv-next');
   const html = next ? tvNextBar() : null;
   if(next && html !== tvNextHtml){ next.innerHTML = html; tvNextHtml = html; }
   tvSyncNative();
-  tvEnglishSync();
 }
 
 /* ---------- «بعدی»: what's next today with a time on it ----------
-   Task reminders and the English class, soonest first. The bar in the header
+   Task reminders, soonest first. The bar in the header
    shows the next one with how long till it; tvUpcoming(24) also feeds the
    app's cards over other apps (tvSyncNative). */
 const TV_LATE_MS = 10 * 60_000; // a reminder this late is still worth a card over other apps
@@ -77,16 +73,6 @@ function tvUpcoming(hours){
     // «کارها» locked on this device (صندوق رمزدار): when, not what
     if(at > now - TV_LATE_MS && at <= until) out.push({ id:'task:' + t.id, at, title: tasksLocked() ? 'یه یادآوری' : t.title, icon:'bell' });
   });
-  if(state.englishSettings){
-    const today = dateKey(new Date());
-    [today, enAddDays(today, 1)].forEach(day => {
-      if(!enIsClassDay(day)) return;
-      const d = new Date(day + 'T00:00:00');
-      d.setMinutes(enMinutesOf(enClassTime(enWeekday(day))));
-      const at = d.getTime();
-      if(at > now - TV_LATE_MS && at <= until) out.push({ id:'class:' + day, at, title:'کلاس انگلیسی', icon:'language' });
-    });
-  }
   return out.sort((a, b) => a.at - b.at);
 }
 function tvUntil(ms){
@@ -223,31 +209,6 @@ function tvTasksCard(){
 }
 function tvStreakCard(){
   const sk = computeStreak();
-  let english = '';
-  if(state.englishSettings){
-    const today = dateKey(new Date());
-    const habit = enHabitNow(), appDay = enAppDay(), st = enDayStatus(appDay, habit.goal);
-    const line = st === 'done' || st === 'min' ? `${fa('check', 'text-emerald-400 ml-1')} جلسهٔ امروز انجام شد`
-      : st === 'rest' ? 'امروز روز استراحته'
-      : `جلسهٔ امروز: ${fd(enDayMinutes(appDay))} از ${fd(habit.goal)} دقیقه`;
-    const chunks = enTodayChunks().filter(c => !c.done);
-    const sub = [
-      enIsClassDay(today) && !enClassEndedToday() ? `امروز ساعت ${fd(enClassTime(enWeekday(today)))} کلاس داری` : '',
-      chunks.length ? `${fd(chunks.length)} ریز کار از تکلیف مونده` : '',
-    ].filter(Boolean);
-    const run = enRunning();
-    english = `
-      <div class="border-t border-slate-800 pt-4 mt-4">
-        <button type="button" data-tvnav="en" onclick="tvOpenTimer()" aria-label="${run ? 'تایمر جلسه' : 'شروع جلسه'}" class="tv-focus w-full flex items-center gap-4 p-1 rounded-2xl text-right">
-          <span class="w-10 h-10 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-center shrink-0">${fa('language', 'text-lg text-amber-500')}</span>
-          <span class="flex-1 min-w-0">
-            <span class="block text-sm font-bold text-slate-200">${run ? `جلسه در جریانه: <span data-en-clock class="tabular-nums">${enTimerLeft(run)}</span> مونده` : line}</span>
-            ${run ? '' : sub.map(x => `<span class="block text-xs font-bold text-amber-400/80 mt-1">${x}</span>`).join('')}
-          </span>
-          ${fa(run ? 'expand' : 'play', 'text-sm text-amber-500 shrink-0 ml-1')}
-        </button>
-      </div>`;
-  }
   return `
     <div class="bg-slate-900 border border-slate-800 rounded-3xl p-5">
       <div class="flex items-center gap-4">
@@ -258,7 +219,6 @@ function tvStreakCard(){
         </span>
         <span class="text-xs font-bold ${sk.atRisk ? 'text-amber-400' : 'text-slate-500'}">${sk.atRisk ? 'امروز هنوز کاری تموم نکردی' : 'امروز ثبت شد'}</span>
       </div>
-      ${english}
     </div>`;
 }
 // all of them, in a list of its own the remote can walk into; the row it's on shows its whole text
@@ -288,11 +248,6 @@ const tvHeadButton = (nav, icon, label, onclick) => `
   <button type="button" data-tvnav="${nav}" onclick="${onclick}" aria-label="${label}" class="tv-focus w-12 h-12 rounded-2xl bg-slate-900 border border-slate-800 text-slate-400 flex items-center justify-center">${fa(icon, 'text-lg')}</button>`;
 function renderTv(){
   if(tvGuestUntil()) return renderTvGuest();
-  if(state.tvView === 'timer'){
-    const timer = renderTvTimer();
-    if(timer) return timer;
-    state.tvView = null;
-  }
   if(state.tvView === 'lock') return state.tvLockPick ? renderTvLockPick() : renderTvLock();
   const { wd, jalali } = fmtHeaderDate(state.today);
   tvNextHtml = tvNextBar();
@@ -423,7 +378,7 @@ function tvSettingsFromRow(r){
     placeLat:tvCoord(r.place_lat), placeLon:tvCoord(r.place_lon),
   };
 }
-// one write at a time, like saveEnglishSettings: an older upsert landing last would win
+// one write at a time, an older upsert landing last would win
 let tvSettingsQueue = Promise.resolve(), tvSettingsPending = 0;
 async function saveTvSettings(patch){
   const before = state.tvSettings;
@@ -617,74 +572,6 @@ function tvSettingsSection(mob){
     + setRow({ name:'دمای شهر', value: s.placeName ? esc(s.placeName) : 'خاموش', key:'tvPlace', body:placeBody }), mob);
 }
 
-/* ---------- the English session, big ----------
-   OK on the English row starts today's session (the same timer as the
-   phone's «شروع جلسه», enStartSession) and fills the screen with its
-   countdown, readable from across the room; on a running session it just
-   opens it. The ring is a CSS animation set from the session's start, so a
-   repaint picks it up where it is. «برگشت» goes back to the dashboard with
-   the session still running; when the time is up it's recorded (enTimerSync)
-   and «جلسه تموم شد» stays TV_TIMER_DONE_MS. */
-async function tvOpenTimer(){
-  state.tvView = 'timer';
-  state.tvTimerDoneAt = 0;
-  if(enRunning()) render();
-  else await enStartSession();
-}
-function tvCloseTimer(){
-  state.tvView = null;
-  state.tvTimerDoneAt = 0;
-  tvFocusWant = 'en';
-  render();
-}
-function tvStopTimer(){
-  const run = enRunning();
-  tvCloseTimer();
-  if(run) enFinishSession(run, false);
-}
-function renderTvTimer(){
-  const run = enRunning();
-  const page = (inner, defaultNav) => `
-    <div class="tv-screen bg-slate-950">
-      <div class="tv-stage flex flex-col items-center justify-center gap-8">
-        <p class="text-lg font-black text-amber-500 flex items-center gap-3">${fa('language')} جلسهٔ انگلیسی</p>
-        ${inner}
-      </div>
-    </div>`;
-  const button = (nav, label, icon, onclick, primary) => `
-    <button type="button" data-tvnav="${nav}" ${primary ? 'data-tvdefault' : ''} onclick="${onclick}" class="tv-focus px-8 py-4 rounded-2xl text-base font-black flex items-center gap-3 ${primary ? 'bg-slate-800 text-slate-100' : 'bg-slate-900 border border-slate-800 text-slate-400'}">${fa(icon)} ${label}</button>`;
-  if(run){
-    const total = run.targetMin * 60, gone = Math.min(total, Math.max(0, (Date.now() - Date.parse(run.startedAt)) / 1000));
-    const c = (2 * Math.PI * 140).toFixed(1);
-    return page(`
-      <div class="tv-ring">
-        <svg viewBox="0 0 300 300" aria-hidden="true">
-          <circle class="tv-ring-bg" cx="150" cy="150" r="140"></circle>
-          <circle class="tv-ring-fg" cx="150" cy="150" r="140" stroke-dasharray="${c}" style="--tv-ring-c:${c}; animation-duration:${total}s; animation-delay:-${gone.toFixed(1)}s"></circle>
-        </svg>
-        <div class="absolute inset-0 flex flex-col items-center justify-center">
-          <p data-en-clock dir="ltr" class="tv-timer-digits font-black text-white tabular-nums leading-none">${enTimerLeft(run)}</p>
-          <p class="text-sm font-bold text-slate-500 mt-4">از ${fd(run.targetMin)} دقیقه</p>
-        </div>
-      </div>
-      <div class="flex items-center gap-4">
-        ${button('timer-back', 'برگشت', 'arrow-right', 'tvCloseTimer()', true)}
-        ${button('timer-stop', 'توقف و ثبت', 'stop', 'tvStopTimer()', false)}
-      </div>`);
-  }
-  // just finished here (or stopped from the phone): what was recorded, for a little while
-  const last = enDaySessions(enAppDay()).filter(x => x.source === 'timer').pop();
-  if(!last || Date.now() - Date.parse(last.endedAt) > 10 * 60_000) return '';
-  if(!state.tvTimerDoneAt) state.tvTimerDoneAt = Date.now();
-  return page(`
-    <div class="tv-ring flex flex-col items-center justify-center">
-      <span class="w-24 h-24 rounded-full bg-emerald-500 text-white flex items-center justify-center">${fa('check', 'text-5xl')}</span>
-      <p class="text-3xl font-black text-white mt-8">${last.completed ? 'جلسه تموم شد' : 'جلسه ثبت شد'}</p>
-      <p class="text-base font-bold text-slate-400 mt-3">${fd(last.minutes)} دقیقه انگلیسی</p>
-    </div>
-    ${button('timer-back', 'برگشت', 'arrow-right', 'tvCloseTimer()', true)}`);
-}
-
 /* ---------- the remote ----------
    The arrows move the highlight to the nearest thing that way. A list (the
    tasks, the due items) counts as one block from outside: moving into it
@@ -817,7 +704,6 @@ function tvBack(){
   if(state.tvVoice){ tvVoiceClose(); return true; }
   if(state.tvLockPick){ tvLockPickClose(); return true; }
   if(state.tvView === 'lock'){ if(!tvLockLeavePane()) tvCloseLock(); return true; }
-  if(state.tvView === 'timer'){ tvCloseTimer(); return true; }
   if(tvGuestUntil()){ tvGuestOff(); return true; }
   return false;
 }
@@ -1095,7 +981,7 @@ async function tvApproveConfirm(){
    MadarTV object: tvCall(op, args) is a promise of its answer, and its own
    news comes as events (tvAppEvent). An older app has none, and what needs it
    (cards over other apps, the lock, voice) just isn't there. */
-const tvApp = { seq:0, wait:new Map(), hello:null, synced:'', englishSynced:'' };
+const tvApp = { seq:0, wait:new Map(), hello:null, synced:'' };
 const tvHasApp = () => IN_TV_APP && typeof window.MadarTV === 'object' && !!window.MadarTV && typeof window.MadarTV.postMessage === 'function';
 const tvAppHas = what => !!(tvApp.hello && tvApp.hello[what]);
 // 1.11 records by itself (Google writes it down); before that, only the TV's own recognizer
@@ -1129,7 +1015,7 @@ function tvAppEvent(name, m){
 }
 
 /* What the app needs while مدار is behind another app: the reminders still
-   to come (worded here: a task at its time, the class 10 minutes before),
+   to come (worded here),
    whether guest mode is on (no cards then), and one line on what's next for
    the lock's «an hour of watching» card. Sent only when it changes. */
 function tvNextLine(){
@@ -1141,37 +1027,13 @@ function tvNextLine(){
 }
 function tvSyncNative(){
   if(!tvHasApp() || !state.tasks) return;
-  const items = tvUpcoming(30).map(x => x.id.startsWith('class:')
-    ? { id:x.id, at:x.at - 10 * 60_000, title:x.title, sub:`ساعت ${hhmm(new Date(x.at))}، ۱۰ دقیقهٔ دیگه`, icon:x.icon }
-    : { id:x.id, at:x.at, title:x.title, sub:`ساعت ${hhmm(new Date(x.at))}`, icon:x.icon });
+  const items = tvUpcoming(30).map(x => ({ id:x.id, at:x.at, title:x.title, sub:`ساعت ${hhmm(new Date(x.at))}`, icon:x.icon }));
   const body = { items, guestUntil:tvGuestUntil(), next:tvNextLine(),
     sleepFrom:-1, sleepTo:-1 }; // app 1.13 and older had night hours that let the screen sleep: always off
   const key = JSON.stringify(body);
   if(key === tvApp.synced) return;
   tvApp.synced = key;
   tvCall('sync', body).catch(() => { tvApp.synced = ''; });
-}
-
-/* «اول انگلیسی» on the TV (android/tv …/lock/TvEnglish.kt): today's minutes from the English page's
-   timer only (not a manual entry or the minimum version), a running one up to its end, and today's
-   goal and rest day. The app keeps its own day and decides; sent only when it changes. */
-const tvEnglishArgs = () => ({ goal:Math.min(180, Math.max(1, enHabitNow().goal)), rest:englishSettings().restDay });
-function tvEnglishSync(){
-  if(!tvAppHas('english') || !englishTableReady) return;
-  const day = enAppDay(), now = Date.now();
-  const doneMin = (state.englishSessions || []).filter(x => x.day === day && x.source === 'timer').reduce((n, x) => n + (x.endedAt
-    ? x.minutes || 0
-    : Math.max(0, Math.min(x.targetMin || 0, Math.floor((now - new Date(x.startedAt).getTime()) / 60_000)))), 0);
-  const body = { day, doneMin, ...tvEnglishArgs() };
-  const key = JSON.stringify(body);
-  if(key === tvApp.englishSynced) return;
-  tvApp.englishSynced = key;
-  tvCall('english', body).catch(() => { tvApp.englishSynced = ''; });
-}
-function tvEnglishOn(){
-  if(!englishTableReady) return showInfoToast('صفحهٔ انگلیسی هنوز بار نشده؛ چند ثانیه دیگه دوباره بزن', { icon:'language', tone:'warn', label:'اول انگلیسی' });
-  tvApp.englishSynced = '';
-  tvLockDo('lock.english', { on:true, ...tvEnglishArgs() }).then(tvEnglishSync);
 }
 
 /* ---------- a task by voice ----------
@@ -1274,9 +1136,9 @@ async function tvVoiceSave(){
 function tvDayName(key){
   const today = dateKey(new Date());
   if(key === today) return 'امروز';
-  if(key === enAddDays(today, 1)) return 'فردا';
-  if(key === enAddDays(today, 2)) return 'پس‌فردا';
-  return `${['یک‌شنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنج‌شنبه', 'جمعه', 'شنبه'][enWeekday(key)]} ${jDate(key)}`;
+  if(key === addDaysKey(today, 1)) return 'فردا';
+  if(key === addDaysKey(today, 2)) return 'پس‌فردا';
+  return `${['یک‌شنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنج‌شنبه', 'جمعه', 'شنبه'][new Date(key + 'T00:00:00').getDay()]} ${jDate(key)}`;
 }
 function renderTvVoice(v){
   const time = v.minutes == null ? '' : fd(`${String(Math.floor(v.minutes / 60)).padStart(2, '0')}:${String(v.minutes % 60).padStart(2, '0')}`);
@@ -1353,7 +1215,7 @@ function tvParseSpoken(text, now){
     } else minutes = hour <= 6 ? at[1] : at[0];
   }
   if(days === null) days = minutes != null && minutes <= nowMin ? 1 : 0;
-  const date = enAddDays(today, days);
+  const date = addDaysKey(today, days);
   const past = minutes != null && date === today && minutes <= nowMin;
   s = s.replace(/ (یادم (بنداز|بیار|باشه)|یادآوری کن|بهم یادآوری کن|یادآوری)( که)? /g, ' ');
   let title = toFaDigits(s.replace(/\s+/g, ' ').trim().replace(/^(که|باید) /, '').trim());
@@ -1444,14 +1306,13 @@ function tvLockPage(title, right, body){
    Back returns to the same row. */
 function tvLockTabs(st){
   if(!st || st.error) return [];
-  const en = st.english, hasHours = st.from >= 0 && st.to >= 0;
+  const hasHours = st.from >= 0 && st.to >= 0;
   return [
     !st.service && { id:'service', icon:'triangle-exclamation', title:'قفل خاموشه', value:'', warn:true },
     { id:'apps', icon:'tv', title:'برنامه‌های تماشا', value:st.apps.length ? `${fd(st.apps.length)} برنامه` : 'هیچ‌کدوم' },
     { id:'limit', icon:'hourglass-half', title:'سقف روزانه', value:tvMinLabel(st.limitMin) },
     { id:'hours', icon:'moon', title:'ساعت‌های بسته', value:hasHours ? `${tvClockLabel(st.from)} تا ${tvClockLabel(st.to)}` : 'خاموش' },
     { id:'nudge', icon:'bell', title:'یادآوری تماشا', value:st.nudgeMin ? `هر ${tvMinLabel(st.nudgeMin)}` : 'خاموش' },
-    en && { id:'english', icon:'graduation-cap', title:'اول انگلیسی', value:en.on ? 'روشن' : 'خاموش' },
     { id:'password', icon:'key', title:'رمز', value:st.password ? 'داره' : 'نداره' },
     st.service && st.openUntil > st.now && { id:'open', icon:'lock-open', title:'باز با رمز', value:`تا ${tvLockOpenTill(st)}` },
   ].filter(Boolean);
@@ -1495,7 +1356,6 @@ function tvLockPane(){
   }
   if(tab === 'nudge') return note('فقط یه کارت میاد، چیزی بسته نمی‌شه.')
     + tvLockList(tab, withOwn(TV_LOCK_NUDGES, st.nudgeMin).map(m => tvLockOpt(`lock-nudge-${m}`, m ? `هر ${tvMinLabel(m)}` : 'خاموش', st.nudgeMin === m, `tvLockSet({nudgeMin:${m}})`)).join(''));
-  if(tab === 'english') return tvEnglishPane(st.english, note);
   if(tab === 'open') return tvLockList(tab, tvLockAct('lock-close', 'lock', 'بستن همین الان', "tvLockDo('lock.close')"));
   return note(st.password
       ? 'هر چیزی که تماشای بیشتری می‌ده رمز می‌خواد.'
@@ -1503,14 +1363,6 @@ function tvLockPane(){
     + (st.resetAt ? note(`رمز ${fd(Math.max(1, Math.ceil((st.resetAt - st.now) / 86_400_000)))} روز دیگه برداشته می‌شه`, 'text-amber-400') : '')
     + tvLockList(tab, tvLockAct('lock-pw', 'key', st.password ? 'عوض کردن رمز' : 'گذاشتن رمز', "tvLockDo('lock.password')")
       + (st.password ? tvLockAct('lock-unpw', 'lock-open', 'برداشتن رمز', "tvLockDo('lock.unpassword')") + tvLockAct('lock-lost', 'circle-question', 'رمز رو گم کردم', "tvLockDo('lock.lost')") : ''));
-}
-// «اول انگلیسی»: the watching apps stay closed until today's English is done (an app from before 1.9 has no st.english)
-function tvEnglishPane(en, note){
-  const today = !en.on ? '' : en.restToday ? 'امروز روز استراحته' : en.closed ? `امروز ${fd(en.doneMin)} از ${fd(en.goal)} دقیقه` : 'امروز انجام شد';
-  return note('برنامه‌های تماشا تا تموم شدن انگلیسی امروز بسته می‌مونن؛ فقط تایمر جلسهٔ انگلیسی حساب می‌شه.')
-    + (today ? note(today, 'text-slate-200') : '')
-    + (en.restNext != null ? note(`روز استراحت از شنبهٔ بعد می‌شه ${WEEKDAYS_FA[en.restNext]}`) : '')
-    + tvLockList('english', tvLockOpt('lock-en-on', 'روشن', en.on, en.on ? '' : 'tvEnglishOn()') + tvLockOpt('lock-en-off', 'خاموش', !en.on, en.on ? "tvLockDo('lock.english', { on:false })" : ''));
 }
 // the remote moved to another row of the menu: only the choices beside it change
 function tvLockSync(el){

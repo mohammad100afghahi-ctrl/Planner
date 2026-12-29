@@ -610,7 +610,7 @@ window.addEventListener('offline', () => { lastSyncNetworkFailed = true; renderS
 setInterval(() => { if(outbox.length && navigator.onLine) goOnline(); }, 30000);
 
 /* ---------- offline snapshot of loaded data ---------- */
-const SNAPSHOT_KEYS = ['tags','tasks','recurringTemplates','tagGoals','purchases','ideas','projects','projectItems','subscriptions','reminders','prompts','wins','motherItems','motherSettings','homeRepairs','homeParts','homeMaint','englishSettings','englishHomework','englishChunks','englishPractice','englishSessions','englishMisses','tvSettings','streakSettings','notifyPrefs','tools','toolEntries'];
+const SNAPSHOT_KEYS = ['tags','tasks','recurringTemplates','tagGoals','purchases','ideas','projects','projectItems','subscriptions','reminders','prompts','wins','motherItems','motherSettings','homeRepairs','homeParts','homeMaint','tvSettings','streakSettings','notifyPrefs','tools','toolEntries'];
 let dataLoaded = false; // state holds real data (server or snapshot), safe to snapshot
 let snapshotTimer = null;
 function scheduleSnapshot(){
@@ -644,7 +644,6 @@ function isOfflineNow(){ return !navigator.onLine || lastSyncNetworkFailed; }
 
 const DEFAULT_TAGS = [
   { id:'t-python',    name:'پایتون',   color:'#5EC8D8' },
-  { id:'t-english',   name:'انگلیسی',  color:'#C97BD0' },
   { id:'t-freelance', name:'فریلنس',   color:'#7FD99A' },
   { id:'t-fitness',   name:'فیتنس',    color:'#E8697A' },
 ];
@@ -763,7 +762,7 @@ let state = {
   backups: null, // [{ id, kind:'auto'|'download'|'pre-restore', createdAt, counts }] — server copies, newest first
   backupBusy: false,
   restorePreview: null, // { payload, backupId, label, counts, mode:'merge'|'replace' } while confirming a restore
-  taskCompletionModal: null, // { taskId | chunkId, minutes } shown right after checking a task (or an English chunk) done
+  taskCompletionModal: null, // { taskId, minutes } shown right after checking a task done
   shelvedTasks: [], // «کنار گذاشته‌ها»: tasks with shelved_at, kept out of state.tasks
   purchases: [], // [{ id, title, priority, price, bought, boughtAt }]
   purchaseSort: 'priority', // 'default' | 'priority' | 'cheapest' | 'priciest'
@@ -821,21 +820,9 @@ let state = {
   streakSettings: null, // { warnTime, ringTime, ring2, ring2Time } — «هشدار زنجیره» (task-reminders.js); null = the defaults
   tvSettings: null, // { birthDate, placeName, placeLat, placeLon } — what the TV shows (ui-tv.js); null until saved once
   notifyPrefs: null, // { morningAt, items:{ kind:{ off, days, silent, at } }, quietOn } — «اعلان و زنگ» (notify.js); null = everything on
-  englishSettings: null, // { classDays:[getDay()…], classTime, classTimes:{getDay():'HH:MM'}, classMinutes, practiceTime, push } — null until saved once (defaults apply)
-  englishHomework: [], // [{ id, title, unit, assignedOn, dueOn, createdAt }]
-  englishChunks: [], // [{ id, homeworkId, title, minutes, day, position, done, doneAt, skips:[{ day, reason }], createdAt }]
-  englishPractice: [], // [{ day, createdAt, spoke, listened }] — «روز بد: نسخهٔ حداقل»; both ticks = the day counts
-  englishSessions: [], // [{ id, day, source:'timer'|'manual', startedAt, targetMin, endedAt, minutes, completed, recalled }]
-  englishMisses: [], // [{ day, reason, note }] — «کجا گیر کرد؟»
-  enMissAsk: null, // the open «کجا گیر کرد؟» sheet: { all, other, last:{ text, undo } | null }
-  englishTab: 'hw', // 'hw' | 'done' | 'stats' | 'settings'
-  newHomework: { title:'', unit:'', dueOn:'', minutes:'', subs:[] }, // subs: the ریز کارها typed into the form ({title, minutes}), not saved yet; minutes: the homework's own time while it has none
-  enHwEditor: null, // { hwId, title, unit, dueOn, chunks:[{ id, title, minutes, done }] } while editing a homework
   userEmail: '', // the signed-in account, shown in the header
   moreMenuOpen: false, // phone: the «بخش‌ها» sheet with every tab not on the bar
   lockDlg: null, // «قفل»: the open dialog (ui-lock.js)
-  lockEnTop: false, // «اول انگلیسی» before it is on: close only the most used apps (ui-lock.js lockEnglishScope)
-  lockEnCount: 0, // … and how many of them (0 = what the phone has, else ten)
   tabEdit: false, // rearranging the bar/sheet tabs (hold a tile and drag it, ui-shell.js)
   quickAddTitle: '', // امروز: the one-line «افزودن تسک سریع» field
   tasksTab: 'all', // 'all' | 'normal' | 'important' | 'recurring' | 'undated'
@@ -863,7 +850,6 @@ let promptsTableReady = false; // same reason as remindersTableReady
 let winsTableReady = false; // same reason as remindersTableReady
 let motherTableReady = false; // same reason as remindersTableReady
 let homeTableReady = false; // same reason as remindersTableReady
-let englishTableReady = false; // same reason as remindersTableReady
 let projectsTableReady = false; // same reason as remindersTableReady
 let tvSettingsTableReady = false; // same reason as remindersTableReady
 let streakSettingsTableReady = false;
@@ -900,8 +886,7 @@ function applyEmptyDefaults(){
    that save, so they're thrown away and asked for again rather than painted
    over the edit. */
 /* The server answers at most 1000 rows a query. Tasks pile up over the years
-   (finished ones stay for the archive and the streak), and so do English
-   sessions — so these are read page by page, or the oldest would silently drop. */
+   (finished ones stay for the archive and the streak) — so they are read page by page, or the oldest would silently drop. */
 async function selectAllRows(build){
   const rows = [];
   for(let from = 0; ; from += 1000){
@@ -921,7 +906,7 @@ async function loadAll(attempt){
   const writesBefore = restWriteSeq;
   // a query that throws instead of answering counts as a failed one, not a crash
   const ask = q => Promise.resolve(q).catch(error => ({ data:null, error }));
-  const [core, remindersRes, promptsRes, winsRes, motherRes, homeRes, englishRes, projectsRes, tvRes, streakRes, notifyRes, strong, toolsRes] = await Promise.all([
+  const [core, remindersRes, promptsRes, winsRes, motherRes, homeRes, projectsRes, tvRes, streakRes, notifyRes, strong, toolsRes] = await Promise.all([
     Promise.all([
       sb.from('tags').select('*').order('created_at'),
       selectAllRows(() => sb.from('tasks')
@@ -948,14 +933,6 @@ async function loadAll(attempt){
       sb.from('home_repairs').select('*').order('created_at', { ascending:true }),
       sb.from('home_repair_parts').select('*').order('created_at', { ascending:true }),
       sb.from('home_maintenance').select('*').order('next_due', { ascending:true }),
-    ].map(ask)),
-    Promise.all([
-      sb.from('english_settings').select('*').maybeSingle(),
-      sb.from('english_homework').select('*').order('created_at', { ascending:true }),
-      selectAllRows(() => sb.from('english_chunks').select('*').order('created_at', { ascending:true }).order('id', { ascending:true })),
-      selectAllRows(() => sb.from('english_practice').select('day, created_at, spoke, listened').order('day', { ascending:true })),
-      selectAllRows(() => sb.from('english_sessions').select('*').order('created_at', { ascending:true }).order('id', { ascending:true })),
-      selectAllRows(() => sb.from('english_misses').select('*').order('day', { ascending:true })),
     ].map(ask)),
     loadProjectRows(),
     ask(sb.from('tv_settings').select('*').maybeSingle()),
@@ -1092,26 +1069,6 @@ async function loadAll(attempt){
   } catch(e){
     console.error('load notify_prefs failed', e);
   }
-  try{
-    for(const r of englishRes) if(r.error) throw r.error;
-    const [settings, homework, chunks, practice, sessions, misses] = englishRes;
-    state.englishSettings = settings.data ? englishSettingsFromRow(settings.data) : null;
-    state.englishHomework = homework.data.map(englishHomeworkFromRow);
-    state.englishChunks = chunks.data.map(englishChunkFromRow);
-    state.englishPractice = practice.data.map(englishPracticeFromRow);
-    state.englishSessions = sessions.data.map(englishSessionFromRow);
-    state.englishMisses = misses.data.map(r => ({ day:r.day, reason:r.reason || null, note:r.note || '' }));
-    englishTableReady = true;
-    enTimerSync();
-    lockEnglishSync();
-  } catch(e){
-    console.error('load english failed', e);
-    if(!state.englishHomework) state.englishHomework = [];
-    if(!state.englishChunks) state.englishChunks = [];
-    if(!state.englishPractice) state.englishPractice = [];
-    if(!state.englishSessions) state.englishSessions = [];
-    if(!state.englishMisses) state.englishMisses = [];
-  }
   if(fromServer){
     dataLoaded = true;
     usingLocalCopy = false;
@@ -1126,7 +1083,6 @@ async function loadAll(attempt){
   vaultFresh(); // locked tables read whole with the key: their text is in state now, the card can go
   ensureRealtimeSync();
   render();
-  if(fromServer && !englishRes.some(r => r.error)) enMaybeAskMisses();
 }
 
 /* ---------- realtime sync (incremental — no full reload per change) ----------
@@ -1162,7 +1118,7 @@ function registerRealtimeSync(channel, table, handlers){
   return channel;
 }
 function realtimeFlags(){
-  return [remindersTableReady, promptsTableReady, winsTableReady, motherTableReady, homeTableReady, englishTableReady, projectsTableReady, tvSettingsTableReady, streakSettingsTableReady, notifyTableReady, toolsTableReady].join();
+  return [remindersTableReady, promptsTableReady, winsTableReady, motherTableReady, homeTableReady, projectsTableReady, tvSettingsTableReady, streakSettingsTableReady, notifyTableReady, toolsTableReady].join();
 }
 function ensureRealtimeSync(){
   if(syncChannel && syncChannelFlags === realtimeFlags()) return;
@@ -1558,62 +1514,8 @@ function startRealtimeSync(){
     homeSync('home_maintenance', 'homeMaint', maintFromRow);
   }
 
-  if(englishTableReady){
-    const enSync = (table, key, fromRow) => registerRealtimeSync(channel, table, {
-      onInsert(row){
-        if(state[key].some(x => x.id === row.id)) return;
-        state[key].push(fromRow(row));
-        render();
-      },
-      onUpdate(row){
-        const x = state[key].find(y => y.id === row.id);
-        if(!x) return;
-        Object.assign(x, fromRow(row));
-        render();
-      },
-      onDelete(old){
-        state[key] = state[key].filter(x => x.id !== old.id);
-        render();
-      },
-    });
-    enSync('english_homework', 'englishHomework', englishHomeworkFromRow);
-    enSync('english_chunks', 'englishChunks', englishChunkFromRow);
-    registerRealtimeSync(channel, 'english_sessions', {
-      onInsert(row){ if(state.englishSessions.some(x => x.id === row.id)) return; state.englishSessions.push(englishSessionFromRow(row)); enTimerSync(); render(); },
-      onUpdate(row){ const x = state.englishSessions.find(y => y.id === row.id); if(!x) return; Object.assign(x, englishSessionFromRow(row)); enTimerSync(); render(); },
-      onDelete(old){ state.englishSessions = state.englishSessions.filter(x => x.id !== old.id); enTimerSync(); render(); },
-    });
-    // while this device's own settings writes are on the way, an echo of an older one must not undo the newer (the lost Saturday class time)
-    registerRealtimeSync(channel, 'english_settings', {
-      onInsert(row){ if(enSettingsPending) return; state.englishSettings = englishSettingsFromRow(row); render(); },
-      onUpdate(row){ if(enSettingsPending) return; state.englishSettings = englishSettingsFromRow(row); render(); },
-    });
-    registerRealtimeSync(channel, 'english_misses', {
-      onInsert(row){ if(state.englishMisses.some(m => m.day === row.day)) return; state.englishMisses.push({ day:row.day, reason:row.reason || null, note:row.note || '' }); render(); },
-      onUpdate(row){ const m = state.englishMisses.find(x => x.day === row.day); if(m){ m.reason = row.reason || null; m.note = row.note || ''; render(); } },
-      onDelete(old){ state.englishMisses = state.englishMisses.filter(m => m.day !== old.day); render(); },
-    });
-    registerRealtimeSync(channel, 'english_practice', {
-      onInsert(row){
-        if(state.englishPractice.some(p => p.day === row.day)) return;
-        state.englishPractice.push(englishPracticeFromRow(row));
-        render();
-      },
-      onUpdate(row){
-        const p = state.englishPractice.find(x => x.day === row.day);
-        if(!p) return;
-        Object.assign(p, englishPracticeFromRow(row));
-        render();
-      },
-      onDelete(old){
-        state.englishPractice = state.englishPractice.filter(p => p.day !== old.day);
-        render();
-      },
-    });
-  }
-
   if(projectsTableReady) registerProjectsSync(channel);
-  // like english_settings: an echo of an older write mustn't undo a newer one still on its way
+  // an echo of an older write mustn't undo a newer one still on its way
   if(tvSettingsTableReady) registerRealtimeSync(channel, 'tv_settings', {
     onInsert(row){ if(tvSettingsPending) return; state.tvSettings = tvSettingsFromRow(row); render(); },
     onUpdate(row){ if(tvSettingsPending) return; state.tvSettings = tvSettingsFromRow(row); render(); },
@@ -2211,7 +2113,6 @@ async function addActualMinToTask(taskId, deltaMin){
 }
 async function confirmTaskCompletion(){
   const m = state.taskCompletionModal;
-  if(m.chunkId) return confirmEnglishCompletion(m);
   const t = state.tasks.find(t => t.id === m.taskId);
   state.taskCompletionModal = null;
   if(!t) return;
@@ -4250,765 +4151,6 @@ async function confirmMaintEditor(){
   }
 }
 
-/* ---------- انگلیسی ----------
-   Classes with a teacher (Top Notch), and the homework that wasn't getting
-   done. After each class the homework is written down in one line, with the
-   ریز کارها it breaks into typed by hand — the same way a task gets its
-   subtasks (english_chunks are those ریز کارها; a homework written without any
-   gets one, itself). The open ones sit in a card on امروز until they're done.
-   Homework over a week late folds into «عقب‌افتاده‌ها», where it can be
-   finished in one go or shelved (shelved_at — kept, shown with the done ones).
-
-   Practice (since 2026-11-28, from the English teacher): a «جدول عادت» —
-   the day «شروع جدول عادت» is tapped is day 1, weeks turn on Saturday, and
-   the daily goal climbs EN_HABIT_GOALS a step a week while the week before had
-   EN_HABIT_PASS done days out of 6 (else the user picks «برو بالا» or «همین
-   بمونه», kept in habit_steps). One rest day a week (rest_day) never counts as
-   a miss. A day is done when its sessions (english_sessions: a timer, which
-   send-push closes when it runs out, or a manual entry) reach the goal, or by
-   the minimum version (english_practice with both ticks). Days run 07:00 →
-   07:00 (enAppDay). Sessions, the minimum and ticked ریز کارها all count
-   toward the main streak (computeStreak). The timed pushes (after class,
-   daily practice time, the night before a class) are in send-push's
-   englishFor — keep the class-day rules there in step with the ones here. */
-const DEFAULT_ENGLISH_SETTINGS = { classDays:[], classTime:'18:00', classTimes:{}, classMinutes:90, practiceTime:'20:00', push:true, weeklyGoalMin:null,
-  habitStart:null, restDay:5, habitSteps:{} };
-const EN_WEEKDAY_SHORT = ['ی','د','س','چ','پ','ج','ش']; // getDay() order
-const EN_DAY_START_H = 7;                       // a session at 01:00 belongs to the day before
-const EN_HABIT_GOALS = [30, 30, 35, 45, 60, 60, 60, 60]; // minutes a day by level: 0 = هفتهٔ آشنایی, 1–6 the table, 7 = done
-const EN_HABIT_LAST = 6;
-const EN_HABIT_PASS = 4;                        // done days of 6 that move the next week up on their own
-const EN_MANUAL_MAX = 180;
-const EN_MISS_REASONS = [['forgot','یادم رفت'], ['tired','حال نداشتم'], ['time','وقت نشد'], ['unsure','نمی‌دونستم چی بخونم'], ['other','چیز دیگه']];
-const EN_NOHW_KEY = 'medar-english-nohw'; // the class date «تکلیف نداشتیم» was tapped for
-
-function englishSettingsFromRow(r){
-  return {
-    classDays:(r.class_days || []).map(Number), classTime:r.class_time || '18:00',
-    classTimes:(r.class_times && typeof r.class_times === 'object') ? r.class_times : {},
-    classMinutes:Number(r.class_minutes) || 90, practiceTime:r.practice_time || '20:00', push:r.push !== false,
-    weeklyGoalMin:Number(r.weekly_goal_min) || null,
-    habitStart:r.habit_start || null, restDay:r.rest_day == null ? 5 : Number(r.rest_day),
-    habitSteps:(r.habit_steps && typeof r.habit_steps === 'object') ? r.habit_steps : {},
-  };
-}
-function englishHomeworkFromRow(r){
-  return { id:r.id, title:r.title || '', unit:r.unit || '', assignedOn:r.assigned_on, dueOn:r.due_on, shelvedAt:r.shelved_at || null, createdAt:r.created_at };
-}
-function englishPracticeFromRow(r){
-  return { day:r.day, createdAt:r.created_at, spoke:r.spoke !== false, listened:r.listened !== false };
-}
-function englishSessionFromRow(r){
-  return { id:r.id, day:r.day, source:r.source || 'timer', startedAt:r.started_at || null, targetMin:Number(r.target_min) || null,
-    endedAt:r.ended_at || null, minutes:r.minutes == null ? null : Number(r.minutes), completed:!!r.completed, recalled:!!r.recalled, createdAt:r.created_at };
-}
-function englishChunkFromRow(r){
-  return {
-    id:r.id, homeworkId:r.homework_id, title:r.title || '', minutes:Number(r.minutes) || 10, day:r.day,
-    position:r.position || 0, done:!!r.done, doneAt:r.done_at || null,
-    actualMin:r.actual_min || null, difficulty:r.difficulty || null,
-    skips:Array.isArray(r.skips) ? r.skips : [], createdAt:r.created_at,
-  };
-}
-function englishSettings(){ return state.englishSettings || DEFAULT_ENGLISH_SETTINGS; }
-
-function enAddDays(key, n){ const d = new Date(key + 'T00:00:00'); d.setDate(d.getDate() + n); return dateKey(d); }
-const enWeekday = key => new Date(key + 'T00:00:00').getDay();
-const enIsClassDay = key => englishSettings().classDays.includes(enWeekday(key));
-const enMinutesOf = t => { const [h, m] = String(t || '').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
-// each class day can start at its own time; a day without one uses the general classTime
-const enClassTime = weekday => { const s = englishSettings(); return (s.classTimes || {})[weekday] || s.classTime; };
-function enNowMin(){ const d = new Date(); return d.getHours() * 60 + d.getMinutes(); }
-function enClassEndedToday(){
-  const today = dateKey(new Date());
-  return enIsClassDay(today) && enNowMin() >= enMinutesOf(enClassTime(enWeekday(today))) + englishSettings().classMinutes;
-}
-// the first class day after `key` — null while no class days are set
-function enNextClass(key){
-  if(!englishSettings().classDays.length) return null;
-  for(let i = 1; i <= 7; i++){ const k = enAddDays(key, i); if(enIsClassDay(k)) return k; }
-  return null;
-}
-// the most recent class that is already over
-function enLastClass(){
-  if(!englishSettings().classDays.length) return null;
-  const today = dateKey(new Date());
-  if(enClassEndedToday()) return today;
-  for(let i = 1; i <= 7; i++){ const k = enAddDays(today, -i); if(enIsClassDay(k)) return k; }
-  return null;
-}
-// the class this homework is for: today's if it hasn't started yet, else the next one
-function enUpcomingClass(){
-  const today = dateKey(new Date());
-  if(enIsClassDay(today) && enNowMin() < enMinutesOf(enClassTime(enWeekday(today)))) return today;
-  return enNextClass(today);
-}
-function enDayLabel(key){
-  const n = daysUntil(key);
-  if(n === 0) return 'امروز';
-  if(n === 1) return 'فردا';
-  if(n === -1) return 'دیروز';
-  return `${WEEKDAYS_FA[enWeekday(key)]} ${formatDateShort(key + 'T00:00:00')}`;
-}
-function enDueLabel(h){
-  const n = daysUntil(h.dueOn);
-  if(n > 1) return `کلاس ${WEEKDAYS_FA[enWeekday(h.dueOn)]} — ${toFaDigits(n)} روز مونده`;
-  if(n === 1) return 'کلاس فرداست';
-  if(n === 0) return 'کلاس امروزه';
-  return `مهلت: ${WEEKDAYS_FA[enWeekday(h.dueOn)]} ${formatDateShort(h.dueOn + 'T00:00:00')}`;
-}
-const enChunksOf = id => (state.englishChunks || []).filter(c => c.homeworkId === id)
-  .sort((a, b) => a.position - b.position || a.createdAt.localeCompare(b.createdAt));
-
-/* Days that count for the streak: a chunk ticked off, a session, or the minimum version. */
-function enPracticedDays(){
-  const days = new Set((state.englishPractice || []).filter(p => p.spoke && p.listened).map(p => p.day));
-  (state.englishChunks || []).forEach(c => { if(c.done && c.doneAt) days.add(dateKey(new Date(c.doneAt))); });
-  (state.englishSessions || []).forEach(x => { if(x.endedAt && x.minutes > 0) days.add(x.day); });
-  return days;
-}
-const enShelvedIds = () => new Set((state.englishHomework || []).filter(h => h.shelvedAt).map(h => h.id));
-// chunks to show today: everything open whose day has come, plus what was ticked off today (not a shelved homework's)
-function enTodayChunks(){
-  const today = dateKey(new Date());
-  const shelved = enShelvedIds();
-  return (state.englishChunks || [])
-    .filter(c => !shelved.has(c.homeworkId))
-    .filter(c => c.done ? (c.doneAt && dateKey(new Date(c.doneAt)) === today) : c.day <= today)
-    .sort((a, b) => (a.done - b.done) || a.day.localeCompare(b.day) || a.position - b.position);
-}
-function enNeedsHomeworkPrompt(){
-  const last = enLastClass();
-  if(!last || daysUntil(last) < -2) return null;
-  try{ if(localStorage.getItem(EN_NOHW_KEY) === last) return null; }catch(_e){}
-  return (state.englishHomework || []).some(h => h.assignedOn >= last) ? null : last;
-}
-function enNoHomework(){
-  try{ localStorage.setItem(EN_NOHW_KEY, enLastClass() || ''); }catch(_e){}
-  render();
-}
-
-/* ---------- انگلیسی: render ---------- */
-// today's part, shared by the card on امروز and the top of the page
-
-
-/* ---------- انگلیسی: writes ----------
-   Settings writes go out one after another (enSettingsQueue): two upserts in
-   flight could land in the wrong order and the older one would win — that,
-   or a realtime echo of the older one, is how a class day's time got lost.
-   Every class day also keeps its own time in class_times, so none silently
-   falls back to the general class_time. */
-let enSettingsQueue = Promise.resolve(), enSettingsPending = 0;
-async function saveEnglishSettings(patch, { quiet } = {}){
-  const before = state.englishSettings;
-  const next = { ...englishSettings(), ...patch };
-  next.classTimes = { ...(next.classTimes || {}) };
-  next.classDays.forEach(d => { if(!next.classTimes[d]) next.classTimes[d] = next.classTime; });
-  state.englishSettings = next;
-  if(!quiet) render();
-  const row = {
-    class_days: next.classDays, class_time: next.classTime, class_times: next.classTimes, class_minutes: next.classMinutes,
-    practice_time: next.practiceTime, push: next.push, weekly_goal_min: next.weeklyGoalMin || null,
-    habit_start: next.habitStart || null, rest_day: next.restDay, habit_steps: next.habitSteps || {}, updated_at: new Date().toISOString(),
-  };
-  enSettingsPending++;
-  const run = enSettingsQueue.then(() => persist(sb.from('english_settings').upsert(row, { onConflict:'user_id' }), {
-    message: 'تنظیمات انگلیسی ذخیره نشد — اینترنتت رو چک کن و دوباره امتحان کن.',
-    rollback: () => { state.englishSettings = before; },
-  }));
-  enSettingsQueue = run.catch(() => {});
-  lockEnglishSync(); // «اول انگلیسی» on the phone (ui-lock.js)
-  try{ await run; } finally { enSettingsPending--; }
-}
-// the time field keeps its focus while it's typed in: no repaint, the value is already on screen
-function setEnglishClassTime(d, time){
-  if(!/^\d{2}:\d{2}$/.test(time)) return;
-  saveEnglishSettings({ classTimes: { ...(englishSettings().classTimes || {}), [d]: time } }, { quiet:true });
-}
-function toggleEnglishClassDay(d){
-  const days = englishSettings().classDays;
-  saveEnglishSettings({ classDays: days.includes(d) ? days.filter(x => x !== d) : [...days, d].sort((a, b) => a - b) });
-}
-
-const EN_SUB_MINUTES = 10; // a ریز کار's planned minutes until it's edited or the real time is given
-function enNewChunkRow(hwId, title, position, createdAt){
-  return { id: uid(), homework_id: hwId, title, minutes: EN_SUB_MINUTES, day: dateKey(new Date()), position, created_at: createdAt };
-}
-function enAddNewSub(){
-  const input = document.getElementById('new-hw-sub');
-  const title = ((input && input.value) || '').trim();
-  if(!title) return;
-  state.newHomework.subs.push({ title, minutes:String(EN_SUB_MINUTES) });
-  if(input) input.value = '';
-  render();
-  focusEl('new-hw-sub');
-}
-function enRemoveNewSub(i){ state.newHomework.subs.splice(i, 1); render(); }
-/* «ثبت تکلیف». Only the text is needed. Several lines (and no ریز کار typed)
-   → «هر خط یه تکلیف جدا ثبت بشه؟» first (state.enSplitAsk); split = the answer. */
-async function addEnglishHomework(split, oneLine){
-  const nh = state.newHomework;
-  const quick = document.getElementById('en-quick-title'), full = document.getElementById('new-hw-title');
-  const title = (oneLine || (quick && quick.value) || (full && full.value) || nh.title || '').trim();
-  if(!title) return;
-  // a ریز کار still sitting in the input counts too
-  const pendingSub = ((document.getElementById('new-hw-sub') || {}).value || '').trim();
-  const subs = [...(nh.subs || []), ...(pendingSub ? [{ title:pendingSub, minutes:String(EN_SUB_MINUTES) }] : [])]
-    .map(s => ({ title:s.title.trim(), minutes:s.minutes })).filter(s => s.title);
-  const lines = title.split(/\n+/).map(l => l.trim()).filter(Boolean);
-  if(split === undefined && lines.length > 1 && !subs.length){
-    nh.title = title;
-    state.enSplitAsk = true;
-    render();
-    return;
-  }
-  state.enSplitAsk = false;
-  if(split && lines.length > 1){
-    // each line is its own homework with the same deadline and unit; every call puts its row on screen before it waits
-    const draft = { ...nh, subs:[], minutes:'' };
-    lines.forEach(line => { state.newHomework = { ...draft, title:line }; addEnglishHomework(false, line); });
-    return;
-  }
-  const mins = v => Math.min(120, Math.max(1, parseInt(v, 10) || EN_SUB_MINUTES));
-  const today = dateKey(new Date());
-  const upcoming = enNextClass(today);
-  const dueOn = nh.dueOn && nh.dueOn >= today ? nh.dueOn : (upcoming || enAddDays(today, 7));
-  const last = enLastClass();
-  const hw = {
-    id: uid(), title, unit: (nh.unit || '').trim(), dueOn,
-    assignedOn: last && daysUntil(last) >= -6 && last <= dueOn ? last : today,
-    createdAt: new Date().toISOString(),
-  };
-  const t0 = Date.now();
-  const parts = subs.length ? subs : [{ title:title.length > 90 ? title.slice(0, 89) + '…' : title, minutes:nh.minutes }];
-  const rows = parts.map((s, i) => ({ ...enNewChunkRow(hw.id, s.title, i, new Date(t0 + i).toISOString()), minutes:mins(s.minutes) }));
-  const ids = new Set(rows.map(r => r.id));
-  state.englishHomework.push(hw);
-  state.englishChunks.push(...rows.map(englishChunkFromRow));
-  const draftMinutes = nh.minutes;
-  state.newHomework = { title:'', unit:hw.unit, dueOn:'', minutes:'', subs:[] }; // the unit usually stays the same next time
-  state.enAddOpen = false;
-  render();
-  const saved = await persist(sb.from('english_homework').insert({
-    id:hw.id, title:hw.title, unit:hw.unit, assigned_on:hw.assignedOn, due_on:hw.dueOn, created_at:hw.createdAt,
-  }), {
-    message: 'تکلیف ذخیره نشد — اینترنتت رو چک کن و دوباره امتحان کن.',
-    rollback: () => {
-      state.englishHomework = state.englishHomework.filter(x => x.id !== hw.id);
-      state.englishChunks = state.englishChunks.filter(c => !ids.has(c.id));
-      Object.assign(state.newHomework, { title, subs, minutes:draftMinutes });
-    },
-  });
-  if(!saved) return;
-  await persist(sb.from('english_chunks').insert(rows), {
-    message: 'ریز کارهای تکلیف ذخیره نشدن — اینترنتت رو چک کن و دوباره امتحان کن.',
-    rollback: () => { state.englishChunks = state.englishChunks.filter(c => !ids.has(c.id)); },
-  });
-}
-async function toggleEnglishChunk(id){
-  const c = state.englishChunks.find(x => x.id === id);
-  if(!c) return;
-  const before = { done:c.done, doneAt:c.doneAt, actualMin:c.actualMin, difficulty:c.difficulty };
-  c.done = !c.done;
-  c.doneAt = c.done ? new Date().toISOString() : null;
-  // unticking takes the logged time and difficulty back with it
-  if(!c.done){ c.actualMin = null; c.difficulty = null; }
-  // same question a finished task gets; the planned minutes are the starting answer
-  if(c.done) state.taskCompletionModal = { chunkId:id, minutes:c.minutes };
-  render();
-  await persist(sb.from('english_chunks').update({ done:c.done, done_at:c.doneAt, actual_min:c.actualMin, difficulty:c.difficulty }).eq('id', id), {
-    rollback: () => { Object.assign(c, before); if(state.taskCompletionModal && state.taskCompletionModal.chunkId === id) state.taskCompletionModal = null; },
-  });
-}
-/* «برگردون به تکالیف فعال» on a finished homework: unticks the ریز کار ticked
-   last (the one most likely hit by mistake), which puts the homework back in
-   the open list; the rest stay done. */
-function reopenEnglishHomework(id){
-  const last = enChunksOf(id).filter(c => c.done).sort((a, b) => String(b.doneAt || '').localeCompare(String(a.doneAt || '')))[0];
-  if(last) toggleEnglishChunk(last.id);
-}
-async function confirmEnglishCompletion(m){
-  state.taskCompletionModal = null;
-  const c = state.englishChunks.find(x => x.id === m.chunkId);
-  if(!c || !c.done){ render(); return; }
-  const before = { actualMin:c.actualMin };
-  c.actualMin = m.minutes && m.minutes > 0 ? Math.min(600, m.minutes) : null;
-  render();
-  await persist(sb.from('english_chunks').update({ actual_min:c.actualMin }).eq('id', c.id), {
-    rollback: () => { Object.assign(c, before); },
-  });
-}
-/* ---------- انگلیسی: جدول عادت ---------- */
-const enAppDay = (ts = Date.now()) => dateKey(new Date(ts - EN_DAY_START_H * 3600_000));
-const enSatOf = key => enAddDays(key, -((enWeekday(key) + 1) % 7)); // the Saturday that starts key's week
-const enHabitGoal = level => EN_HABIT_GOALS[Math.min(level, EN_HABIT_GOALS.length - 1)];
-const enPracticeOf = day => (state.englishPractice || []).find(p => p.day === day);
-const enMinDone = day => { const p = enPracticeOf(day); return !!(p && p.spoke && p.listened); };
-const enDaySessions = day => (state.englishSessions || []).filter(x => x.day === day && x.endedAt && x.minutes > 0)
-  .sort((a, b) => String(a.endedAt).localeCompare(String(b.endedAt)));
-const enDayMinutes = day => enDaySessions(day).reduce((n, x) => n + x.minutes, 0);
-const enIsRestDay = day => enWeekday(day) === englishSettings().restDay;
-// done = the goal reached (sessions added up) · min = the minimum version · partial = some minutes, short of the goal
-function enDayStatus(day, goal){
-  if(enDayMinutes(day) >= goal) return 'done';
-  if(enMinDone(day)) return 'min';
-  if(enIsRestDay(day)) return 'rest';
-  return enDayMinutes(day) > 0 ? 'partial' : 'empty';
-}
-/* The table's weeks from day 1 to now: [{ sat, from, level, ask }]. A start
-   that isn't a Saturday gets a «هفتهٔ آشنایی» (level 0) until the next one.
-   ask = last week's result while its «برو بالا / همین بمونه» is unanswered
-   (meanwhile the level stays); only the current week's ask is shown — an
-   older unanswered one counts as «همین بمونه». */
-function enHabitWeeks(){
-  const s = englishSettings();
-  if(!s.habitStart) return [];
-  const today = enAppDay();
-  const firstSat = enWeekday(s.habitStart) === 6 ? s.habitStart : enAddDays(enSatOf(s.habitStart), 7);
-  const weeks = [];
-  if(s.habitStart < firstSat) weeks.push({ sat:enSatOf(s.habitStart), from:s.habitStart, level:0, ask:null });
-  for(let sat = firstSat; sat <= today; sat = enAddDays(sat, 7)){
-    const prev = weeks[weeks.length - 1];
-    let level = 1, ask = null;
-    if(prev && prev.level > 0){
-      level = prev.level;
-      if(prev.level <= EN_HABIT_LAST){
-        const r = enWeekResult(prev);
-        const step = r.done >= EN_HABIT_PASS ? 'up' : (s.habitSteps || {})[sat];
-        if(step === 'up') level++;
-        else if(!step) ask = r;
-      }
-    }
-    weeks.push({ sat, from:sat, level, ask });
-  }
-  return weeks;
-}
-// a week of the table, counted: practice days (rest day left out), done ones, how many by the minimum, minutes
-function enWeekResult(w){
-  const goal = enHabitGoal(w.level);
-  const r = { goal, days:0, done:0, min:0, minutes:0, goalMin:0 };
-  for(let i = 0; i < 7; i++){
-    const k = enAddDays(w.sat, i);
-    if(k < w.from) continue;
-    r.minutes += enDayMinutes(k);
-    if(enIsRestDay(k)) continue;
-    r.days++;
-    const st = enDayStatus(k, goal);
-    if(st === 'done' || st === 'min') r.done++;
-    if(st === 'min') r.min++;
-  }
-  r.goalMin = goal * r.days;
-  return r;
-}
-// where the table is today: { started, week, level, goal (today's minutes), finished }
-function enHabitNow(){
-  const weeks = enHabitWeeks();
-  const week = weeks[weeks.length - 1] || null;
-  const level = week ? week.level : 0;
-  return { started:!!week, week, weeks, level, goal:enHabitGoal(level), finished:level > EN_HABIT_LAST };
-}
-const enHabitName = level => level === 0 ? 'هفتهٔ آشنایی' : level > EN_HABIT_LAST ? 'جدول شش‌هفته‌ای تموم شد' : `هفتهٔ ${fd(level)} جدول عادت`;
-function enStartHabit(){
-  const before = englishSettings();
-  saveEnglishSettings({ habitStart:enAppDay(), habitSteps:{} });
-  showUndoToast('جدول عادت شروع شد', () => saveEnglishSettings({ habitStart:before.habitStart, habitSteps:before.habitSteps || {} }));
-}
-function enHabitStep(sat, step){
-  saveEnglishSettings({ habitSteps:{ ...(englishSettings().habitSteps || {}), [sat]:step } });
-}
-/* the two lines for the teacher, for the week starting `sat` (خلاصهٔ هفته) */
-function enWeekSummaryLines(sat){
-  const now = enHabitNow();
-  const w = now.weeks.find(x => x.sat === sat);
-  const r = enWeekResult(w || { sat, from:sat, level:0 });
-  let prevMin = 0;
-  for(let i = 1; i <= 7; i++) prevMin += enDayMinutes(enAddDays(sat, -i));
-  return [
-    `انگلیسی: ${fd(r.done)} از ${fd(r.days)} روز (${fd(r.min)} روزش نسخهٔ حداقل) — ${w ? enHabitName(w.level) : 'جدول عادت شروع نشده'}`,
-    `دقیقه‌ها: ${fd(r.minutes)} از هدف ${fd(r.goalMin)} — هفتهٔ پیش: ${fd(prevMin)}`,
-  ];
-}
-
-/* ---------- انگلیسی: جلسهٔ امروز ---------- */
-const enRunning = () => (state.englishSessions || []).find(x => x.source === 'timer' && !x.endedAt);
-const enDeadline = x => Date.parse(x.startedAt) + x.targetMin * 60_000;
-function enTimerLeft(x){
-  const left = Math.max(0, Math.ceil((enDeadline(x) - Date.now()) / 1000));
-  return fd(`${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
-}
-let enTick = null;
-// one ticking clock while a timer runs; only the digits change each second (a full repaint would fight with typing)
-function enTimerSync(){
-  const x = enRunning();
-  if(x && Date.now() >= enDeadline(x)){ enFinishSession(x, true); return; }
-  if(x && !enTick) enTick = setInterval(() => {
-    const cur = enRunning();
-    if(!cur){ clearInterval(enTick); enTick = null; return; }
-    if(Date.now() >= enDeadline(cur)){ enFinishSession(cur, true); return; }
-    document.querySelectorAll('[data-en-clock]').forEach(el => { el.textContent = enTimerLeft(cur); });
-  }, 1000);
-  if(!x && enTick){ clearInterval(enTick); enTick = null; }
-}
-document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') enTimerSync(); });
-// today's goal for the timer: what's left of it, or the whole goal once it's reached (or nothing is done yet);
-// never less than what the phone's «اول انگلیسی» still waits for (it counts only its own timer: ui-lock.js)
-function enTimerTarget(){
-  const goal = enHabitNow().goal, done = enDayMinutes(enAppDay());
-  return Math.max(done > 0 && done < goal ? goal - done : goal, lockEnglishLeft());
-}
-async function enStartSession(){
-  if(enRunning()) return;
-  const x = { id:uid(), day:enAppDay(), source:'timer', startedAt:new Date().toISOString(), targetMin:Math.min(180, enTimerTarget()),
-    endedAt:null, minutes:null, completed:false, recalled:false, createdAt:new Date().toISOString() };
-  state.englishSessions.push(x);
-  state.enManualOpen = false;
-  render();
-  enTimerSync();
-  lockEnglishRun('start', x.targetMin);
-  await persist(sb.from('english_sessions').insert({ id:x.id, day:x.day, source:'timer', started_at:x.startedAt, target_min:x.targetMin, created_at:x.createdAt }), {
-    message: 'جلسه شروع نشد — اینترنتت رو چک کن و دوباره بزن.',
-    rollback: () => { state.englishSessions = state.englishSessions.filter(y => y.id !== x.id); enTimerSync(); lockEnglishRun('stop'); },
-  });
-}
-/* full = the time ran out; otherwise «توقف». Whoever closes the row first
-   (this tab or send-push's every-minute run) rings «جلسه تموم شد.» — the
-   update only goes through while ended_at is still empty. */
-async function enFinishSession(x, full){
-  if(!x || x.endedAt) return;
-  if(!full) lockEnglishRun('stop'); // the phone ends its own when the time is up
-  const end = full ? enDeadline(x) : Math.min(Date.now(), enDeadline(x));
-  const minutes = full ? x.targetMin : Math.floor((end - Date.parse(x.startedAt)) / 60_000);
-  if(!full && minutes < 1){ // under a minute: nothing to keep
-    state.englishSessions = state.englishSessions.filter(y => y.id !== x.id);
-    enTimerSync();
-    render();
-    showInfoToast('جلسه ثبت نشد — زیر یه دقیقه بود', { icon:'hourglass-half', tone:'muted', label:'جلسهٔ انگلیسی' });
-    const { error } = await sb.from('english_sessions').delete().eq('id', x.id).is('ended_at', null);
-    if(error) writeFailed('english session cancel', error);
-    return;
-  }
-  Object.assign(x, { endedAt:new Date(end).toISOString(), minutes, completed:!!full });
-  enTimerSync();
-  render();
-  const { data, error } = await sb.from('english_sessions').update({ ended_at:x.endedAt, minutes, completed:x.completed })
-    .eq('id', x.id).is('ended_at', null).select('id');
-  if(error){ writeFailed('english session finish', error); return; }
-  if(full && data && data.length) enRingDone(minutes);
-}
-function enRingDone(minutes){
-  // the TV's big timer says so itself (renderTvTimer)
-  if(!(IN_TV_APP && state.tvView === 'timer')) showInfoToast(`جلسه تموم شد — ${fd(minutes)} دقیقه انگلیسی ثبت شد`, { icon:'check', tone:'ok', label:'جلسهٔ انگلیسی' });
-  try{
-    if('Notification' in window && Notification.permission === 'granted' && navigator.serviceWorker){
-      navigator.serviceWorker.ready.then(reg => reg.showNotification('‫جلسه تموم شد.‬', {
-        body:`‫${fd(minutes)} دقیقه انگلیسی ثبت شد.‬`, tag:'medar-english-timer', dir:'rtl', lang:'fa',
-        icon:'./icon-192.png', badge:'./icon-192.png', data:{ view:'english' },
-      })).catch(() => {});
-    }
-  }catch(_e){}
-}
-async function enAddManual(){
-  const input = document.getElementById('en-manual-min');
-  const minutes = parseInt(toEnDigits(String((input && input.value) || '')), 10);
-  if(!(minutes >= 1 && minutes <= EN_MANUAL_MAX)){ showInfoToast(`یه عدد بین ${fd(1)} تا ${fd(EN_MANUAL_MAX)} بنویس`); return; }
-  const now = new Date().toISOString();
-  const x = { id:uid(), day:enAppDay(), source:'manual', startedAt:null, targetMin:null, endedAt:now, minutes, completed:false, recalled:false, createdAt:now };
-  state.englishSessions.push(x);
-  state.enManualOpen = false;
-  render();
-  await persist(sb.from('english_sessions').insert({ id:x.id, day:x.day, source:'manual', ended_at:now, minutes, created_at:now }), {
-    message: 'دقیقه‌ها ثبت نشد — اینترنتت رو چک کن و دوباره امتحان کن.',
-    rollback: () => { state.englishSessions = state.englishSessions.filter(y => y.id !== x.id); },
-  });
-}
-// «چیزی که امروز یاد گرفتم رو بلند به انگلیسی گفتم» — on today's last timer session
-async function enToggleRecalled(id){
-  const x = state.englishSessions.find(y => y.id === id);
-  if(!x) return;
-  x.recalled = !x.recalled;
-  render();
-  await persist(sb.from('english_sessions').update({ recalled:x.recalled }).eq('id', id), {
-    rollback: () => { x.recalled = !x.recalled; },
-  });
-}
-const pendingEnSessionDeletes = {};
-function enDeleteSession(id){
-  const idx = state.englishSessions.findIndex(x => x.id === id);
-  if(idx === -1) return;
-  const [removed] = state.englishSessions.splice(idx, 1);
-  showUndoToast(`${fd(removed.minutes)} دقیقه حذف شد`, () => {
-    clearTimeout(pendingEnSessionDeletes[id]);
-    delete pendingEnSessionDeletes[id];
-    state.englishSessions.splice(idx, 0, removed);
-  });
-  deferDelete(pendingEnSessionDeletes, id, async () => {
-    delete pendingEnSessionDeletes[id];
-    const { error } = await sb.from('english_sessions').delete().eq('id', id);
-    if(error) writeFailed('enDeleteSession', error);
-  });
-}
-/* «روز بد: نسخهٔ حداقل» — two ticks on today's english_practice row; both = the day counts.
-   Unticking both removes the row. */
-async function enToggleMinPart(part){
-  const day = enAppDay();
-  const had = enPracticeOf(day);
-  const before = had ? { ...had } : null;
-  const row = had || { day, createdAt:new Date().toISOString(), spoke:false, listened:false };
-  row[part] = !row[part];
-  if(!had) state.englishPractice.push(row);
-  const empty = !row.spoke && !row.listened;
-  if(empty) state.englishPractice = state.englishPractice.filter(p => p !== row);
-  render();
-  const undo = () => {
-    state.englishPractice = state.englishPractice.filter(p => p.day !== day);
-    if(before) state.englishPractice.push(before);
-  };
-  await persist(empty
-    ? sb.from('english_practice').delete().eq('day', day)
-    : sb.from('english_practice').upsert({ day, spoke:row.spoke, listened:row.listened, created_at:row.createdAt }, { onConflict:'user_id,day' }), {
-    rollback: undo,
-  });
-}
-/* «کجا گیر کرد؟» — every practice day of the table before today with nothing
-   logged and no reason yet, newest first. All of them, not only yesterday: a
-   day the app wasn't opened on would otherwise stay blank for good. A row
-   without a reason is still asked (the old banner's ✕ left those); «دلیلش یادم نیست» is the answer that ends a day,
-   kept as other + that note. They're asked in one sheet (renderEnMissAsk),
-   which opens by itself once an app day and from «جلسهٔ امروز» any time;
-   closing it writes nothing. */
-const EN_MISS_UNKNOWN = 'دلیلش یادم نیست';
-const EN_MISS_ASKED_KEY = 'medar-english-miss-asked'; // the app day the sheet last opened on
-function enMissedDays(){
-  const s = englishSettings();
-  if(!s.habitStart) return [];
-  const out = [];
-  const seen = new Set();
-  (state.englishSessions || []).forEach(x => { if(!x.endedAt || x.minutes > 0) seen.add(x.day); }); // a timer still running counts
-  (state.englishPractice || []).forEach(p => seen.add(p.day));
-  (state.englishChunks || []).forEach(c => { if(c.done && c.doneAt) seen.add(enAppDay(Date.parse(c.doneAt))); });
-  (state.englishMisses || []).forEach(m => { if(m.reason) seen.add(m.day); });
-  for(let k = enAddDays(enAppDay(), -1); k >= s.habitStart; k = enAddDays(k, -1))
-    if(!seen.has(k) && !enIsRestDay(k)) out.push(k);
-  return out;
-}
-function enOpenMissAsk(){
-  state.enMissAsk = { all:false, other:false, last:null };
-  try{ localStorage.setItem(EN_MISS_ASKED_KEY, enAppDay()); }catch(_e){}
-  render();
-}
-function enCloseMissAsk(){
-  const last = state.enMissAsk && state.enMissAsk.last;
-  state.enMissAsk = null;
-  if(last) showUndoToast(last.text, last.undo); else render();
-}
-const enMissAskedToday = () => { try{ return localStorage.getItem(EN_MISS_ASKED_KEY) === enAppDay(); }catch(_e){ return false; } };
-// when the app is opened: only over the server's data (the day may have been logged on the other device), and never on top of something else
-function enMaybeAskMisses(){
-  if(!appStarted || !dataLoaded || usingLocalCopy || !englishTableReady || document.hidden) return;
-  if(IN_TV_APP || IN_WIDGET_APP || state.view === 'lock' || state.enMissAsk || enRunning()) return;
-  if(vaultHides('english_misses')) return; // locked on this device: a note couldn't be saved; the device with the key asks
-  if(enMissAskedToday() || !enMissedDays().length) return;
-  if(preservedFieldFocused() || state.taskEditor || document.querySelector('#app .modal-overlay')) return;
-  enOpenMissAsk();
-}
-// a PWA stays open for days: coming back to it is opening it, and loadAll() asks once the fresh data is in
-document.addEventListener('visibilitychange', () => {
-  if(document.hidden || !appBooted || !dataLoaded || IN_TV_APP || IN_WIDGET_APP) return;
-  if(!enMissAskedToday() && enMissedDays().length) loadAll();
-});
-// an answer and its undo go out one after the other, or a quick undo could reach the server first
-let enMissQueue = Promise.resolve();
-function enMissWrite(run){
-  enMissQueue = enMissQueue.then(run).catch(e => console.error('english misses write', e));
-  return enMissQueue;
-}
-function enSetMisses(days, rows){
-  state.englishMisses = [...(state.englishMisses || []).filter(m => !days.includes(m.day)), ...rows];
-}
-function enAnswerMiss(day, reason){
-  const ask = state.enMissAsk;
-  if(!ask) return;
-  const pending = enMissedDays();
-  if(!pending.includes(day)) return render();
-  let note = '';
-  if(reason === 'other'){
-    note = ((document.getElementById('en-miss-note') || {}).value || '').trim();
-    if(!note){ ask.other = true; render(); focusEl('en-miss-note'); return; }
-  } else if(reason === 'unknown'){ reason = 'other'; note = EN_MISS_UNKNOWN; }
-  const days = ask.all ? pending : [day];
-  const before = (state.englishMisses || []).filter(m => days.includes(m.day));
-  enSetMisses(days, days.map(d => ({ day:d, reason, note })));
-  const undo = () => enUndoMisses(days, before);
-  const what = note || EN_MISS_REASONS.find(([id]) => id === reason)[1];
-  Object.assign(ask, { all:false, other:false,
-    last:{ text:`${days.length > 1 ? `${fd(days.length)} روز` : enMissDayName(day)} · ${what}`, undo } });
-  if(days.length === pending.length) enCloseMissAsk(); else render();
-  enMissWrite(() => persist(sb.from('english_misses').upsert(days.map(d => ({ day:d, reason, note:note || null })), { onConflict:'user_id,day' }), {
-    rollback: () => { enSetMisses(days, before); if(state.enMissAsk) state.enMissAsk.last = null; if(state.undoToast && state.undoToast.undo === undo) state.undoToast = null; },
-  }));
-}
-function enUndoMisses(days, before){
-  enSetMisses(days, before);
-  if(state.enMissAsk) state.enMissAsk.last = null;
-  render();
-  const had = before.map(m => m.day), fresh = days.filter(d => !had.includes(d));
-  enMissWrite(async () => {
-    if(fresh.length){
-      const { error } = await sb.from('english_misses').delete().in('day', fresh);
-      if(error) return writeFailed('english misses undo', error);
-    }
-    if(before.length){
-      const { error } = await sb.from('english_misses').upsert(before.map(m => ({ day:m.day, reason:m.reason, note:m.note || null })), { onConflict:'user_id,day' });
-      if(error) writeFailed('english misses undo', error);
-    }
-  });
-}
-function enUndoLastMiss(){
-  const last = state.enMissAsk && state.enMissAsk.last;
-  if(last) last.undo();
-}
-
-/* ---------- انگلیسی: عقب‌افتاده‌ها ---------- */
-const EN_OVERDUE_DAYS = 7;
-// «انجام دادم»: every open ریز کار ticked at once (no time question)
-async function enFinishHomework(id){
-  const open = enChunksOf(id).filter(c => !c.done);
-  if(!open.length) return;
-  const now = new Date().toISOString();
-  open.forEach(c => { c.done = true; c.doneAt = now; });
-  const reopen = () => open.forEach(c => { c.done = false; c.doneAt = null; });
-  render();
-  const ok = await persist(sb.from('english_chunks').update({ done:true, done_at:now }).in('id', open.map(c => c.id)), { rollback: reopen });
-  if(ok) showUndoToast('تکلیف انجام‌شده خورد', async () => {
-    reopen();
-    const { error } = await sb.from('english_chunks').update({ done:false, done_at:null }).in('id', open.map(c => c.id));
-    if(error) writeFailed('enFinishHomework undo', error);
-  });
-}
-// «کنار بذار»: off the list, kept with the done ones as «کنار گذاشته»
-async function enShelveHomework(id, shelve = true){
-  const h = (state.englishHomework || []).find(x => x.id === id);
-  if(!h) return;
-  const before = h.shelvedAt;
-  h.shelvedAt = shelve ? new Date().toISOString() : null;
-  render();
-  const ok = await persist(sb.from('english_homework').update({ shelved_at:h.shelvedAt }).eq('id', id), { rollback: () => { h.shelvedAt = before; } });
-  if(ok && shelve) showUndoToast('تکلیف کنار گذاشته شد', () => enShelveHomework(id, false));
-}
-
-/* «ویرایش تکلیف»: the homework's own line, unit and deadline, plus its
-   ریز کارها — renamed, re-timed, added or removed. Nothing is written until «ذخیره». */
-function openEnglishHwEditor(id){
-  const h = state.englishHomework.find(x => x.id === id);
-  if(!h) return;
-  state.enHwEditor = {
-    hwId:h.id, title:h.title, unit:h.unit, dueOn:h.dueOn,
-    chunks: enChunksOf(id).map(c => ({ id:c.id, title:c.title, minutes:String(c.minutes), done:c.done })),
-    removed: [],
-  };
-  render();
-}
-function enEditorAddSub(){
-  const input = document.getElementById('en-editor-sub');
-  const title = ((input && input.value) || '').trim();
-  if(!title || !state.enHwEditor) return;
-  state.enHwEditor.chunks.push({ id:uid(), title, minutes:String(EN_SUB_MINUTES), done:false, isNew:true });
-  render();
-  focusEl('en-editor-sub');
-}
-function enEditorRemoveSub(i){
-  const ed = state.enHwEditor;
-  const [removed] = ed.chunks.splice(i, 1);
-  if(!removed) return;
-  if(!removed.isNew) ed.removed.push(removed.id);
-  showUndoToast(`ریزکار «${removed.title}» حذف شد`, () => {
-    if(state.enHwEditor !== ed) return;
-    ed.chunks.splice(i, 0, removed);
-    ed.removed = ed.removed.filter(x => x !== removed.id);
-  });
-  render();
-}
-function closeEnglishHwEditor(){ state.enHwEditor = null; render(); }
-async function confirmEnglishHwEditor(){
-  const ed = state.enHwEditor;
-  if(!ed || !ed.title.trim()) return;
-  state.enHwEditor = null;
-  const h = state.englishHomework.find(x => x.id === ed.hwId);
-  if(!h){ render(); return; }
-  const before = { title:h.title, unit:h.unit, dueOn:h.dueOn };
-  Object.assign(h, { title:ed.title.trim(), unit:ed.unit.trim(), dueOn:ed.dueOn });
-  const edits = ed.chunks.filter(e => !e.isNew).map(e => {
-    const c = state.englishChunks.find(x => x.id === e.id);
-    if(!c) return null;
-    const title = e.title.trim() || c.title;
-    const minutes = Math.min(120, Math.max(1, parseInt(e.minutes, 10) || c.minutes));
-    return title === c.title && minutes === c.minutes ? null : { c, title, minutes, before:{ title:c.title, minutes:c.minutes } };
-  }).filter(Boolean);
-  edits.forEach(x => Object.assign(x.c, { title:x.title, minutes:x.minutes }));
-  const base = Math.max(-1, ...enChunksOf(h.id).map(c => c.position)) + 1, t0 = Date.now();
-  const added = ed.chunks.filter(e => e.isNew).map((e, i) => ({ ...enNewChunkRow(h.id, e.title.trim() || 'ریز کار', base + i, new Date(t0 + i).toISOString()),
-    minutes: Math.min(120, Math.max(1, parseInt(e.minutes, 10) || EN_SUB_MINUTES)) }));
-  const addedIds = new Set(added.map(r => r.id));
-  state.englishChunks.push(...added.map(englishChunkFromRow));
-  const removedChunks = state.englishChunks.filter(c => ed.removed.includes(c.id));
-  state.englishChunks = state.englishChunks.filter(c => !ed.removed.includes(c.id));
-  render();
-  const hwChanged = before.title !== h.title || before.unit !== h.unit || before.dueOn !== h.dueOn;
-  await Promise.all([
-    hwChanged && persist(sb.from('english_homework').update({ title:h.title, unit:h.unit, due_on:h.dueOn }).eq('id', h.id), {
-      message: 'تغییرات تکلیف ذخیره نشد — اینترنتت رو چک کن و دوباره امتحان کن.',
-      rollback: () => { Object.assign(h, before); },
-    }),
-    ...edits.map(x => persist(sb.from('english_chunks').update({ title:x.title, minutes:x.minutes }).eq('id', x.c.id), {
-      message: 'تغییرات تکه‌ها ذخیره نشد — اینترنتت رو چک کن و دوباره امتحان کن.',
-      rollback: () => { Object.assign(x.c, x.before); },
-    })),
-    added.length && persist(sb.from('english_chunks').insert(added), {
-      message: 'ریز کارهای جدید ذخیره نشدن — اینترنتت رو چک کن و دوباره امتحان کن.',
-      rollback: () => { state.englishChunks = state.englishChunks.filter(c => !addedIds.has(c.id)); },
-    }),
-    removedChunks.length && persist(sb.from('english_chunks').delete().in('id', removedChunks.map(c => c.id)), {
-      message: 'ریز کارهای حذف‌شده پاک نشدن — اینترنتت رو چک کن و دوباره امتحان کن.',
-      rollback: () => { state.englishChunks.push(...removedChunks); },
-    }),
-  ]);
-}
-const pendingEnglishDeleteTimers = {}; // homework / chunk id -> timeoutId, while the undo window is open
-function deleteEnglishHomework(id){
-  const idx = state.englishHomework.findIndex(x => x.id === id);
-  if(idx === -1) return;
-  const [removed] = state.englishHomework.splice(idx, 1);
-  const chunks = enChunksOf(id);
-  state.englishChunks = state.englishChunks.filter(c => c.homeworkId !== id);
-  showUndoToast('تکلیف حذف شد', () => {
-    clearTimeout(pendingEnglishDeleteTimers[id]);
-    delete pendingEnglishDeleteTimers[id];
-    state.englishHomework.splice(idx, 0, removed);
-    state.englishChunks.push(...chunks);
-  });
-  deferDelete(pendingEnglishDeleteTimers, id, async () => {
-    delete pendingEnglishDeleteTimers[id];
-    const { error } = await sb.from('english_homework').delete().eq('id', id); // its chunks go with it (on delete cascade)
-    if(error) writeFailed('deleteEnglishHomework', error);
-  });
-}
-function deleteEnglishChunk(id){
-  const idx = state.englishChunks.findIndex(x => x.id === id);
-  if(idx === -1) return;
-  const [removed] = state.englishChunks.splice(idx, 1);
-  showUndoToast(`ریزکار «${removed.title}» حذف شد`, () => {
-    clearTimeout(pendingEnglishDeleteTimers[id]);
-    delete pendingEnglishDeleteTimers[id];
-    state.englishChunks.splice(idx, 0, removed);
-  });
-  deferDelete(pendingEnglishDeleteTimers, id, async () => {
-    delete pendingEnglishDeleteTimers[id];
-    const { error } = await sb.from('english_chunks').delete().eq('id', id);
-    if(error) writeFailed('deleteEnglishChunk', error);
-  });
-}
-
-
 /* ---------- امروز: folds ----------
    A fold is a card reduced to one line (title + what's inside), opened with a
    tap. Which ones are open is remembered on the device. An urgent fold starts
@@ -5032,8 +4174,6 @@ function toggleTodayFold(id, urgent){
 
 
 /* ---------- streak (Duolingo-style: consecutive days with >=1 task completed on that task's own date) ----------
-   English counts too: each ریز کار ticked off, each practice session and the
-   minimum version (both ticks) is one more thing done that day (see enPracticedDays).
    Streak freezes are derived from history rather than stored, so every device
    agrees and nothing can drift: replay each day from the first completion. Every
    STREAK_FREEZE_EVERY active days earns one freeze (holding at most
@@ -5053,10 +4193,6 @@ function computeStreak(){
     const completedKey = t.completedAt ? dateKey(new Date(t.completedAt)) : t.date;
     if(completedKey) doneCounts.set(completedKey, (doneCounts.get(completedKey) || 0) + 1);
   });
-  const bump = key => doneCounts.set(key, (doneCounts.get(key) || 0) + 1);
-  (state.englishPractice || []).forEach(p => { if(p.spoke && p.listened) bump(p.day); });
-  (state.englishChunks || []).forEach(c => { if(c.done && c.doneAt) bump(dateKey(new Date(c.doneAt))); });
-  (state.englishSessions || []).forEach(x => { if(x.endedAt && x.minutes > 0) bump(x.day); });
 
   const todayKey = dateKey(new Date());
   const atRisk = !doneCounts.has(todayKey);
@@ -5115,7 +4251,7 @@ function resetArchiveFilters(){ state.archiveFilters = { search:'', tagIds:[], d
 function setView(v){
   if(v === 'reminders') v = 'tasks';
   if(v === 'brief') v = 'today'; // its page is gone, «سررسیدها» is on امروز: an old notification or saved link
-  if(v === 'ai-reports') v = 'today'; // مرور هفته is gone: an old link or notification lands on امروز
+  if(v === 'ai-reports' || v === 'english') v = 'today'; // gone sections: an old link or notification lands on امروز
   if(v === 'settings' && state.view !== 'settings') Object.assign(state, { settingsGroup:null, settingsOpen:null, timeDlg:null, reportOpen:false }); // settings opens on its list (phone) / first tab (desktop)
   if(v !== tabNow() && !viewGoingBack){
     viewHistory.push(tabNow());
@@ -5404,8 +4540,6 @@ const BACKUP_TABLE_LABELS = {
   reminders:'یادآورها', subscriptions:'اشتراک‌ها', purchases:'خریدها',
   tag_goals:'اهداف هفتگی', mother_care:'تنظیمات مادر', mother_care_items:'ملاحظه‌های مادر',
   home_repairs:'تعمیرات خونه', home_repair_parts:'قطعه‌های تعمیر', home_maintenance:'نگهداری دوره‌ای خونه',
-  english_settings:'تنظیمات انگلیسی', english_homework:'تکلیف‌های انگلیسی', english_chunks:'ریز کارهای تکلیف انگلیسی', english_practice:'نسخهٔ حداقل انگلیسی',
-  english_sessions:'جلسه‌های تمرین انگلیسی', english_misses:'جواب‌های «دیروز کجا گیر کرد؟»',
   tv_settings:'تنظیمات تلویزیون',
   streak_settings:'تنظیمات زنجیره', notify_prefs:'تنظیمات اعلان‌ها',
   tools:'ابزارها', tool_entries:'ثبت‌های ابزارها',
@@ -5537,7 +4671,6 @@ function currentBackupCounts(){
     tag_goals: n(state.tagGoals),
     mother_care: state.motherSettings ? 1 : 0, mother_care_items: n(state.motherItems),
     home_repairs: n(state.homeRepairs), home_repair_parts: n(state.homeParts), home_maintenance: n(state.homeMaint),
-    english_settings: state.englishSettings ? 1 : 0, english_homework: n(state.englishHomework), english_chunks: n(state.englishChunks), english_practice: n(state.englishPractice), english_sessions: n(state.englishSessions), english_misses: n(state.englishMisses),
     tv_settings: state.tvSettings ? 1 : 0,
     streak_settings: state.streakSettings ? 1 : 0, notify_prefs: state.notifyPrefs ? 1 : 0,
     tools: n(state.tools), tool_entries: n(state.toolEntries),
@@ -5612,7 +4745,7 @@ async function bootApp(){
   }
   const askedView = params.get('view');
   const byVoice = askedView === 'voice-task'; // the phone widget's microphone (ui-voice.js)
-  if(askedView){ state.view = byVoice || askedView === 'ai-reports' ? 'today' : askedView; history.replaceState(null, '', location.pathname); }
+  if(askedView){ state.view = byVoice || askedView === 'ai-reports' || askedView === 'english' ? 'today' : askedView; history.replaceState(null, '', location.pathname); }
   if(askedView === 'settings') state.settingsGroup = params.get('group'); // back from oauth-consent.html
   startApp();
   loadAll();

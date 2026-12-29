@@ -1,9 +1,9 @@
 /* ---------- «اعلان و زنگ» (تنظیمات) ----------
    Everything that rings, on one page: what comes today, what came, and for each its hour, days, sound and switch.
    notify_prefs (sql/notify.sql) keeps only the switches, days and sounds, the morning's hour and «امروز ساکت»; the
-   other hours stay with their owners (streakSettings, englishSettings, a tool's cfg), so a section's own page and this
+   other hours stay with their owners (streakSettings, a tool's cfg), so a section's own page and this
    one can't disagree. The server asks the same rule before it sends: send-push/notify-prefs.ts — keep the two in step.
-   Kinds: morning, sub, task, streak_warn, en_practice, en_after, en_eve, en_timer, tool:<id>, and the phone's own
+   Kinds: morning, sub, task, streak_warn, tool:<id>, and the phone's own
    alarms ring / ring2 (ring2's switch is streakSettings.ring2). «مادر» is a line of the morning (motherSettings.push). */
 const NOTIFY_DEFAULT = { morningAt:'08:00', items:{}, quietOn:null };
 const notifyPrefs = () => state.notifyPrefs || NOTIFY_DEFAULT;
@@ -14,7 +14,7 @@ const notifyOn = kind => kind === 'ring2' ? !!streakSettings().ring2 : kind === 
 function notifyAllowed(kind, day){
   const it = notifyItem(kind);
   if(!notifyOn(kind)) return false;
-  if(notifyPrefs().quietOn === day && kind !== 'task' && kind !== 'en_timer') return false;
+  if(notifyPrefs().quietOn === day && kind !== 'task') return false;
   return !Array.isArray(it.days) || it.days.includes(new Date(day + 'T00:00:00').getDay());
 }
 let notifyQueue = Promise.resolve(), notifyPending = 0;
@@ -59,7 +59,7 @@ const toggleNotifyQuiet = () => saveNotifyPrefs({ quietOn: notifyQuiet() ? null 
 /* ---------- the rows ----------
    hours: [[HH:MM, TIME_FIELDS key or a tool's onclick]]; fixed: its hour and days are set elsewhere, only the switch is here */
 function notifyKinds(){
-  const s = streakSettings(), en = englishSettings(), out = [];
+  const s = streakSettings(), out = [];
   const add = (group, kind, name, icon, o = {}) => out.push({ group, kind, name, icon, sub:'', hours:[], ...o });
   add('صبح', 'morning', 'خلاصهٔ صبح', 'sun', { hours:[[notifyPrefs().morningAt, 'morningAt']] });
   if((state.motherItems || []).length && !vaultHides('mother_care_items')) add('صبح', 'mother', 'مادر', 'heart', { sub:'یه خط توی خلاصهٔ صبح', fixed:true });
@@ -70,14 +70,6 @@ function notifyKinds(){
       sub: t.cfg.mode === 'list' ? 'روزی که نوبتشه' : ticks.length ? 'اگه تیک نزده باشی' : 'اگه ثبت نکرده باشی',
       hours: t.cfg.remind ? [[t.cfg.remind, '']] : ticks.map(f => [f.remind, f.id]).sort((a, b) => a[0].localeCompare(b[0])) });
   });
-  if(state.englishSettings){
-    add('انگلیسی', 'en_practice', 'وقت تمرین', 'language', { sub:`اگه تمرین نکرده باشی، جز ${WEEKDAYS_FA[en.restDay]}`, hours:[[en.practiceTime, 'practiceTime']] });
-    if(en.classDays.length){
-      add('انگلیسی', 'en_after', 'تکلیف بعد از کلاس', 'language', { sub:'اگه هنوز ثبتش نکرده باشی', fixed:true });
-      add('انگلیسی', 'en_eve', 'شب قبل از کلاس', 'language', { sub:'اگه ریز کار مونده باشه', hours:[[notifyItem('en_eve').at || '21:00', 'eveTime']], noDays:true });
-    }
-    add('انگلیسی', 'en_timer', 'پایان جلسه', 'language', { sub:'وقتی تایمر تموم شد', fixed:true });
-  }
   add('زنجیره', 'streak_warn', 'هشدار زنجیره', 'fire', { sub:'اگه کاری تموم نکرده باشی', hours:[[s.warnTime, 'warnTime']] });
   add('زنجیره', 'ring', 'زنگ زنجیره', 'bell', { sub:'روی اپ گوشی، مثل ساعت زنگ‌دار', hours:[[s.ringTime, 'ringTime']], ring:true, alarm:true });
   add('زنجیره', 'ring2', 'زنگ دوم', 'bell', { hours:[[s.ring2Time, 'ring2Time']], ring:true, alarm:true });
@@ -86,7 +78,7 @@ function notifyKinds(){
   return out;
 }
 /* what is still to come today, soonest first: [{ at:'HH:MM', kind, name, icon, sub, ring, quiet }]. Only what would
-   really go out as things are now: a ticked tool, a practised English or a kept chain has nothing left to say. */
+   really go out as things are now: a ticked tool or a kept chain has nothing left to say. */
 function notifyToday(){
   const now = new Date(), today = dateKey(now), hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   const quiet = notifyQuiet(), kinds = new Map(notifyKinds().map(k => [k.kind, k])), out = [];
@@ -108,15 +100,6 @@ function notifyToday(){
       if(waits) put(k.kind, at);
     });
   });
-  if(state.englishSettings){
-    const en = englishSettings(), open = (state.englishChunks || []).some(c => !c.done && !enShelvedIds().has(c.homeworkId));
-    if(!['done', 'min', 'rest'].includes(enDayStatus(enAppDay(), enHabitNow().goal))) put('en_practice', en.practiceTime);
-    if(enIsClassDay(today)){
-      const end = Math.min(enMinutesOf(enClassTime(enWeekday(today))) + en.classMinutes, 23 * 60 + 50);
-      put('en_after', `${String(Math.floor(end / 60)).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`);
-    }
-    if(open && enIsClassDay(enAddDays(today, 1))) put('en_eve', notifyItem('en_eve').at || '21:00');
-  }
   const sk = computeStreak();
   if(sk.streak && sk.atRisk){ const s = streakSettings(); put('streak_warn', s.warnTime); put('ring', s.ringTime); put('ring2', s.ring2Time); }
   // a task's reminder rings in the Android app
@@ -149,8 +132,6 @@ function notifyJump(kind){
 /* ---------- drawing ---------- */
 Object.assign(TIME_FIELDS, {
   morningAt:['خلاصهٔ صبح', () => notifyPrefs().morningAt, v => saveNotifyPrefs({ morningAt:v })],
-  practiceTime:['وقت تمرین', () => englishSettings().practiceTime, v => saveEnglishSettings({ practiceTime:v })],
-  eveTime:['شب قبل از کلاس', () => notifyItem('en_eve').at || '21:00', v => notifySet('en_eve', { at:v })],
 });
 // a tool's hour: fid is the tick it is for, '' for the whole tool
 function notifyToolTime(id, fid){
@@ -175,8 +156,8 @@ function notifyRow(k){
   const body = !open ? '' : `<div class="set-body space-y-4">
       <div class="flex items-center justify-between gap-3"><span class="nt-lab">ساعت</span><span class="flex gap-2 flex-wrap">${k.hours.map(([at, f]) => k.tool
         ? `<button type="button" onclick="notifyToolTime('${k.tool.id}', '${f}')" class="set-pill">${timeFa(at)}</button>` : timeBtn(f)).join('')}</span></div>
-      ${k.noDays ? '' : `<div class="nt-days">${WEEKDAY_DISPLAY_ORDER.map(d => { const yes = (notifyItem(k.kind).days || WEEKDAY_DISPLAY_ORDER).includes(d);
-        return `<button type="button" onclick="notifyDay('${k.kind}', ${d})" aria-label="${WEEKDAYS_FA[d]}" aria-pressed="${yes}" class="set-cell ${yes ? 'is-on' : ''}">${WEEKDAYS_FA[d][0]}</button>`; }).join('')}</div>`}
+      <div class="nt-days">${WEEKDAY_DISPLAY_ORDER.map(d => { const yes = (notifyItem(k.kind).days || WEEKDAY_DISPLAY_ORDER).includes(d);
+        return `<button type="button" onclick="notifyDay('${k.kind}', ${d})" aria-label="${WEEKDAYS_FA[d]}" aria-pressed="${yes}" class="set-cell ${yes ? 'is-on' : ''}">${WEEKDAYS_FA[d][0]}</button>`; }).join('')}</div>
       ${k.alarm ? '' : segmented([['on', 'باصدا'], ['off', 'بی‌صدا'], ...(k.tool ? [['ring', 'زنگ']] : [])], sound, v => `notifySound('${k.kind}', '${v}')`)}
     </div>`;
   return `<div class="set-item" id="nt-${k.kind}">

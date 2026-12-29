@@ -1,7 +1,7 @@
 -- «اعلان و زنگ» در تنظیمات: which notifications come, on which days, with a sound or not.
 -- notify_prefs: one row per account, no row = everything on. items = { kind: { off, days:[0=یکشنبه…6], silent, at } }, only
 -- what differs from the default; kinds: send-push/notify-prefs.ts and notify.js. The hours stay where they were
--- (streak_settings, english_settings.practice_time, tools); here only the morning's (morning_at) and the evening before
+-- (streak_settings, tools); here only the morning's (morning_at) and the evening before
 -- class (items.en_eve.at). quiet_on = «امروز ساکت»: that day only task reminders come. morning_day = send-push's own
 -- mark: the day the morning summary was last dealt with.
 -- notify_log: «چی اومد» — which kind was sent and when, never its text. send-push writes it and drops it after 7 days.

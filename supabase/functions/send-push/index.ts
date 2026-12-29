@@ -3,15 +3,14 @@ import { createClient, SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
 import jalaali from "npm:jalaali-js@1.2.8";
 import { ringingToday, taskTitleAads, turnRingingToday } from "./reminders-today.ts";
-import { morningDue, notifyAllowed, notifyAt, NotifyPrefs, notifySilent } from "./notify-prefs.ts";
+import { morningDue, notifyAllowed, NotifyPrefs, notifySilent } from "./notify-prefs.ts";
 import { ticksLeft, ticksWait, toolOver, toolRings, ToolRow, toolWaits } from "./tools-today.ts";
 
 /* ---------- اعلان روی گوشی ----------
    Three ways in:
      x-cron-secret + {action:"tasks"}    — the every-minute pg_cron job, the only one: task reminders,
                                           the morning summary at the user's own time (morningRun),
-                                          «انگلیسی» nudges (englishRun) and practice timers that ran out
-                                          (englishTimerRun), the evening streak warning (streakWarnRun)
+                                          the evening streak warning (streakWarnRun)
                                           and the reminders of «ابزارها» (toolRemindRun)
      user JWT + {action:"publicKey"}     — the app asks for the VAPID public key before subscribing
      user JWT + {action:"test"}          — «آزمایش»: one fixed line to the caller's devices
@@ -149,143 +148,12 @@ function urgentRepairsLine(repairs: any[], sealed: Sealed[]): string {
     : `${fa(repairs.length)} تعمیر فوری مونده: ${names}${repairs.length > 2 ? " و…" : ""}`;
 }
 
-/* ---------- «انگلیسی» ----------
-   Three nudges, each at its own time of day. englishFor() is asked every minute
-   and gives whatever has just come due:
-     after    — the class just ended and no homework is written down for today
-     practice — the daily practice time, unless today is already done
-     eve      — the night before a class (21:00, or the hour the user picked), while ریز کارها are still open
-   english_settings.pushed remembers the day each one last went out, so a nudge
-   goes once a day however often the cron runs; ENGLISH_WINDOW_MIN stops a late
-   cron from ringing in the middle of the night. */
-const ENGLISH_WINDOW_MIN = 120;
-const ENGLISH_EVE_AT = "21:00";
-const hhmmToMin = (t: string) => { const [h, m] = String(t || "").split(":").map(Number); return (h || 0) * 60 + (m || 0); };
 const weekdayOf = (day: string) => new Date(day + "T00:00:00Z").getUTCDay();
 const localDayOf = (iso: string) => new Date(Date.parse(iso) + TZ_OFFSET_HOURS * 3600_000).toISOString().slice(0, 10);
 
-// each class day can start at its own time (class_times); a day without one uses class_time
-const classTimeOn = (s: any, day: string) => (s.class_times || {})[weekdayOf(day)] || s.class_time;
-
-async function englishData(sb: SupabaseClient, uid: string, today: string) {
-  const [chunks, practice, sessions, shelved] = await Promise.all([
-    sb.from("english_chunks").select("id, title, minutes, day, done, done_at, homework_id, position").eq("user_id", uid)
-      .or(`done.eq.false,done_at.gte.${new Date(Date.parse(addDaysKey(today, -3) + "T00:00:00Z")).toISOString()}`)
-      .order("day", { ascending: true }).order("position", { ascending: true }),
-    // the minimum version counts only with both ticks
-    sb.from("english_practice").select("day").eq("user_id", uid).eq("spoke", true).eq("listened", true).gte("day", addDaysKey(today, -2)),
-    sb.from("english_sessions").select("day").eq("user_id", uid).gt("minutes", 0).gte("day", addDaysKey(today, -2)),
-    // a shelved homework («کنار بذار») is off every list, its ریز کارها too
-    sb.from("english_homework").select("id").eq("user_id", uid).not("shelved_at", "is", null),
-  ]);
-  if (chunks.error) throw chunks.error;
-  if (practice.error) throw practice.error;
-  if (sessions.error) throw sessions.error;
-  if (shelved.error) throw shelved.error;
-  const practiced = new Set<string>((practice.data || []).map((p: any) => p.day));
-  for (const x of sessions.data || []) practiced.add(x.day);
-  for (const c of chunks.data || []) if (c.done && c.done_at) practiced.add(localDayOf(c.done_at));
-  const off = new Set((shelved.data || []).map((h: any) => h.id));
-  const open = (chunks.data || []).filter((c: any) => !c.done && !off.has(c.homework_id));
-  return { open, practiced };
-}
-
-// the morning summary's one line about English: what's on today, and whether it's a class day
-async function englishDigestLine(sb: SupabaseClient, uid: string, today: string): Promise<string> {
-  const { data: s } = await sb.from("english_settings").select("class_days, class_time, class_times").eq("user_id", uid).maybeSingle();
-  const { open } = await englishData(sb, uid, today);
-  const due = open.filter((c: any) => c.day <= today);
-  const classToday = !!s && (s.class_days || []).map(Number).includes(weekdayOf(today));
-  const mins = due.reduce((n: number, c: any) => n + (c.minutes || 0), 0);
-  if (classToday && open.length) return `انگلیسی: امروز ساعت ${fa(classTimeOn(s, today))} کلاس داری و ${fa(open.length)} ریز کار از تکلیف مونده`;
-  if (due.length) return `انگلیسی: ${fa(due.length)} ریز کار از تکلیف مونده (${fa(mins)} دقیقه)`;
-  if (classToday) return `انگلیسی: امروز ساعت ${fa(classTimeOn(s, today))} کلاس داری`;
-  return "";
-}
-
-async function englishFor(sb: SupabaseClient, uid: string, prefs: NotifyPrefs): Promise<Payload[]> {
-  const { data: s, error } = await sb.from("english_settings").select("*").eq("user_id", uid).maybeSingle();
-  if (error) throw error;
-  if (!s) return [];
-  const local = new Date(Date.now() + TZ_OFFSET_HOURS * 3600_000);
-  const today = local.toISOString().slice(0, 10);
-  const nowMin = local.getUTCHours() * 60 + local.getUTCMinutes();
-  const days: number[] = (s.class_days || []).map(Number);
-  const pushed: Record<string, string> = { ...(s.pushed || {}) };
-  const classToday = days.includes(weekdayOf(today));
-  const classStart = hhmmToMin(classTimeOn(s, today));
-  const classEnd = Math.min(classStart + (s.class_minutes || 90), 23 * 60 + 50);
-  const practiceAt = hhmmToMin(s.practice_time);
-  const inWindow = (at: number) => nowMin >= at && nowMin < at + ENGLISH_WINDOW_MIN;
-
-  const may = (kind: string) => notifyAllowed(prefs, kind, today);
-  const wantAfter = may("en_after") && classToday && inWindow(classEnd) && pushed.after !== today;
-  const inClass = classToday && nowMin >= classStart && nowMin < classEnd;
-  // the habit table's rest day («جدول عادت», rest_day) is left alone
-  const restToday = !!s.habit_start && s.habit_start <= today && Number(s.rest_day ?? 5) === weekdayOf(today);
-  const wantPractice = may("en_practice") && inWindow(practiceAt) && !inClass && !restToday && pushed.practice !== today;
-  const wantEve = may("en_eve") && days.includes(weekdayOf(addDaysKey(today, 1))) && nowMin >= hhmmToMin(notifyAt(prefs, "en_eve", ENGLISH_EVE_AT)) && pushed.eve !== today;
-  if (!wantAfter && !wantPractice && !wantEve) return [];
-
-  const { open, practiced } = await englishData(sb, uid, today);
-  const out: Payload[] = [];
-
-  if (wantAfter) {
-    pushed.after = today;
-    const { count } = await sb.from("english_homework").select("id", { count: "exact", head: true }).eq("user_id", uid).gte("assigned_on", today);
-    if (!count) out.push({
-      title: "انگلیسی — تکلیف امروز چی بود؟",
-      body: "تا یادته ثبتش کن و اگه خواستی ریز کارهاش رو هم بنویس.",
-      tag: "medar-english-class", kind: "en_after",
-    });
-  }
-
-  let eveSent = false;
-  if (wantEve) {
-    pushed.eve = today;
-    if (open.length) {
-      const mins = open.reduce((n: number, c: any) => n + (c.minutes || 0), 0);
-      // a ریز کار's title is locked (صندوق رمزدار): it goes sealed, the phone opens it with its own key
-      const sealed: Sealed[] = [];
-      const first = sealedText(sealed, open[0].title, `english_chunks:title:${open[0].id}`, 40, "اولی");
-      out.push({
-        title: "انگلیسی — فردا کلاس داری",
-        body: `${fa(open.length)} ریز کار مونده، حدود ${fa(mins)} دقیقه وقت می‌بره. همین امشب با «${first}» شروع کن.`,
-        tag: "medar-english", kind: "en_eve", ...(sealed.length ? { sealed } : {}),
-      });
-      eveSent = true;
-    }
-  }
-
-  if (wantPractice) {
-    pushed.practice = today;
-    // the night-before warning already says what's left — don't ring twice
-    if (!eveSent && !practiced.has(today)) {
-      const due = open.filter((c: any) => c.day <= today);
-      const sealed: Sealed[] = [];
-      out.push(due.length
-        ? {
-          title: "انگلیسی — فقط همین یه ریز کار",
-          body: `«${sealedText(sealed, due[0].title, `english_chunks:title:${due[0].id}`, 60, "ریز کار امروز")}» — ${fa(due[0].minutes)} دقیقه${due.length > 1 ? ` (و ${fa(due.length - 1)} ریز کار دیگه)` : ""}.`,
-          tag: "medar-english", kind: "en_practice", ...(sealed.length ? { sealed } : {}),
-        }
-        : {
-          title: "انگلیسی — وقت جلسهٔ امروزه",
-          body: "«شروع جلسه» رو بزن. روز سختیه؟ نسخهٔ حداقل هم حسابه.",
-          tag: "medar-english", kind: "en_practice", view: "english",
-        });
-    }
-  }
-
-  const { error: e2 } = await sb.from("english_settings").update({ pushed }).eq("user_id", uid);
-  if (e2) throw e2; // without the mark the same nudge would go out again in a minute
-  return out;
-}
-
 /* ---------- استریک ----------
    The same replay as computeStreak() in index.html — keep the two in step: a
-   day counts when a task, an English ریز کار, a practice session or the
-   minimum version (both ticks) was done on it, every STREAK_FREEZE_EVERY active days earn a freeze (at most
+   day counts when a task was done on it, every STREAK_FREEZE_EVERY active days earn a freeze (at most
    STREAK_FREEZE_MAX), a missed day spends one.
    streakWarnRun() rides the every-minute `task-reminders` cron and warns once,
    at the user's own warn_time (streak_settings, default 21:00), while today is
@@ -308,17 +176,6 @@ async function streakState(sb: SupabaseClient, uid: string, today: string) {
     }
     if (!data || data.length < 1000) break;
   }
-  const [chunks, practice, sessions] = await Promise.all([
-    sb.from("english_chunks").select("done_at").eq("user_id", uid).eq("done", true).not("done_at", "is", null),
-    sb.from("english_practice").select("day").eq("user_id", uid).eq("spoke", true).eq("listened", true),
-    sb.from("english_sessions").select("day").eq("user_id", uid).gt("minutes", 0),
-  ]);
-  if (chunks.error) throw chunks.error;
-  if (practice.error) throw practice.error;
-  if (sessions.error) throw sessions.error;
-  for (const c of chunks.data || []) days.add(localDayOf(c.done_at));
-  for (const p of practice.data || []) days.add(p.day);
-  for (const x of sessions.data || []) days.add(x.day);
   let streak = 0, freezes = 0, towardFreeze = 0;
   const first = [...days].sort()[0];
   if (first && first <= today) {
@@ -374,34 +231,6 @@ async function streakFor(sb: SupabaseClient, uid: string, local: Date): Promise<
   }];
 }
 
-/* ---------- انگلیسی › تایمر «جلسهٔ امروز» ----------
-   Rides the every-minute `task-reminders` cron ({action:"tasks"}). Closes a
-   practice timer whose time is up — so it counts even if the app is never
-   opened again — and says «جلسه تموم شد.» once. The app closes it itself when
-   it's open at that moment; whichever update finds ended_at still empty rings. */
-const TIMER_QUIET_AFTER_MS = 3600_000; // a timer closed hours late (cron was down) is closed quietly
-async function englishTimerRun(sb: SupabaseClient, prefs: Prefs) {
-  const results: any[] = [];
-  const { data, error } = await sb.from("english_sessions").select("id, user_id, started_at, target_min")
-    .eq("source", "timer").is("ended_at", null).not("started_at", "is", null);
-  if (error) throw error;
-  for (const x of data || []) {
-    const end = Date.parse(x.started_at) + (x.target_min || 0) * 60_000;
-    if (Date.now() < end) continue;
-    const ended = new Date(end).toISOString();
-    const { data: closed, error: e2 } = await sb.from("english_sessions")
-      .update({ ended_at: ended, minutes: x.target_min, completed: true }).eq("id", x.id).is("ended_at", null).select("id");
-    if (e2) { results.push({ error: e2.message }); continue; }
-    if (!closed?.length || Date.now() - end > TIMER_QUIET_AFTER_MS || !notifyAllowed(prefs.get(x.user_id), "en_timer", localToday())) continue;
-    try {
-      results.push(await sendTo(sb, x.user_id, {
-        title: "جلسه تموم شد.", body: `${fa(x.target_min)} دقیقه انگلیسی ثبت شد.`, tag: "medar-english-timer", kind: "en_timer", view: "english",
-      }, prefs.get(x.user_id)));
-    } catch (e) { results.push({ error: String((e as any)?.message ?? e) }); }
-  }
-  return results;
-}
-
 /* One read of everyone's «اعلان و زنگ» a run; an account without a row has everything on. */
 type Prefs = Map<string, NotifyPrefs>;
 async function loadPrefs(sb: SupabaseClient): Promise<Prefs> {
@@ -413,16 +242,6 @@ async function pushUsers(sb: SupabaseClient): Promise<string[]> {
   const { data, error } = await sb.from("push_subscriptions").select("user_id");
   if (error) throw error;
   return [...new Set((data || []).map((r: any) => r.user_id as string))];
-}
-async function englishRun(sb: SupabaseClient, prefs: Prefs) {
-  const results: any[] = [];
-  for (const uid of await pushUsers(sb)) {
-    try {
-      const d = await englishFor(sb, uid, prefs.get(uid));
-      if (d.length) results.push(await sendAll(sb, uid, d, prefs.get(uid)));
-    } catch (e) { console.error("english", e); results.push({ error: String((e as any)?.message ?? e) }); }
-  }
-  return results;
 }
 /* The morning summary and the subscriptions that ring today, once a day from morning_at on. The day is marked
    first: of two runs over the same minute only one gets the row back. */
@@ -506,14 +325,11 @@ async function digestFor(sb: SupabaseClient, uid: string, subRings: boolean): Pr
       return { ...x, pushed: true };
     });
 
-  /* What waits today: the app's «سررسیدها» (dueRows, ui-today.js), the day's reminders and English. The most
+  /* What waits today: the app's «سررسیدها» (dueRows, ui-today.js), and the day's reminders. The most
      urgent are named, the rest counted; how many tasks there are is the title. */
   type Row = { line: string; rank: number; n?: number; extra?: boolean }; // extra: counted, never named
   const rows: Row[] = [];
   const taskCount = tasks.count || 0, lateCount = overdue.error ? 0 : overdue.count || 0;
-  let englishLine = "";
-  try { englishLine = await englishDigestLine(sb, uid, today); } catch (e) { console.error("english digest", e); }
-  if (englishLine) rows.push({ line: englishLine, rank: 4 });
   // what rings today: named with its hour, so the morning already knows about it
   try {
     // «کارها» is locked (صندوق رمزدار): the title goes sealed, the phone names it
@@ -746,9 +562,9 @@ Deno.serve(async (req: Request) => {
       // not readable for a moment: better everything than nothing
       const prefs = await loadPrefs(sb).catch((e) => { console.error("notify prefs", e); return new Map() as Prefs; });
       const out: Record<string, unknown> = {};
-      // each part stands alone: task reminders failing must not leave a practice timer open or the morning unsent
-      const parts: [string, (sb: SupabaseClient, prefs: Prefs) => Promise<unknown>][] = [["tasks", taskReminderRun], ["morning", morningRun], ["english", englishRun],
-        ["englishTimers", englishTimerRun], ["streakWarn", streakWarnRun], ["tools", toolRemindRun]];
+      // each part stands alone: task reminders failing must not leave the morning unsent
+      const parts: [string, (sb: SupabaseClient, prefs: Prefs) => Promise<unknown>][] = [["tasks", taskReminderRun], ["morning", morningRun],
+        ["streakWarn", streakWarnRun], ["tools", toolRemindRun]];
       for (const [name, run] of parts) {
         try { out[name] = await run(sb, prefs); } catch (e) { console.error(name, e); out[name] = { error: String((e as any)?.message ?? e) }; }
       }

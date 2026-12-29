@@ -4,6 +4,6 @@
   <FrameLayout android:layout_width="40dp" android:layout_height="40dp" android:background="@drawable/widget_pill">
     <ImageView android:layout_width="20dp" android:layout_height="20dp" android:layout_gravity="center" android:src="@drawable/wi_clock" />
   </FrameLayout>
-  <TextView style="@style/W.Bold" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:layout_weight="1" android:text="جلسهٔ انگلیسی" />
+  <TextView style="@style/W.Bold" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:layout_weight="1" android:text="جلسهٔ کاری" />
   <TextView style="@style/W.Black" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="۴۵ دقیقه" android:textColor="@color/crimson_text" android:textSize="18sp" />
 </LinearLayout>
