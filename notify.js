@@ -180,7 +180,7 @@ function notifyRow(k){
       ${k.alarm ? '' : segmented([['on', 'باصدا'], ['off', 'بی‌صدا'], ...(k.tool ? [['ring', 'زنگ']] : [])], sound, v => `notifySound('${k.kind}', '${v}')`)}
     </div>`;
   return `<div class="set-item" id="nt-${k.kind}">
-    <div class="nt-row ${on ? '' : 'is-off'}">${k.fixed ? `<div class="set-row">${inner}</div>` : `<button type="button" onclick="toggleSetRow('${key}')" aria-expanded="${open}" class="set-row">${inner}</button>`}${switchBtn(on, `notifyToggle('${k.kind}')`, k.name)}</div>
+    <div class="nt-row ${on ? '' : 'is-off'}">${k.fixed ? `<div class="set-row">${inner}</div>` : `<button type="button" onclick="toggleSetRow('${key}')" aria-expanded="${open}" class="set-row">${inner}</button>`}${switchBtn(on, `notifyToggle('${k.kind}')`, k.tool ? ea(k.tool.name) : k.name)}</div>
     ${body}</div>`;
 }
 const notifyLine = (kind, at, icon, name, sub, end = '', cls = '') => `
