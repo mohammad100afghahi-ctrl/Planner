@@ -245,7 +245,7 @@ Claude می‌فرسته. از `state` بازشدهٔ روی دستگاه و `VA
       `title`، `body` و `doc` قفلن (trigger `vault_guard`). باز: `pinned`، `updated_at` و `rev` (یه نشان تصادفی، بی محتوا). هوش `doc` رو نمی‌بینه.
       madar-mcp از v29 (و send-push از v40) یه فایل یک‌خطیه که `index.ts` همین مخزن رو از یه commit مشخص (آدرس raw گیت‌هاب با هش کامل) import می‌کنه: اول پوش، بعد deploy با هش تازه.
 - [x] «ابزارها» (۲۰۲۶-۱۲-۲۴، migration `tools`): جدول‌های `tools` و `tool_entries` با «owner only»، «strong session»، «no ai» و `vault_guard`.
-      قفل: `name`، `config`، `data`. باز: `kind`، `brief`، `remind_at`، `reminded_on`، `on_day`، `position` (کِی، نه چی). روی دیتابیس واقعی با دو
+      قفل: `name`، `config`، `data`. باز: `kind`، `brief`، `remind_at`، `reminded_on`، `on_day`، `position` (کِی، نه چی)؛ از ۲۰۲۶-۱۲-۲۹ `until`، `remind_ticks`، `reminded_hm` و `ticked` هم (ساعت، روز آخر و id تصادفی تیک، بی اسم؛ migration `tools_span_and_tick_reminders`). روی دیتابیس واقعی با دو
       کاربر ساختگی توی یه تراکنش برگشت‌خورده چک شد: حساب دیگه، هوش، نشست بسته و anon هیچی ندیدن؛ متن باز رد شد. توی پشتیبان هفتگی هست.
 - [x] نوشتن سرور روی جدول‌های قفل‌دار (۲۰۲۶-۱۲-۲۴، migration `vault_guard_server_writes`): از `ai_access` (۲۰۲۶-۱۲-۲۰) `vault_guard` قبل از دیدن نقش
       سراغ schema ِ `private` می‌رفت و نوشتن `service_role` رد می‌شد (یادآوری کارها فرستاده نمی‌شد). تریگرِ جدول‌هایی که send-push می‌نویسه

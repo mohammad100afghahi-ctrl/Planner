@@ -6,7 +6,8 @@
      1. what do I write down?   cfg.fields  (text, number, choice, …) and cfg.mode:
                                 'list' = things in a list, 'log' = something that belongs to a day
      2. how do I see it?        cfg.views   (list, board, month, chart)
-     3. what does it do itself? cfg.<block> (done, cycle, task, reset, once, quick, goal, stats, brief, remind)
+     3. what does it do itself? cfg.<block> (done, cycle, task, reset, once, quick, goal, stats, brief, remind, span);
+                                with a few ticks a day each tick has its own hour (field.remind) instead of cfg.remind
    No formulas and no «if this then that» on purpose: a job that needs those gets a section of its own.
    Two tables (sql/tools.sql): tools (name, config) and tool_entries (data) — both sealed (vault.js); a
    piece the user takes away is only hidden (`off`), so what was written with it is still there. */
@@ -38,6 +39,10 @@ const tlTickOnly = cfg => cfg.mode === 'log' && tlFields(cfg).length > 0 && tlFi
 // the ticks that sit open on the tool's page for today
 const tlTicks = cfg => cfg.mode === 'log' && cfg.once ? tlOfType(cfg, 'check') : [];
 const tlKind = cfg => cfg.mode === 'list' ? (cfg.cycle ? 'cycle' : 'list') : tlTickOnly(cfg) ? 'tick' : cfg.quick && tlFields(cfg).length === 1 ? 'count' : 'log';
+// a few ticks a day: each one is reminded of on its own
+const tlEach = cfg => { const t = tlTicks(cfg); return t.length > 1 ? t : []; };
+const tlRingTicks = cfg => tlEach(cfg).filter(f => f.remind);
+const tlRings = cfg => JSON.stringify([cfg.remind, tlRingTicks(cfg).map(f => [f.id, f.remind])]);
 // is there anything to write that the page itself doesn't take?
 const tlNeedsForm = cfg => !['tick', 'count'].includes(tlKind(cfg)) || (tlKind(cfg) === 'count' && !cfg.once);
 // an un-ticked day keeps its empty row; it is not something to show or count
@@ -98,12 +103,20 @@ function tlPlaceDay(tool, e){
   const f = tlOfType(tool.cfg, 'date')[0];
   return f ? e.v[f.id] : null;
 }
+// «تا چند هفته»: { last: its last day, day: which day of it today is, total, left, over }, or null
+function tlSpan(cfg){
+  if(!cfg.span) return null;
+  const total = cfg.span.weeks * 7, last = addDaysKey(cfg.span.from, total - 1), left = daysUntil(last);
+  return { last, total, left, day:Math.min(total, Math.max(1, total - left)), over:left < 0 };
+}
+const tlOver = cfg => !!(tlSpan(cfg) || {}).over;
 function tlNextDue(e){ return e.last ? addDaysKey(e.last, e.every) : dateKey(new Date(e.createdAt)); }
 // the nearest thing an open entry waits for: { n: days left, day }, or null
 function tlDue(tool, e){
   if(tool.cfg.mode !== 'list' || e.done) return null;
-  const out = [];
-  if(tool.cfg.cycle && e.every) out.push({ day:tlNextDue(e), lead:0, cycle:true });
+  const out = [], span = tlSpan(tool.cfg);
+  if(span && span.over) return null;
+  if(tool.cfg.cycle && e.every && !(span && tlNextDue(e) > span.last)) out.push({ day:tlNextDue(e), lead:0, cycle:true });
   tlOfType(tool.cfg, 'date').forEach(f => { if(f.lead != null && e.v[f.id]) out.push({ day:e.v[f.id], lead:f.lead, field:f.id }); });
   if(!out.length) return null;
   return out.map(d => ({ ...d, n:daysUntil(d.day) })).sort((a, b) => (a.n - a.lead) - (b.n - b.lead))[0];
@@ -159,6 +172,7 @@ function tlPossible(cfg){
 const tlSafeId = id => typeof id === 'string' && /^[a-z0-9]{1,24}$/i.test(id);
 const tlSafeDay = d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null;
 const tlSafeNum = (n, or = null) => typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : or;
+const tlSafeTime = t => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t) ? t : null;
 function tlFix(raw){
   const cfg = { icon:'shapes', color:TL_COLORS[0], mode:'list', ...(raw || {}) };
   cfg.mode = cfg.mode === 'log' ? 'log' : 'list';
@@ -168,8 +182,10 @@ function tlFix(raw){
     f.label = String(f.label == null ? '' : f.label);
     if(f.type === 'choice') f.options = (Array.isArray(f.options) ? f.options : []).filter(o => o && tlSafeId(o.id)).map(o => ({ ...o, label:String(o.label == null ? '' : o.label), color:tlColor(o.color) }));
     if(f.type === 'date') f.lead = tlSafeNum(f.lead);
+    if('remind' in f && !(f.type === 'check' && tlSafeTime(f.remind))) delete f.remind;
   });
-  cfg.remind = /^([01]\d|2[0-3]):[0-5]\d$/.test(cfg.remind || '') ? cfg.remind : null;
+  cfg.remind = tlSafeTime(cfg.remind);
+  cfg.span = cfg.span && tlSafeDay(cfg.span.from) ? { from:cfg.span.from, weeks:Math.min(104, Math.max(1, Math.round(tlSafeNum(cfg.span.weeks, 4)))) } : null;
   if(cfg.cycle) cfg.cycle = { days:Math.max(1, Math.round(tlSafeNum(cfg.cycle.days, 7))) };
   if(cfg.quick) cfg.quick = { field:cfg.quick.field, step:tlSafeNum(cfg.quick.step, 1) || 1 };
   if(cfg.goal) cfg.goal = { field:cfg.goal.field || null, target:tlSafeNum(cfg.goal.target, 1), period:Object.hasOwn(TL_PERIOD, cfg.goal.period) ? cfg.goal.period : 'day', dir:cfg.goal.dir === 'max' ? 'max' : 'min' };
@@ -177,7 +193,7 @@ function tlFix(raw){
   const can = tlPossible(cfg), list = cfg.mode === 'list';
   cfg.views = [...new Set(cfg.views || [])].filter(v => Object.hasOwn(TL_VIEWS, v) && can[v]); // the first one is what the page opens on
   if(!cfg.views.length) cfg.views = ['list'];
-  if(list){ cfg.once = false; cfg.quick = null; if(cfg.cycle) cfg.done = false; if(!cfg.done) cfg.reset = false; }
+  if(list){ cfg.once = false; cfg.quick = null; if(cfg.cycle) cfg.done = false; else cfg.span = null; if(!cfg.done) cfg.reset = false; }
   else { cfg.done = cfg.reset = cfg.task = false; cfg.cycle = null; }
   if(cfg.quick && !(tlField(cfg, cfg.quick.field) && tlField(cfg, cfg.quick.field).type === 'number')) cfg.quick = null; // a tick needs no button of its own
   if(cfg.goal && cfg.goal.field && !tlField(cfg, cfg.goal.field)) cfg.goal = { ...cfg.goal, field:null };
@@ -195,10 +211,13 @@ function toolEntryFromRow(r){
   // a value is a line of text, a number or a tick; nothing else is ever drawn
   Object.entries(d.v || {}).forEach(([k, x]) => { if(tlSafeId(k) && ['string', 'number', 'boolean'].includes(typeof x)) v[k] = x; });
   return { id:r.id, toolId:r.tool_id, createdAt:r.created_at, v, day:tlSafeDay(d.day), done:!!d.done, doneDay:tlSafeDay(d.doneDay),
-    every:Math.round(tlSafeNum(d.every, 0)) || null, last:tlSafeDay(d.last), past:(Array.isArray(d.past) ? d.past : []).filter(tlSafeDay), taskId:d.taskId || null, onDay:tlSafeDay(r.on_day) };
+    every:Math.round(tlSafeNum(d.every, 0)) || null, last:tlSafeDay(d.last), past:(Array.isArray(d.past) ? d.past : []).filter(tlSafeDay), taskId:d.taskId || null, onDay:tlSafeDay(r.on_day), ticked:Array.isArray(r.ticked) ? r.ticked : null };
 }
-// kind, brief, remind_at and an entry's on_day are all the server may know (send-push/tools-today.ts): when, never what
-const toolRow = t => ({ name:t.name, config:JSON.stringify(t.cfg), position:t.position, remind_at:t.cfg.remind || null, kind:t.cfg.mode, brief:!!t.cfg.brief });
+/* all the server may know (send-push/tools-today.ts) — when, never what: kind, brief, remind_at, until (the last day of
+   «تا چند هفته»), remind_ticks (a tick's hour by its random id, no name) and an entry's on_day and ticked (those ids) */
+const toolRow = t => ({ name:t.name, config:JSON.stringify(t.cfg), position:t.position, remind_at:t.cfg.remind || null, kind:t.cfg.mode, brief:!!t.cfg.brief,
+  until:(tlSpan(t.cfg) || {}).last || null, remind_ticks:tlRingTicks(t.cfg).length ? tlRingTicks(t.cfg).map(f => ({ id:f.id, at:f.remind })) : null });
+const tlTickedIds = (tool, e) => tool && tlRingTicks(tool.cfg).length ? tlEach(tool.cfg).filter(f => e.v[f.id]).map(f => f.id) : null;
 // a list: the day the entry's turn starts; a log: its day, once it counts as kept
 function tlOnDay(tool, e){
   if(!tool) return null;
@@ -208,16 +227,17 @@ function tlOnDay(tool, e){
 }
 function toolEntryRow(e){
   const { v, day, done, doneDay, every, last, past, taskId } = e;
-  e.onDay = tlOnDay(tlTool(e.toolId), e);
-  return { data:JSON.stringify({ v, day, done, doneDay, every, last, past, taskId }), on_day:e.onDay };
+  e.onDay = tlOnDay(tlTool(e.toolId), e); e.ticked = tlTickedIds(tlTool(e.toolId), e);
+  return { data:JSON.stringify({ v, day, done, doneDay, every, last, past, taskId }), on_day:e.onDay, ticked:e.ticked };
 }
 // a tool's new shape can move the day its old entries wait for
 function tlOnDaySync(tool){
   tlEntriesOf(tool.id).forEach(e => {
-    const on_day = tlOnDay(tool, e), was = e.onDay || null;
-    if(on_day === was) return;
-    e.onDay = on_day;
-    tlSend(() => sb.from('tool_entries').update({ on_day }).eq('id', e.id), () => { const x = tlEntry(e.id); if(x) x.onDay = was; });
+    const on_day = tlOnDay(tool, e), was = e.onDay || null, had = e.ticked || null;
+    const ticked = e.day === dateKey(new Date()) ? tlTickedIds(tool, e) : had; // only today's ticks are ever asked for
+    if(on_day === was && JSON.stringify(ticked) === JSON.stringify(had)) return;
+    e.onDay = on_day; e.ticked = ticked;
+    tlSend(() => sb.from('tool_entries').update({ on_day, ticked }).eq('id', e.id), () => { const x = tlEntry(e.id); if(x) Object.assign(x, { onDay:was, ticked:had }); });
   });
 }
 function loadToolRows(){
@@ -493,15 +513,16 @@ function renderToolEntryDialog(){
     footer: `${dlgPrimary('ذخیره', 'saveToolEntry()')}${!ed.id && tool.cfg.mode === 'list' ? dlgSecondary('ذخیره و بعدی', 'saveToolEntry(true)') : ''}${ed.id ? `<button type="button" onclick="tlDeleteEntry('${ed.id}')" aria-label="حذف" class="w-12 shrink-0 self-stretch flex items-center justify-center text-rose-500 bg-rose-500/10 rounded-xl border border-rose-500/20">${fa('trash-can', 'text-xs')}</button>` : ''}` });
 }
 function tlEdEvery(n){ state.tlEd.every = n; render(); }
-function tlStepper(n, min, max, fn, unit){
+function tlStepper(n, min, max, fn, unit, chips = [7, 14, 30, 90]){
   const b = (ic, to, label) => `<button type="button" onclick="${fn}(${Math.min(max, Math.max(min, to))})" aria-label="${label}" class="w-11 h-11 flex items-center justify-center bg-slate-800 text-slate-300 rounded-xl border border-slate-700">${fa(ic, 'text-xs')}</button>`;
   return `<div class="space-y-3"><div class="flex items-center gap-3">${b('minus', n - 1, 'کمتر')}<span class="min-w-[70px] text-center text-sm font-black text-white">${fd(n)} ${unit}</span>${b('plus', n + 1, 'بیشتر')}</div>
-    <div class="flex gap-1.5 flex-wrap">${[7, 14, 30, 90].filter(x => x <= max).map(x => choiceChip(fd(x), x === n, `${fn}(${x})`)).join('')}</div></div>`;
+    <div class="flex gap-1.5 flex-wrap">${chips.filter(x => x <= max).map(x => choiceChip(fd(x), x === n, `${fn}(${x})`)).join('')}</div></div>`;
 }
 /* a time goes through the settings' own 24-hour dialog (ui-system.js, TIME_FIELDS) */
 function tlTime(kind, fid){
   TIME_FIELDS.tool = kind === 'entry'
     ? ['ساعت', () => (state.tlEd && state.tlEd.v[fid]) || '', v => { if(state.tlEd) state.tlEd.v[fid] = v; }]
+    : fid ? [`یادآوری ${esc(tlLabel(tlBF(fid)))}`, () => (state.tlBuild && tlBF(fid).remind) || '', v => { if(state.tlBuild) tlBF(fid).remind = v; }]
     : ['ساعت یادآوری', () => (state.tlBuild && state.tlBuild.cfg.remind) || '', v => { if(state.tlBuild) state.tlBuild.cfg.remind = v; }];
   openTimeDlg('tool');
 }
@@ -520,6 +541,18 @@ function tlGoalBar(tool, entries){
         <span class="text-[11px] font-black ${over ? 'text-rose-400' : g.ok && !g.max ? 'text-emerald-400' : 'text-slate-400'}">${g.ok && !g.max ? fa('check', 'ml-1') : over ? fa('triangle-exclamation', 'ml-1') : ''}${note}</span></div>
       <div class="flex items-center gap-3"><div class="flex-1 h-2 rounded-full bg-slate-800 overflow-hidden"><div class="h-full rounded-full ${over ? 'bg-rose-500' : ''}" style="width:${Math.round(g.part * 100)}%;${over ? '' : `background-color:${c}`}"></div></div>
         <span class="text-xs font-black text-white shrink-0">${tlNum(g.value)} از ${tlUnit(g.target, g.field)}</span></div>
+    </div>`;
+}
+const tlLeft = s => s.over ? 'تموم شد' : s.left === 0 ? 'روز آخر' : `${fd(s.left)} روز مونده`;
+function tlSpanBar(tool){
+  const s = tlSpan(tool.cfg);
+  if(!s) return '';
+  return `
+    <div class="${TL_CARD} p-4">
+      <div class="flex items-center justify-between mb-3"><span class="text-[11px] font-black text-slate-400">تا ${jDate(s.last)}</span>
+        <span class="text-[11px] font-black ${s.over ? 'text-emerald-400' : 'text-slate-400'}">${s.over ? fa('check', 'ml-1') : ''}${tlLeft(s)}</span></div>
+      <div class="flex items-center gap-3"><div class="flex-1 h-2 rounded-full bg-slate-800 overflow-hidden"><div class="h-full rounded-full" style="width:${Math.round((s.over ? 1 : s.day / s.total) * 100)}%;background-color:${tlColor(tool.cfg.color)}"></div></div>
+        <span class="text-xs font-black text-white shrink-0">روز ${fd(s.day)} از ${fd(s.total)}</span></div>
     </div>`;
 }
 function tlStatTiles(tool, entries){
@@ -733,7 +766,7 @@ function tlChartView(tool, entries, pv){
 function tlBody(tool, entries, pv){
   const views = tool.cfg.views, ui = pv ? { view:state.tlBuild && state.tlBuild.pvView } : tlUi(tool.id), view = views.includes(ui.view) ? ui.view : views[0];
   const draw = { list:tlListView, board:tlBoardView, month:tlMonthView, chart:tlChartView }[view];
-  const top = [tlTickCard(tool), tlQuickCard(tool, entries), tlGoalBar(tool, entries), tlStatTiles(tool, entries)].filter(Boolean).join('');
+  const top = [tlTickCard(tool), tlQuickCard(tool, entries), tlGoalBar(tool, entries), tlSpanBar(tool), tlStatTiles(tool, entries)].filter(Boolean).join('');
   const tabs = views.length > 1 ? segmented(views.map(v => [v, `${fa(TL_VIEWS[v][1], 'ml-1.5')}${TL_VIEWS[v][0]}`]), view, v => pv ? `tlPv('${v}')` : `tlSetUi('${tool.id}', { view:'${v}' })`) : '';
   const wide = !pv && isDesk() && top;
   const main = `<div class="space-y-4 min-w-0 ${wide ? 'flex-1' : ''}">${tabs}${pv ? `<div inert>${draw(tool, entries, true)}</div>` : draw(tool, entries)}</div>`;
@@ -766,7 +799,7 @@ function tlLine1(tool, entries){
   return [entries.length ? `${fd(open)} مورد${tool.cfg.done ? ' باز' : ''}` : 'هنوز خالیه', 'text-slate-500'];
 }
 function tlTile(tool){
-  const entries = tlShown(tool), [line, cls] = tlLine1(tool, entries), q = tool.cfg.quick, f = q && tlField(tool.cfg, q.field), c = tlColor(tool.cfg.color);
+  const entries = tlShown(tool), [line0, cls] = tlLine1(tool, entries), span = tlSpan(tool.cfg), line = span ? `${line0} · ${tlLeft(span)}` : line0, q = tool.cfg.quick, f = q && tlField(tool.cfg, q.field), c = tlColor(tool.cfg.color);
   const icon = `<span class="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 border" style="${tagTint(c, '1f', '26')}">${fa(tlIcon(tool.cfg.icon), 'text-lg')}</span>`;
   const ticks = tlTicks(tool.cfg), today = dateKey(new Date());
   const side = state.tlArrange
@@ -861,7 +894,7 @@ const renderToolGallery = () => renderDialog({ title:'چی می‌خوای بس�
 /* ---------- the builder ----------
    A short page: the name, what is written down, what the tool does. Only what the tool has is on it; the rest waits
    behind «+» with a word on what each piece is for. */
-const TL_GUESS = [[/مسواک|دندون|نخ دندان/, 'tooth'], [/قرص|دارو|ویتامین|مکمل/, 'pills'], [/آب\b|آب$|لیوان/, 'droplet'], [/قهوه|چای|چایی/, 'mug-hot'], [/کتاب|مطالعه|صفحه/, 'book'],
+const TL_GUESS = [[/مسواک|دندون|نخ دندان/, 'tooth'], [/قرص|دارو|ویتامین|مکمل|کرم|پماد|شامپو/, 'pills'], [/آب\b|آب$|لیوان/, 'droplet'], [/قهوه|چای|چایی/, 'mug-hot'], [/کتاب|مطالعه|صفحه/, 'book'],
   [/ورزش|باشگاه|تمرین/, 'dumbbell'], [/پیاده|دویدن|قدم/, 'person-running'], [/دوچرخه/, 'bicycle'], [/خواب|بیدار/, 'moon'], [/ملافه|تخت/, 'bed'], [/گل|گیاه|گلدون/, 'seedling'], [/فیلم|سریال/, 'film'],
   [/آهنگ|موسیقی|ساز/, 'music'], [/بازی/, 'gamepad'], [/خرج|پول|پس‌انداز|پس انداز/, 'wallet'], [/خرید/, 'cart-shopping'], [/قرض|طلب|بدهی/, 'handshake'], [/سفر|چمدون/, 'suitcase'], [/نماز|دعا|قرآن/, 'hands-praying'],
   [/مدیتیشن|تمرکز/, 'brain'], [/میوه|رژیم/, 'apple-whole'], [/غذا|ناهار|شام|صبحانه/, 'utensils'], [/ماشین|روغن/, 'car'], [/نظافت|جارو|تمیز/, 'broom'], [/تماس|تلفن|زنگ/, 'phone'], [/کادو|هدیه|تولد/, 'gift'], [/درس|زبان|کلاس/, 'graduation-cap'],
@@ -878,13 +911,24 @@ function startTool(which){
 function editTool(id){
   const t = tlTool(id);
   if(!t) return;
-  state.tlBuild = { id, name:t.name, eg:'اسم', title:'تغییر ابزار', cfg:tlCopy(t.cfg), open:null, see:false, pvView:null, look:false, add:null, iconSet:true, from:tlKind(t.cfg) };
+  state.tlBuild = { id, name:t.name, eg:'اسم', title:'تغییر ابزار', cfg:tlRemindFit(tlCopy(t.cfg)), open:null, see:false, pvView:null, look:false, add:null, iconSet:true, from:tlKind(t.cfg) };
   render();
 }
 // a new one goes back to the choice it came from
 function closeToolBuild(){ const b = state.tlBuild; state.tlBuild = null; if(b && !b.id && state.tools.length) state.tlGallery = true; render(); }
 function tlB(patch){ Object.assign(state.tlBuild, patch); render(); }
-function tlCfg(patch){ state.tlBuild.cfg = tlFix({ ...state.tlBuild.cfg, ...patch }); tlListToo(); render(); }
+// an hour set for the tool and hours set for its ticks: only one of the two, whichever the tool's shape asks for
+const tlTickHour = f => /صبح/.test(f.label) ? '08:00' : /ظهر/.test(f.label) ? '13:00' : /عصر/.test(f.label) ? '17:00' : '21:00';
+function tlRemindFit(c){
+  const each = tlEach(c), one = tlFields(c).find(f => f.remind);
+  if(each.length && c.remind){
+    const keeps = each[c.remind >= '15:00' ? each.length - 1 : 0];
+    each.forEach(f => { f.remind = f === keeps ? c.remind : f.remind || tlTickHour(f); });
+    c.remind = null;
+  } else if(!each.length && one){ c.remind = c.remind || one.remind; tlFields(c).forEach(f => delete f.remind); }
+  return c;
+}
+function tlCfg(patch){ state.tlBuild.cfg = tlRemindFit(tlFix({ ...state.tlBuild.cfg, ...patch })); tlListToo(); render(); }
 // the month can't show what is written beside a daily tick: the list comes on with it, and goes if it does
 function tlListToo(){
   const b = state.tlBuild, c = b.cfg, more = !tlTickOnly(c) && tlFields(c).length > 1;
@@ -980,8 +1024,11 @@ function tlTimes(n){
   const month = { agg:'count', field:null, scope:'month' };
   tlCfg({ goal: n ? { period:'week', field:null, target:n, dir:'min' } : null, stats: n ? [month] : [{ agg:'streak', field:null, scope:null }, month] });
 }
-// a reminder set for an hour that is already gone starts tomorrow
-const tlPassed = hm => { const n = new Date(); return hm && hm <= `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}` ? dateKey(n) : null; };
+// hours set just now: the ones already gone today start tomorrow (the server goes on from this day and minute)
+function tlFromNow(cfg){
+  const n = new Date(), on = cfg.remind || tlRingTicks(cfg).length;
+  return { reminded_on: on ? dateKey(n) : null, reminded_hm: on ? `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}` : null };
+}
 function saveToolBuild(){
   const b = state.tlBuild, name = b.name.trim();
   if(!name){ b.see = false; render(); focusEl('tl-name'); return showInfoToast('یه اسم براش بذار', { icon:'pen', tone:'info' }); }
@@ -991,14 +1038,14 @@ function saveToolBuild(){
   if(b.id){
     const t = tlTool(b.id), before = { name:t.name, cfg:t.cfg };
     Object.assign(t, { name, cfg });
-    const row = { ...toolRow(t), ...(cfg.remind !== before.cfg.remind ? { reminded_on:tlPassed(cfg.remind) } : {}) };
+    const row = { ...toolRow(t), ...(tlRings(cfg) !== tlRings(before.cfg) ? tlFromNow(cfg) : {}) };
     tlSend(() => sb.from('tools').update(row).eq('id', t.id), () => Object.assign(t, before));
     tlOnDaySync(t);
     return render();
   }
   const t = { id:uid(), name, cfg, position:state.tools.reduce((m, x) => Math.max(m, x.position + 1), 0), createdAt:new Date().toISOString() };
   state.tools.push(t);
-  const row = { id:t.id, created_at:t.createdAt, ...toolRow(t), reminded_on:tlPassed(cfg.remind) };
+  const row = { id:t.id, created_at:t.createdAt, ...toolRow(t), ...tlFromNow(cfg) };
   tlSend(() => sb.from('tools').insert(row), () => { state.tools = state.tools.filter(x => x.id !== t.id); });
   openTool(t.id);
   showInfoToast(`«${name}» به ${isDesk() ? 'منو' : 'بخش‌ها'} اضافه شد`);
@@ -1048,14 +1095,16 @@ const TL_DOES = {
   cycle:['arrows-rotate', 'هر چند روز یه بار', 'هر مورد خودش دوباره نوبتش می‌شه', c => c.mode === 'list', c => !!c.cycle, () => ({ cycle:{ days:7 }, done:false }), () => ({ cycle:null, done:true })],
   goal:['bullseye', 'هدف', c => c.mode === 'log' ? 'مثلاً روزی ۸ لیوان' : 'مثلاً ماهی ۲ کتاب', c => c.mode === 'log' ? tlFormKind(c) !== 'tick' : c.done, c => !!c.goal,
     c => { const f = c.mode === 'log' && (tlField(c, (c.quick || {}).field) || tlOfType(c, 'number')[0]); return { goal:{ period: c.mode === 'log' ? 'day' : 'month', field: f ? f.id : null, target: f ? 8 : c.mode === 'log' ? 1 : 2, dir:'min' } }; }, () => ({ goal:null })],
-  remind:['bell', 'یادم بنداز', 'اعلان، سر ساعتی که می‌گی', tlTimed, c => !!c.remind, () => ({ remind:'21:00' }), () => ({ remind:null })],
+  remind:['bell', 'یادم بنداز', 'اعلان، سر ساعتی که می‌گی', tlTimed, c => !!c.remind || tlRingTicks(c).length > 0,
+    c => tlEach(c).length ? { fields:c.fields.map(f => tlEach(c).includes(f) ? { ...f, remind:tlTickHour(f) } : f) } : { remind:'21:00' }, c => ({ remind:null, fields:c.fields.map(({ remind, ...f }) => f) })],
+  span:['hourglass-half', 'تا چند هفته', 'بعدش دیگه خبر نمی‌ده و توی بریف نمیاد', c => c.mode === 'log' || !!c.cycle, c => !!c.span, () => ({ span:{ from:dateKey(new Date()), weeks:4 } }), () => ({ span:null })],
   brief:['sun', 'توی بریف صبح', 'کنار کارهای امروز، توی بریف', tlTimed, c => c.brief, () => ({ brief:true }), () => ({ brief:false })],
   task:['calendar-plus', 'فرستادن به امروز', 'با یه دکمه می‌ره توی کارهای امروز', c => c.mode === 'list', c => c.task, () => ({ task:true }), () => ({ task:false })],
   quick:['plus', 'دکمهٔ + سریع', 'با یه ضربه زیاد می‌شه، بدون فرم', c => c.mode === 'log' && tlOfType(c, 'number').length > 0, c => !!c.quick, c => ({ quick:{ field:tlOfType(c, 'number')[0].id, step:1 }, once:true }), () => ({ quick:null })],
   stats:['chart-simple', 'عددهای بالای صفحه', c => c.mode === 'log' ? 'جمع، میانگین، روز پشت سر هم' : 'جمع و تعداد', c => !tlTickOnly(c), c => c.stats.length > 0, c => ({ stats:tlStatChoices(c).slice(0, 1) }), () => ({ stats:[] })],
 };
 // always on the page for that kind, on or off; anything else shows up once it is on
-const TL_MAIN = { tick:['remind', 'brief'], count:['goal', 'remind', 'brief'], list:['done'], cycle:['cycle', 'remind', 'brief'], log:['remind', 'brief'] };
+const TL_MAIN = { tick:['remind', 'span', 'brief'], count:['goal', 'remind', 'brief'], list:['done'], cycle:['cycle', 'remind', 'span', 'brief'], log:['remind', 'brief'] };
 function tlDo(key){
   const b = state.tlBuild, d = TL_DOES[key], on = d[4](b.cfg);
   b.open = on || !tlDoDetail(key, tlFix({ ...b.cfg, ...d[5](b.cfg) })) ? null : key; b.add = null;
@@ -1082,6 +1131,8 @@ const tlStatAll = c => { const ready = tlStatChoices(c); return [...ready, ...c.
 // how a piece is set, in a few words
 function tlDoSum(key, c){
   if(key === 'cycle') return `هر ${fd(c.cycle.days)} روز`;
+  if(key === 'span'){ const s = tlSpan(c); return `${fd(c.span.weeks)} هفته، تا ${jDate(s.last)}${s.over ? '، تموم شده' : ''}`; }
+  if(key === 'remind' && !c.remind) return tlRingTicks(c).map(f => `${tlLabel(f)} ${fd(f.remind)}`).join('، ') + '، اگه تیک نزده باشم';
   if(key === 'remind') return `${fd(c.remind)}${c.mode === 'log' ? '، اگه ثبت نکرده باشم' : '، روزی که نوبتشه'}`;
   if(key === 'goal'){ const g = c.goal, f = g.field && tlField(c, g.field); return `${{ day:'هر روز', week:'هر هفته', month:'هر ماه' }[g.period]} ${g.dir === 'max' ? 'حداکثر' : 'حداقل'} ${fd(g.target)}${f ? (f.unit ? ' ' + f.unit : '') : ' بار'}`; }
   if(key === 'quick') return `هر ضربه ${fd(c.quick.step)}`;
@@ -1091,6 +1142,8 @@ function tlDoSum(key, c){
 const tlNumIn = (id, label, value, set) => `<input id="${id}" type="text" autocomplete="off" inputmode="decimal" aria-label="${label}" value="${ea(fd(value))}" oninput="const n=tlParse(this.value); if(n>0){ ${set}; tlPvSoon(); }" class="${tlSmall}">`;
 function tlDoDetail(key, c){
   if(key === 'cycle') return c.cycle ? tlStepper(c.cycle.days, 1, 730, 'tlCycleDays', 'روز') : '';
+  if(key === 'span') return c.span ? tlStepper(c.span.weeks, 1, 104, 'tlSpanWeeks', 'هفته', [1, 2, 4, 8, 12]) : '';
+  if(key === 'remind' && tlRingTicks(c).length) return tlEach(c).map(f => `<div class="space-y-2"><p class="text-[11px] font-black text-slate-400" dir="auto">${esc(tlLabel(f))}</p><div class="flex gap-2">${tlPickBtn(f.remind ? fd(f.remind) : 'بی‌یادآوری', f.remind, false, `tlTime('build', '${f.id}')`, 'clock')}${f.remind ? tlClearBtn(`tlTickQuiet('${f.id}')`) : ''}</div></div>`).join('');
   if(key === 'remind') return c.remind ? tlPickBtn(fd(c.remind), true, false, "tlTime('build')", 'clock') : '';
   if(key === 'quick' && c.quick){
     const nums = tlOfType(c, 'number');
@@ -1113,6 +1166,8 @@ function tlDoRow(key){
       <button type="button" onclick="${sum ? `tlB({ open:${open ? 'null' : `'${key}'`} })` : `tlDo('${key}')`}" ${sum ? `aria-expanded="${open}"` : ''} class="flex-1 min-w-0 flex items-center gap-3 p-4 pl-0 text-right">${text}</button>${switchBtn(on, `tlDo('${key}')`, name)}</div>
     ${open ? `<div class="px-4 pb-4 space-y-3">${tlDoDetail(key, c)}</div>` : ''}</div>`;
 }
+function tlTickQuiet(fid){ delete tlBF(fid).remind; tlCfg({}); }
+function tlSpanWeeks(n){ tlCfg({ span:{ ...state.tlBuild.cfg.span, weeks:n } }); }
 function tlCycleDays(n){ tlCfg({ cycle:{ days:n } }); }
 const tlDoShown = c => { const main = TL_MAIN[tlFormKind(c)]; return Object.keys(TL_DOES).filter(k => TL_DOES[k][3](c) && !(k === 'quick' && tlFormKind(c) === 'count') && (main.includes(k) || TL_DOES[k][4](c))); };
 const tlDoRest = c => { const shown = tlDoShown(c); return Object.keys(TL_DOES).filter(k => TL_DOES[k][3](c) && !(k === 'quick' && tlFormKind(c) === 'count') && !shown.includes(k)); };
@@ -1193,7 +1248,7 @@ function toolBriefRows(){
   const out = { today:[], dated:[] };
   if(vaultHides('tools')) return out;
   const today = dateKey(new Date());
-  (state.tools || []).filter(t => t.cfg.brief).forEach(t => {
+  (state.tools || []).filter(t => t.cfg.brief && !tlOver(t.cfg)).forEach(t => {
     const entries = tlShown(t), icon = tlIcon(t.cfg.icon), go = `openTool('${t.id}')`;
     if(t.cfg.mode === 'log'){
       const g = tlGoal(t, entries);

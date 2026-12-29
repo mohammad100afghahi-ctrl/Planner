@@ -24,6 +24,8 @@
 
 **«ابزارها» (`ui-tools.js`، `sql/tools.sql`، از ۲۰۲۶-۱۲-۲۴).** کاربر خودش از تکه‌های آماده یه بخش کوچیک می‌سازه، به‌جای اینکه هر بار یه بخش
 تازه کد بشه. سه سؤال: چی ثبت کنم (`cfg.fields`، `cfg.mode`: `list`/`log`)، چطوری ببینمش (`cfg.views`)، خودش چی کار کنه (بقیهٔ `cfg`).
+- «تا چند هفته» = `cfg.span` (`from`، `weeks`؛ `tlSpan`) و ستون `until`. چند تیک در روز (`tlEach`) هر کدوم ساعت خودشون رو توی `field.remind` دارن، نه `cfg.remind`؛ `tlRemindFit` توی سازنده یکی رو به
+  اون یکی برمی‌گردونه. سرور فقط `remind_ticks` (`[{ id, at }]`، id تصادفی) و `tool_entries.ticked` (همون idها) رو می‌بینه. `reminded_on` + `reminded_hm` یعنی «تا این دقیقه رسیدگی شده».
 - عمداً نه فرمول داره نه «اگه این شد، اون بشه». درخواستی که با تکه‌ها ساخته می‌شه بخش تازه نمی‌خواد؛ چیزی که نمی‌شه، بخش خودش رو بگیره.
 - `tools.name/config` و `tool_entries.data` یکجا قفلن. باز فقط «کِی»: `kind`، `brief`، `remind_at`، `reminded_on` و `on_day` (فهرست: روز شروع نوبت؛
   روزانه: روزی که ثبت شده). `tlOnDay` می‌سازدش و send-push (`tools-today.ts`، `toolRemindRun`، `digestFor`) فقط همون رو می‌خونه. هوش به هیچ‌کدوم راه نداره.

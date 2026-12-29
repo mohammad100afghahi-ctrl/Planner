@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { stripTypeScriptTypes } from 'node:module';
 import { ringingToday } from '../../supabase/functions/send-push/reminders-today.ts';
-import { toolRings, toolWaits } from '../../supabase/functions/send-push/tools-today.ts';
+import { ticksWait, toolRings, toolWaits } from '../../supabase/functions/send-push/tools-today.ts';
 import * as mcpReminders from '../../supabase/functions/madar-mcp/reminders.ts';
 
 process.env.TZ = 'Asia/Baghdad';
@@ -255,13 +255,22 @@ check('MCP: get_today leaves out a shelved task\'s reminder', r.reminders_next_7
 
 /* ---------- «ابزارها»: when a tool's reminder goes out, and what it says ---------- */
 const tl = (p = {}) => ({ id:'t', name:'x', kind:'log', remind_at:'21:00', reminded_on:null, ...p });
-check('tool: rings on its minute', toolRings(tl(), '2099-12-17', '21:00'), true);
-check('tool: not before', toolRings(tl(), '2099-12-17', '20:59'), false);
-check('tool: a missed minute is made up', toolRings(tl(), '2099-12-17', '21:07'), true);
-check('tool: hours late is dropped', toolRings(tl(), '2099-12-17', '23:00'), false);
-check('tool: once a day', toolRings(tl({ reminded_on:'2099-12-17' }), '2099-12-17', '21:01'), false);
-check('tool: again the next day', toolRings(tl({ reminded_on:'2099-12-16' }), '2099-12-17', '21:00'), true);
-check('tool: no time, no reminder', toolRings(tl({ remind_at:null }), '2099-12-17', '21:00'), false);
+check('tool: rings on its minute', toolRings(tl(), '2099-12-17', '21:00').length > 0, true);
+check('tool: not before', toolRings(tl(), '2099-12-17', '20:59').length > 0, false);
+check('tool: a missed minute is made up', toolRings(tl(), '2099-12-17', '21:07').length > 0, true);
+check('tool: hours late is dropped', toolRings(tl(), '2099-12-17', '23:00').length > 0, false);
+check('tool: once a day', toolRings(tl({ reminded_on:'2099-12-17' }), '2099-12-17', '21:01').length > 0, false);
+check('tool: again the next day', toolRings(tl({ reminded_on:'2099-12-16' }), '2099-12-17', '21:00').length > 0, true);
+check('tool: no time, no reminder', toolRings(tl({ remind_at:null }), '2099-12-17', '21:00').length > 0, false);
+check('tool: a day marked with no minute is done', toolRings(tl({ reminded_on:'2099-12-17', reminded_hm:null }), '2099-12-17', '21:00').length, 0);
+check('tool: an hour later than the mark still rings', toolRings(tl({ reminded_on:'2099-12-17', reminded_hm:'20:00' }), '2099-12-17', '21:00').length, 1);
+check('tool: «تا چند هفته» — the last day rings, the next is quiet', ['2099-12-17', '2099-12-16'].map(until => toolRings(tl({ until }), '2099-12-17', '21:00').length), [1, 0]);
+const two = (p = {}) => tl({ remind_at:null, remind_ticks:[{ id:'a', at:'08:00' }, { id:'b', at:'21:00' }], ...p });
+check('ticks: each at its own hour', ['08:00', '21:00', '12:00'].map(hm => toolRings(two(), '2099-12-17', hm).map(r => r.id).join()), ['a', 'b', '']);
+check('ticks: the morning one does not use up the day', toolRings(two({ reminded_on:'2099-12-17', reminded_hm:'08:00' }), '2099-12-17', '21:00').map(r => r.id), ['b']);
+check('ticks: … and is not sent twice', toolRings(two({ reminded_on:'2099-12-17', reminded_hm:'08:00' }), '2099-12-17', '08:01').length, 0);
+check('ticks: the morning ticked, the night still says so', ticksWait([{ id:'b', at:'21:00' }], ['a']), 'نوبت ساعت ۲۱:۰۰ هنوز تیک نخورده');
+check('ticks: ticked already, nothing', ticksWait([{ id:'b', at:'21:00' }], ['a', 'b']), '');
 check('tool: a log says so only while the day is empty', [toolWaits('log', 0), toolWaits('log', 1)], ['امروز هنوز ثبت نشده', '']);
 check('tool: a list counts whose turn it is', [toolWaits('list', 0), toolWaits('list', 12)], ['', '۱۲ مورد نوبتشه']);
 

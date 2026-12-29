@@ -4,7 +4,7 @@ import webpush from "npm:web-push@3.6.7";
 import jalaali from "npm:jalaali-js@1.2.8";
 import { hooshavarNightRun } from "./hooshavar-night.ts"; // هوشاور › گزارش شبانه — remove with it
 import { ringingToday, taskTitleAads, turnRingingToday } from "./reminders-today.ts";
-import { toolRings, ToolRow, toolWaits } from "./tools-today.ts";
+import { ticksWait, toolOver, toolRings, ToolRow, toolWaits } from "./tools-today.ts";
 
 /* ---------- اعلان روی گوشی ----------
    Three ways in:
@@ -43,7 +43,8 @@ const b64url = (buf: ArrayBuffer | Uint8Array) =>
 /* Persian digits are bidi class EN, so right after a Latin name they join its
    left-to-right run: «Claude Pro — ۱۴ روز» comes out as «۱۴ — Claude Pro روز».
    A right-to-left mark in front of each number cuts it loose from the name. */
-const bidi = (text: string) => String(text || "").replace(/[۰-۹]+/g, "\u200F$&");
+// an hour («۲۱:۳۰») is one number: a mark inside it would turn it round
+const bidi = (text: string) => String(text || "").replace(/[۰-۹]+(?::[۰-۹]+)*/g, "\u200F$&");
 const clip = (text: string, max: number) => text.length > max ? text.slice(0, max - 1) + "…" : text;
 const fromB64url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 
@@ -499,9 +500,10 @@ async function digestFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
   for (const d of dated) rows.push({ ...d, rank: d.n <= 0 ? 0 : 5 });
   // «ابزارها» that بریف has: one line a tool, and every entry of a list counts as a row like in the app
   try {
-    const { data: tools, error } = await sb.from("tools").select("id, name, kind").eq("user_id", uid).eq("brief", true);
+    const { data: tools, error } = await sb.from("tools").select("id, name, kind, until").eq("user_id", uid).eq("brief", true);
     if (error) throw error;
     for (const t of tools || []) {
+      if (toolOver(t, today)) continue;
       const n = await toolCount(sb, uid, t as ToolRow, today), waits = toolWaits(t.kind, n);
       if (!waits) continue;
       rows.push({ line: `${sealedText(sealed, t.name, `tools:name:${t.id}`, 40, "یکی از ابزارها")} — ${waits}`, rank: t.kind === "list" ? 0 : 5, n: 0 });
@@ -532,30 +534,37 @@ async function digestFor(sb: SupabaseClient, uid: string): Promise<Payload[]> {
 
 /* ---------- «ابزارها» ----------
    «یادم بنداز» of a tool: once a day at its own time, a plain notification. A list says how many entries' turn
-   has come, a log that today is still empty; nothing waiting, nothing sent. */
+   has come, a log that today is still empty, a few ticks a day each at its own hour; nothing waiting, nothing sent. */
 async function toolCount(sb: SupabaseClient, uid: string, t: ToolRow, today: string): Promise<number> {
   const q = sb.from("tool_entries").select("id", { count: "exact", head: true }).eq("user_id", uid).eq("tool_id", t.id);
   const { count, error } = await (t.kind === "log" ? q.eq("on_day", today) : q.lte("on_day", today));
   if (error) throw error;
   return count || 0;
 }
+async function toolTicked(sb: SupabaseClient, t: ToolRow, today: string): Promise<string[]> {
+  const { data, error } = await sb.from("tool_entries").select("ticked").eq("tool_id", t.id).eq("on_day", today);
+  if (error) throw error;
+  return (data || []).flatMap((e: any) => e.ticked || []);
+}
 async function toolRemindRun(sb: SupabaseClient) {
   const local = new Date(Date.now() + TZ_OFFSET_HOURS * 3600_000).toISOString(), today = local.slice(0, 10), hm = local.slice(11, 16);
-  const { data, error } = await sb.from("tools").select("id, user_id, name, kind, remind_at, reminded_on").not("remind_at", "is", null);
+  const { data, error } = await sb.from("tools").select("id, user_id, name, kind, remind_at, remind_ticks, until, reminded_on, reminded_hm")
+    .or("remind_at.not.is.null,remind_ticks.not.is.null");
   if (error) throw error;
   const results: any[] = [];
   for (const t of (data || []) as (ToolRow & { user_id: string })[]) {
-    if (!toolRings(t, today, hm)) continue;
+    const rings = toolRings(t, today, hm);
+    if (!rings.length) continue;
     try {
-      const waits = toolWaits(t.kind, await toolCount(sb, t.user_id, t, today));
-      // the day is marked first: of two runs over the same minute only one gets the row back
-      const { data: mine, error: e2 } = await sb.from("tools").update({ reminded_on: today }).eq("id", t.id)
-        .or(`reminded_on.is.null,reminded_on.lt.${today}`).select("id");
+      const waits = t.remind_at ? toolWaits(t.kind, await toolCount(sb, t.user_id, t, today)) : ticksWait(rings, await toolTicked(sb, t, today));
+      // the minute is marked first: of two runs over the same minute only one gets the row back
+      const { data: mine, error: e2 } = await sb.from("tools").update({ reminded_on: today, reminded_hm: hm }).eq("id", t.id)
+        .or(`reminded_on.is.null,reminded_on.lt.${today},and(reminded_on.eq.${today},reminded_hm.lt."${rings.map((r) => r.at).sort()[0]}")`).select("id");
       if (e2) throw e2;
       if (!waits || !mine?.length) continue;
       const sealed: Sealed[] = [];
       const title = sealedText(sealed, t.name, `tools:name:${t.id}`, 40, "یکی از ابزارها");
-      results.push(await sendTo(sb, t.user_id, { title, body: `${waits}.`, tag: `medar-tool-${t.id}`, view: "tools", ...(sealed.length ? { sealed } : {}) }));
+      results.push(await sendTo(sb, t.user_id, { title, body: `${waits}${t.until === today ? "؛ امروز روز آخره" : ""}.`, tag: `medar-tool-${t.id}${t.remind_at ? "" : "-" + rings[0].at}`, view: "tools", ...(sealed.length ? { sealed } : {}) }));
     } catch (e) { console.error("tool reminder", t.id, e); results.push({ error: String((e as any)?.message ?? e) }); }
   }
   return results;

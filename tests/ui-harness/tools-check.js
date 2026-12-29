@@ -96,6 +96,22 @@ export async function run(){
   ok('no turn any more: the server forgets the day', se.onDay === null);
   const wl = g(`tlEntriesOf('tl-water').find(e => e.day === dateKey(new Date()))`);
   ok('log entry: its own day', g(`tlOnDay(tlTool('tl-water'), tlEntry('${wl.id}'))`) === today);
+  // a few ticks a day, each with its hour, for four weeks
+  g(`startTool('tick'); tlNameIn('آزمون'); tlDo('remind'); tlTickMany(true); tlDo('span'); saveToolBuild()`);
+  const eid = state.tlOpen, ec = g(`tlTool('${eid}').cfg`), [am, pm] = ec.fields; await wait(100);
+  row = sent('tools', eid); row = Array.isArray(row) ? row[0] : row;
+  ok('ticks: each has its hour, the tool none', am.remind === '08:00' && pm.remind === '21:00' && row.remind_at === null && JSON.stringify(row.remind_ticks) === JSON.stringify([{ id:am.id, at:'08:00' }, { id:pm.id, at:'21:00' }]));
+  ok('span: four weeks end on day 28', row.until === g('addDaysKey')(today, 27) && document.querySelector('#app main').innerText.includes('روز ۱ از ۲۸'));
+  g(`tlTick('${eid}', '${am.id}')`); await wait(100);
+  row = sent('tool_entries', eid); row = Array.isArray(row) ? row[0] : row;
+  ok('ticks: the server learns which, by id only', JSON.stringify(row.ticked) === JSON.stringify([am.id]) && row.on_day === today);
+  g(`editTool('${eid}'); tlTickQuiet('${am.id}'); saveToolBuild()`); ok('ticks: one can be quiet', g(`toolRow(tlTool('${eid}')).remind_ticks.length`) === 1);
+  g(`editTool('${eid}'); tlTickMany(false); saveToolBuild()`); ok('ticks: back to one, back to one hour', !!g(`toolRow(tlTool('${eid}'))`).remind_at === !!g(`tlTool('${eid}').cfg.remind`) && g(`toolRow(tlTool('${eid}')).remind_ticks`) === null);
+  g(`tlTick('${eid}', '${am.id}'); tlTool('${eid}').cfg.span.from = addDaysKey(dateKey(new Date()), -27); render()`);
+  ok('span: the last day still counts', g(`toolBriefRows().today.some(r => r.text === 'آزمون')`));
+  g(`tlTool('${eid}').cfg.span.from = addDaysKey(dateKey(new Date()), -28); render()`);
+  ok('span: over — out of the brief, what is written stays', !g(`toolBriefRows().today.some(r => r.text === 'آزمون')`) && document.querySelector('#app main').innerText.includes('تموم شد'));
+  g(`tlDeleteTool('${eid}')`);
   // a row someone tampered with: bad ids, days and numbers never reach the page
   const bad = `x');window.__xss=1;('`, tag = '<img src=y onerror=window.__xss=1>';
   state.tools.push(g('toolFromRow')({ id:'tl-bad', name:tag, config:JSON.stringify({ mode:tag, color:tag, icon:tag, remind:tag, cycle:{ days:tag }, views:['list', 'board', 'constructor'],
