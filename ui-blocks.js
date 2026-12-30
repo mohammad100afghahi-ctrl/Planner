@@ -10,7 +10,7 @@
 const TB_ON_KEY = 'medar-today-blocks';
 const TB_SNAP = 15, TB_DAY = 1440, TB_LEN = 60, TB_GAP = 15;
 const TB_HOLD = 350, TB_SLOP = 8;
-const TB_REST = ['استراحت', 'ناهار'];
+const TB_REST = ['ناهار', 'شام', 'استراحت', 'تفریح'];
 const tbHour = () => isDesk() ? 72 : 80; // px an hour
 let timeBlocksReady = false;
 
@@ -83,6 +83,7 @@ const tbFloorH = m => Math.floor(m / 60) * 60;
 const tbClock = m => fd(`${Math.floor(m / 60) % 24}:${String(m % 60).padStart(2, '0')}`);
 const tbLenText = m => m > 60 && m % 60 ? `${fd(Math.floor(m / 60))} ساعت و ${fd(m % 60)}` : formatDuration(m);
 const tbSpan = (a, b) => `${tbClock(a)} تا ${tbClock(b)}`;
+const tbSpanHtml = (a, b) => `<b>${tbClock(a)}</b> تا <b>${tbClock(b)}</b>`;
 const tbLenOf = t => Math.min(240, Math.max(TB_SNAP, tbUp(t.durationMin || TB_LEN)));
 function tbSetDay(day){ state.tbDay = day === 'tomorrow' ? tbTomorrow() : ''; state.tbFrom = null; render(); }
 
@@ -261,12 +262,14 @@ function tbWindow(){
   const w = tbWaiting(e.day), chosen = e.taskIds.map(id => state.tasks.find(t => t.id === id)).filter(Boolean);
   const all = [...chosen, ...[...w.own, ...w.old].filter(t => !e.taskIds.includes(t.id))];
   const shown = e.all ? all : all.slice(0, Math.max(6, chosen.length));
-  const names = [...new Set([...state.timeBlocks.filter(b => b.title && !b.taskIds.length).sort((a, b) => b.day.localeCompare(a.day)).slice(0, 40).map(b => b.title), ...TB_REST])].slice(0, 4);
+  // the names the user wrote themself lately come first and stay on offer; the ready ones follow
+  const mine = [...new Set(state.timeBlocks.filter(b => b.title && !b.taskIds.length).sort((a, b) => b.day.localeCompare(a.day)).slice(0, 40).map(b => b.title))].filter(n => !TB_REST.includes(n)).slice(0, 6);
+  const names = [...mine, ...TB_REST];
   const ok = (e.title || '').trim() || e.taskIds.length;
   const step = (d, icon, label) => `<button type="button" onclick="tbStep(${d})" aria-label="${label}" class="tb-step">${fa(icon, 'text-xs')}</button>`;
   return `<div class="tl-fit tb-win">${renderDialog({ title: e.id ? 'بلوک' : 'بلوک تازه', onClose:'tbClose()', body:`
     <div class="tb-when">
-      <button type="button" onclick="openTimeDlg('tbStart')" aria-label="شروع بلوک" class="tb-at"><b>${tbClock(e.start)}</b><span>تا ${tbClock(e.start + e.len)}</span></button>
+      <button type="button" onclick="openTimeDlg('tbStart')" aria-label="شروع بلوک" class="tb-at"><span class="tb-time">${tbSpanHtml(e.start, e.start + e.len)}</span></button>
       <div class="tb-len">${step(-1, 'minus', 'کوتاه‌تر')}<b>${tbLenText(e.len)}</b>${step(1, 'plus', 'بلندتر')}</div>
     </div>
     ${all.length ? `<div class="te-row">
@@ -315,14 +318,14 @@ function tbBlockHtml(b, i, blocks, from, now){
   const lane = !b.carried && blocks.slice(0, i).some(x => !x.carried && x.end > b.start); // two devices at once: side by side, never hidden
   const size = tall < 34 ? 's' : tall < 56 ? 'm' : 'l';
   const many = b.tasks.length > 1 || (b.title && b.tasks.length);
-  const fit = Math.max(0, Math.floor((tall - 52) / 28));
-  const left = live ? `${formatDuration(b.end - now)} مونده` : '';
-  const when = `<span class="tb-time">${left || (size === 'l' ? `${tbSpan(b.start, b.end)}` : formatDuration(len))}</span>`;
+  const fit = Math.max(0, Math.floor((tall - (isDesk() ? 38 : 52)) / 28));
+  const left = live && size === 'l' ? `<em class="tb-left">${formatDuration(b.end - now)} مونده</em>` : '';
+  const when = `${left}<span class="tb-time">${tbSpanHtml(b.start, b.end)}</span>`;
   const tint = tbTint(b);
   return `
     <div data-tb="${b.id}" role="button" tabindex="0" aria-label="${ea(tbName(b))}، ${tbSpan(b.start, b.end)}" onkeydown="if(event.target === this && event.key === 'Enter') tbOpen('${b.id}')"
       class="tb-block tb-${size} ${b.tasks.length ? '' : 'tb-free'} ${live ? 'tb-live' : ''} ${b.done ? 'tb-done' : ''} ${b.carried ? 'tb-carried' : ''} ${past && !b.open && !b.carried ? 'tb-past' : ''} ${lane ? 'tb-lane' : ''}"
-      style="top:${(b.start - from) * h}px;height:${tall}px;${tint ? `--tb:${tint}` : ''}">
+      style="top:${(b.start - from) * h}px;height:${tall}px;${tint ? `--tb:${tint};` : ''}${live ? `--gone:${((now - b.start) / len * 100).toFixed(1)}%` : ''}">
       <div class="tb-head">${b.tasks.length === 1 && !b.title && !b.carried ? tbTick(b.tasks[0]) : ''}<span class="tb-name" dir="auto">${esc(tbName(b))}</span>${when}</div>
       ${many && fit && !b.carried ? `<div class="tb-tasks">${b.tasks.slice(0, b.tasks.length > fit ? Math.max(1, fit - 1) : fit).map(t => `<div class="${t.done ? 'tb-off' : ''}">${tbTick(t)}<span dir="auto">${esc(t.title)}</span></div>`).join('')}${b.tasks.length > fit && fit > 1 ? `<em>و ${fd(b.tasks.length - fit + 1)} کار دیگه</em>` : ''}</div>` : ''}
       ${b.carried ? '' : '<span class="tb-grip" data-grip></span>'}
@@ -510,7 +513,7 @@ function tbDraw(){
   const [a, b] = (d.pos && d.pos.get(m.id)) || [m.start, m.end];
   put(d.el, a, b);
   const time = d.el.querySelector('.tb-time');
-  if(time) time.textContent = tbSpan(a, b);
+  if(time) time.innerHTML = tbSpanHtml(a, b);
 }
 // held near the top or bottom edge, the page rolls under it
 function tbRoll(){

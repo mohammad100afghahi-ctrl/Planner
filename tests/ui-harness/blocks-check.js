@@ -113,6 +113,11 @@ export async function run(){
     tbNew(1080); state.tbEdit.title = '<img src=x onerror=window.__xss=1> "\'`'; tbDone(); tbNew(1200); await wait(60); ok('text stays text', !window.__xss && !document.querySelector('#app img[src=x]'));
     const chip = [...document.querySelectorAll('.modal-overlay .te-chip')].find(c => c.textContent.includes('<img')); if(chip) chip.click(); ok('a name with quotes can be picked again', !!chip && state.tbEdit.title.includes('onerror'), state.tbEdit.title); tbClose();
 
+    // every block, short ones too, says its hours; the names on offer: the user's own, then the ready ones
+    set([], [mk('w1', 780, 795, { title:'کوتاه' }), mk('w2', 840, 870, { title:'نیم' }), mk('w3', 900, 1000, { title:'فیلم' })]);
+    ok('hours on every block', ['w1', 'w2', 'w3'].every(id => { const el = box(id).querySelector('.tb-time'), r = el.getBoundingClientRect(), o = box(id).getBoundingClientRect(); return el.querySelectorAll('b').length === 2 && r.left >= o.left && r.right <= o.right && r.bottom <= o.bottom + 1; }));
+    tbNew(1100); const offered = [...document.querySelectorAll('.tb-win .te-chip')].map(c => c.textContent.trim()); ok('names on offer', ['فیلم', 'ناهار', 'شام', 'استراحت', 'تفریح'].every(n => offered.includes(n)) && offered.indexOf('فیلم') < offered.indexOf('ناهار'), offered); tbClose();
+
     // Escape closes the time dialog, then the window
     set([task('es')], []); tbNew(900); tbPickTask('es'); ok('the chosen task is painted', getComputedStyle(document.querySelector('.tb-win .te-chip.is-on')).backgroundColor !== getComputedStyle(document.querySelector('.tb-at')).backgroundColor);
     byHand(() => openTimeDlg('tbStart'))(); const esc = () => (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key:'Escape', bubbles:true, cancelable:true }));
