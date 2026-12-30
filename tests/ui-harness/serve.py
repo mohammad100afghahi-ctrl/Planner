@@ -73,4 +73,5 @@ class H(SimpleHTTPRequestHandler):
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', '8770'))
     print(f'harness on http://127.0.0.1:{port}/app', flush=True)
+    ThreadingHTTPServer.request_queue_size = 128  # the default 5 dropped some of the page's many files
     ThreadingHTTPServer(('127.0.0.1', port), H).serve_forever()

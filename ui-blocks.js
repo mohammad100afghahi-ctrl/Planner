@@ -10,8 +10,7 @@
 const TB_ON_KEY = 'medar-today-blocks';
 const TB_SNAP = 15, TB_DAY = 1440, TB_LEN = 60, TB_GAP = 15;
 const TB_HOLD = 350, TB_SLOP = 8;
-const TB_REST = ['ناهار', 'شام', 'استراحت', 'تفریح'];
-const tbHour = () => isDesk() ? 72 : 80; // px an hour
+const tbHour = () => isDesk() ? 88 : 96; // px an hour: two tasks fit in half of one
 let timeBlocksReady = false;
 
 /* ---------- rows ---------- */
@@ -262,9 +261,8 @@ function tbWindow(){
   const w = tbWaiting(e.day), chosen = e.taskIds.map(id => state.tasks.find(t => t.id === id)).filter(Boolean);
   const all = [...chosen, ...[...w.own, ...w.old].filter(t => !e.taskIds.includes(t.id))];
   const shown = e.all ? all : all.slice(0, Math.max(6, chosen.length));
-  // the names the user wrote themself lately come first and stay on offer; the ready ones follow
-  const mine = [...new Set(state.timeBlocks.filter(b => b.title && !b.taskIds.length).sort((a, b) => b.day.localeCompare(a.day)).slice(0, 40).map(b => b.title))].filter(n => !TB_REST.includes(n)).slice(0, 6);
-  const names = [...mine, ...TB_REST];
+  // on offer: only names the user wrote themself, the latest first
+  const names = [...new Set(state.timeBlocks.filter(b => b.title && !b.taskIds.length).sort((a, b) => b.day.localeCompare(a.day)).slice(0, 40).map(b => b.title))].slice(0, 6);
   const ok = (e.title || '').trim() || e.taskIds.length;
   const step = (d, icon, label) => `<button type="button" onclick="tbStep(${d})" aria-label="${label}" class="tb-step">${fa(icon, 'text-xs')}</button>`;
   return `<div class="tl-fit tb-win">${renderDialog({ title: e.id ? 'بلوک' : 'بلوک تازه', onClose:'tbClose()', body:`
@@ -279,9 +277,9 @@ function tbWindow(){
     <div class="space-y-3">
       <input type="text" id="tb-title" data-preserve dir="auto" value="${ea(e.title)}" placeholder="${e.taskIds.length ? 'اسم بلوک (اختیاری)' : all.length ? 'یا خودت بنویس…' : 'چی کار می‌کنی؟'}" aria-label="اسم بلوک" class="te-in"
         oninput="const was = !!state.tbEdit.title.trim(); state.tbEdit.title = this.value; if(was !== !!this.value.trim()) render()" onkeydown="if(event.key === 'Enter' && !event.isComposing){ event.preventDefault(); tbDone(); }">
-      ${!e.taskIds.length ? (e.title.trim() && !TB_REST.includes(e.title.trim()) && (e.id || !names.includes(e.title.trim()))
+      ${!e.taskIds.length ? (e.title.trim() && (e.id || !names.includes(e.title.trim()))
         ? `<button type="button" role="checkbox" aria-checked="${e.asTask}" onclick="state.tbEdit.asTask = !state.tbEdit.asTask; render()" class="tb-astask"><i class="tb-box ${e.asTask ? 'is-on' : ''}">${e.asTask ? fa('check') : ''}</i>یه کار تیک‌دار باشه</button>`
-        : `<div class="te-row">${names.map(n => `<button type="button" onclick="tbPickName('${ea(n.replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}')" class="te-chip ${e.title.trim() === n ? 'is-on' : ''}" dir="auto">${esc(n)}</button>`).join('')}</div>`) : ''}
+        : !names.length ? '' : `<div class="te-row">${names.map(n => `<button type="button" onclick="tbPickName('${ea(n.replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}')" class="te-chip ${e.title.trim() === n ? 'is-on' : ''}" dir="auto">${esc(n)}</button>`).join('')}</div>`) : ''}
     </div>`,
     footer: dlgPrimary('ثبت', 'tbDone()', ok ? '' : 'disabled')
       + (e.id && e.taskIds.length === 1 ? dlgSecondary('ویرایش کار', 'tbTaskEditor()') : '')
@@ -312,22 +310,35 @@ const tbTint = b => { const tag = b.tasks.flatMap(t => t.tagIds).map(tagById).fi
 function tbTick(t){
   return `<button type="button" onclick="toggleTaskDone('${t.id}', event)" aria-label="${t.done ? 'برگرداندن' : 'انجام شد'}: ${ea(t.title)}" class="tb-tick ${t.done ? 'is-on' : ''}"><i>${t.done ? fa('check') : ''}</i></button>`;
 }
+/* What a block shows: its own name if it has one, then every task in it. The words are as large as the height allows (three sizes);
+   too many for one column, they go side by side, and only past that is the rest a number. On a phone the hours take their own
+   line under the names when there is room, so a name gets the full width. */
+const TB_ROW = [17, 20, 27], TB_TIME_ROW = 20;
+function tbFit(b, tall, low){
+  const all = b.title ? [b, ...b.tasks] : b.tasks, n = all.length, desk = isDesk();
+  const room = tall - (low ? 7 : 16), below = !desk && room >= n * TB_ROW[0] + TB_TIME_ROW, h = below ? room - TB_TIME_ROW : room;
+  const tier = TB_ROW.findLastIndex(r => n * r <= h);
+  if(tier >= 0) return { rows:all, more:0, cols:1, tier:tier + 1, below, two:tier === 2 && h / n >= 46 };
+  const lines = Math.max(1, Math.floor(h / TB_ROW[0])), cols = Math.min(desk ? 3 : 2, Math.ceil(n / lines)), fits = n <= lines * cols;
+  const rows = fits ? all : all.slice(0, Math.max(1, lines * cols - 1));
+  return { rows, more:n - rows.length, cols, tier:1, below, two:false };
+}
 function tbBlockHtml(b, i, blocks, from, now){
   const h = tbHour() / 60, len = b.end - b.start, tall = len * h;
   const live = now != null && !b.carried && b.start <= now && b.end > now, past = now != null && b.end <= now;
   const lane = !b.carried && blocks.slice(0, i).some(x => !x.carried && x.end > b.start); // two devices at once: side by side, never hidden
-  const size = tall < 34 ? 's' : tall < 56 ? 'm' : 'l';
-  const many = b.tasks.length > 1 || (b.title && b.tasks.length);
-  const fit = Math.max(0, Math.floor((tall - (isDesk() ? 38 : 52)) / 28));
-  const left = live && size === 'l' ? `<em class="tb-left">${formatDuration(b.end - now)} مونده</em>` : '';
-  const when = `${left}<span class="tb-time">${tbSpanHtml(b.start, b.end)}</span>`;
+  const low = tall < 70, { rows, more, cols, tier, below, two } = tbFit(b, tall, low);
+  const left = live && (below || (isDesk() && !low)) ? `<em class="tb-left">${formatDuration(b.end - now)} مونده</em>` : '';
   const tint = tbTint(b);
   return `
-    <div data-tb="${b.id}" role="button" tabindex="0" aria-label="${ea(tbName(b))}، ${tbSpan(b.start, b.end)}" onkeydown="if(event.target === this && event.key === 'Enter') tbOpen('${b.id}')"
-      class="tb-block tb-${size} ${b.tasks.length ? '' : 'tb-free'} ${live ? 'tb-live' : ''} ${b.done ? 'tb-done' : ''} ${b.carried ? 'tb-carried' : ''} ${past && !b.open && !b.carried ? 'tb-past' : ''} ${lane ? 'tb-lane' : ''}"
+    <div data-tb="${b.id}" role="button" tabindex="0" aria-label="${ea(b.title || b.tasks.map(t => t.title).join('، '))}، ${tbSpan(b.start, b.end)}" onkeydown="if(event.target === this && event.key === 'Enter') tbOpen('${b.id}')"
+      class="tb-block tb-r${tier} ${low ? 'tb-low' : ''} ${tall < 34 ? 'tb-s' : ''} ${below ? 'tb-below' : ''} ${two ? 'tb-two' : ''} ${b.tasks.length ? '' : 'tb-free'} ${live ? 'tb-live' : ''} ${b.done ? 'tb-done' : ''} ${b.carried ? 'tb-carried' : ''} ${past && !b.open && !b.carried ? 'tb-past' : ''} ${lane ? 'tb-lane' : ''}"
       style="top:${(b.start - from) * h}px;height:${tall}px;${tint ? `--tb:${tint};` : ''}${live ? `--gone:${((now - b.start) / len * 100).toFixed(1)}%` : ''}">
-      <div class="tb-head">${b.tasks.length === 1 && !b.title && !b.carried ? tbTick(b.tasks[0]) : ''}<span class="tb-name" dir="auto">${esc(tbName(b))}</span>${when}</div>
-      ${many && fit && !b.carried ? `<div class="tb-tasks">${b.tasks.slice(0, b.tasks.length > fit ? Math.max(1, fit - 1) : fit).map(t => `<div class="${t.done ? 'tb-off' : ''}">${tbTick(t)}<span dir="auto">${esc(t.title)}</span></div>`).join('')}${b.tasks.length > fit && fit > 1 ? `<em>و ${fd(b.tasks.length - fit + 1)} کار دیگه</em>` : ''}</div>` : ''}
+      <div class="tb-in">
+        <div class="tb-items" style="--cols:${cols}">${rows.map(t => t === b ? `<div class="tb-it"><span class="tb-name" dir="auto">${esc(tbName(b))}</span></div>`
+          : `<div class="tb-it ${t.done ? 'tb-off' : ''}">${b.carried ? '' : tbTick(t)}<span class="tb-name" dir="auto">${esc(t.title)}</span></div>`).join('')}${more ? `<em class="tb-more-n">و ${fd(more)} کار دیگه</em>` : ''}</div>
+        <div class="tb-side-t"><span class="tb-time">${tbSpanHtml(b.start, b.end)}</span>${left}</div>
+      </div>
       ${b.carried ? '' : '<span class="tb-grip" data-grip></span>'}
     </div>`;
 }
@@ -470,8 +481,8 @@ function tbLift(){
     d.t = d.taskId && state.tasks.find(t => t.id === d.taskId);
     d.id = uid();
     d.el = document.createElement('div');
-    d.el.className = 'tb-block tb-l tb-ghost';
-    d.el.innerHTML = `<div class="tb-head"><span class="tb-name" dir="auto">${d.t ? esc(d.t.title) : ''}</span><span class="tb-time"></span></div>`;
+    d.el.className = 'tb-block tb-r3 tb-ghost';
+    d.el.innerHTML = `<div class="tb-in"><div class="tb-items"><div class="tb-it"><span class="tb-name" dir="auto">${d.t ? esc(d.t.title) : ''}</span></div></div><div class="tb-side-t"><span class="tb-time"></span></div></div>`;
     g.appendChild(d.el);
     if(d.kind === 'new') d.at = Math.floor(tbAt(d.y0) / TB_SNAP) * TB_SNAP;
   }

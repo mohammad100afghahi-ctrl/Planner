@@ -116,7 +116,14 @@ export async function run(){
     // every block, short ones too, says its hours; the names on offer: the user's own, then the ready ones
     set([], [mk('w1', 780, 795, { title:'کوتاه' }), mk('w2', 840, 870, { title:'نیم' }), mk('w3', 900, 1000, { title:'فیلم' })]);
     ok('hours on every block', ['w1', 'w2', 'w3'].every(id => { const el = box(id).querySelector('.tb-time'), r = el.getBoundingClientRect(), o = box(id).getBoundingClientRect(); return el.querySelectorAll('b').length === 2 && r.left >= o.left && r.right <= o.right && r.bottom <= o.bottom + 1; }));
-    tbNew(1100); const offered = [...document.querySelectorAll('.tb-win .te-chip')].map(c => c.textContent.trim()); ok('names on offer', ['فیلم', 'ناهار', 'شام', 'استراحت', 'تفریح'].every(n => offered.includes(n)) && offered.indexOf('فیلم') < offered.indexOf('ناهار'), offered); tbClose();
+    tbNew(1100); const offered = [...document.querySelectorAll('.tb-win .te-chip')].map(c => c.textContent.trim()); ok('only the user\'s own names on offer', same([...offered].sort(), ['فیلم', 'نیم', 'کوتاه'].sort()), offered); tbClose();
+    set([], []); tbNew(1100); ok('no names yet: nothing offered', !document.querySelector('.tb-win .te-chip')); tbClose();
+    // every task of a block is on the page, whole inside it, and its name is never smaller than the hours
+    const pack = (n, len, title = '') => { set(Array.from({ length:n }, (_, i) => task('p' + i)), [mk('pk', 780, 780 + len, { title, taskIds:Array.from({ length:n }, (_, i) => 'p' + i) })]);
+      const o = box('pk').getBoundingClientRect(), names = [...box('pk').querySelectorAll('.tb-name')];
+      return { seen:names.length, inside:names.every(x => { const r = x.getBoundingClientRect(); return r.height > 0 && r.width > 30 && r.top >= o.top - 1 && r.bottom <= o.bottom + 1; }), lead:names.every(x => parseFloat(getComputedStyle(x).fontSize) >= parseFloat(getComputedStyle(box('pk').querySelector('.tb-time b')).fontSize)) }; };
+    for(const [n, len] of [[1, 15], [2, 15], [1, 30], [2, 30], [3, 30], [2, 45], [3, 45], [4, 45], [2, 60], [3, 60], [5, 60], [6, 90]]){ const g = pack(n, len); ok(`${n} tasks in ${len} minutes all seen`, g.seen === n && g.inside && g.lead, g); }
+    { const g = pack(2, 45, 'اسم'); ok('a named block: its name and both tasks', g.seen === 3 && g.inside, g); }
 
     // Escape closes the time dialog, then the window
     set([task('es')], []); tbNew(900); tbPickTask('es'); ok('the chosen task is painted', getComputedStyle(document.querySelector('.tb-win .te-chip.is-on')).backgroundColor !== getComputedStyle(document.querySelector('.tb-at')).backgroundColor);
