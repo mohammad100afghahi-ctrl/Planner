@@ -3,9 +3,7 @@
 --   title                     a block's own name («ناهار»), sealed (vault.js); empty = its tasks name it
 --   task_ids                  the tasks done in it. No foreign key inside an array: the trigger below takes a deleted task out
 --   carried                   its time passed with a task still open, and that was planned again further on
--- No AI reads it («no ai»).
---
--- ⏳ NOT applied yet: waits for the user's word on the feature. Before applying, compare private.backup_tables() with the live one.
+-- No AI reads it («no ai»). Applied 2026-12-30.
 
 create table if not exists public.time_blocks (
   id          uuid primary key default gen_random_uuid(),
