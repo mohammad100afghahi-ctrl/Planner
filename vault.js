@@ -61,6 +61,8 @@ const VAULT_FIELDS = {
   // ابزارها (sql/tools.sql): a tool's name and shape, and everything written in it. when (on_day, remind_at, until, a tick's hour) and which kind stay plain
   tools:               { key:'id', cols:['name', 'config'], state:'tools', label:'ابزارها' },
   tool_entries:        { key:'id', cols:['data'], state:'toolEntries', label:'ابزارها' },
+  // زمان‌بندی بلوکی (ui-blocks.js): a block's own name; its day, hours and which tasks it holds stay plain
+  time_blocks:         { key:'id', cols:['title'], state:'timeBlocks', label:'کارها' },
   // تلویزیون: the birthday and the town (place_lat, place_lon and birth_date are text on the server since). The TV opens
   // them with the key it got from the phone (ui-tv.js, «کلید با QR»); sleep_from and sleep_to stay plain
   tv_settings:         { key:null, cols:['birth_date', 'place_name', 'place_lat', 'place_lon'], state:'tvSettings', label:'تلویزیون' },

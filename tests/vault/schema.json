@@ -27,6 +27,7 @@
   "tags": ["name", "color"],
   "tasks": ["title", "priority", "difficulty", "notes", "reminder_kind"],
   "tool_entries": ["data", "ticked"],
+  "time_blocks": ["title"],
   "tools": ["name", "config", "remind_at", "kind", "remind_ticks", "reminded_hm"],
   "tv_pairings": ["id", "secret_hash", "token_hash", "user_code", "ip_hash"],
   "tv_settings": ["birth_date", "place_name", "place_lat", "place_lon", "sleep_from", "sleep_to"],

@@ -414,6 +414,7 @@ window.addEventListener('unhandledrejection', e => noteError('promise', e.reason
 <script src="./ui-tools.js"></script>
 <script src="./ui-system.js"></script>
 <script src="./notify.js"></script>
+<script src="./ui-blocks.js"></script>
 <script src="./ui-security.js"></script>
 <script src="./ui-lock.js"></script>
 <script src="./ui-tv.js"></script>
@@ -610,7 +611,7 @@ window.addEventListener('offline', () => { lastSyncNetworkFailed = true; renderS
 setInterval(() => { if(outbox.length && navigator.onLine) goOnline(); }, 30000);
 
 /* ---------- offline snapshot of loaded data ---------- */
-const SNAPSHOT_KEYS = ['tags','tasks','recurringTemplates','tagGoals','purchases','ideas','projects','projectItems','subscriptions','reminders','prompts','wins','motherItems','motherSettings','homeRepairs','homeParts','homeMaint','tvSettings','streakSettings','notifyPrefs','tools','toolEntries'];
+const SNAPSHOT_KEYS = ['tags','tasks','recurringTemplates','tagGoals','purchases','ideas','projects','projectItems','subscriptions','reminders','prompts','wins','motherItems','motherSettings','homeRepairs','homeParts','homeMaint','tvSettings','streakSettings','notifyPrefs','tools','toolEntries','timeBlocks'];
 let dataLoaded = false; // state holds real data (server or snapshot), safe to snapshot
 let snapshotTimer = null;
 function scheduleSnapshot(){
@@ -819,6 +820,7 @@ let state = {
   maintEditor: null,
   streakSettings: null, // { warnTime, ringTime, ring2, ring2Time } — «هشدار زنجیره» (task-reminders.js); null = the defaults
   tvSettings: null, // { birthDate, placeName, placeLat, placeLon } — what the TV shows (ui-tv.js); null until saved once
+  timeBlocks: [], // «زمان‌بندی بلوکی» (ui-blocks.js): [{ id, day, start, end, title, taskIds, carried }], minutes from midnight
   notifyPrefs: null, // { morningAt, items:{ kind:{ off, days, silent, at } }, quietOn } — «اعلان و زنگ» (notify.js); null = everything on
   userEmail: '', // the signed-in account, shown in the header
   moreMenuOpen: false, // phone: the «بخش‌ها» sheet with every tab not on the bar
@@ -906,7 +908,7 @@ async function loadAll(attempt){
   const writesBefore = restWriteSeq;
   // a query that throws instead of answering counts as a failed one, not a crash
   const ask = q => Promise.resolve(q).catch(error => ({ data:null, error }));
-  const [core, remindersRes, promptsRes, winsRes, motherRes, homeRes, projectsRes, tvRes, streakRes, notifyRes, strong, toolsRes] = await Promise.all([
+  const [core, remindersRes, promptsRes, winsRes, motherRes, homeRes, projectsRes, tvRes, streakRes, notifyRes, strong, toolsRes, blocksRes] = await Promise.all([
     Promise.all([
       sb.from('tags').select('*').order('created_at'),
       selectAllRows(() => sb.from('tasks')
@@ -940,6 +942,7 @@ async function loadAll(attempt){
     ask(sb.from('notify_prefs').select('*').maybeSingle()),
     sessionStrong(),
     loadToolRows(),
+    loadTimeBlockRows(),
   ]);
   // the tables answered a weak session with no rows: not the user's data — keep the copy, ask for the code
   if(strong === false) return sessionNotStrong();
@@ -1048,6 +1051,7 @@ async function loadAll(attempt){
   }
   applyProjectRows(projectsRes);
   applyToolRows(toolsRes);
+  applyTimeBlockRows(blocksRes);
   try{
     if(tvRes.error) throw tvRes.error;
     state.tvSettings = tvRes.data ? tvSettingsFromRow(tvRes.data) : null;
@@ -1118,7 +1122,7 @@ function registerRealtimeSync(channel, table, handlers){
   return channel;
 }
 function realtimeFlags(){
-  return [remindersTableReady, promptsTableReady, winsTableReady, motherTableReady, homeTableReady, projectsTableReady, tvSettingsTableReady, streakSettingsTableReady, notifyTableReady, toolsTableReady].join();
+  return [remindersTableReady, promptsTableReady, winsTableReady, motherTableReady, homeTableReady, projectsTableReady, tvSettingsTableReady, streakSettingsTableReady, notifyTableReady, toolsTableReady, timeBlocksReady].join();
 }
 function ensureRealtimeSync(){
   if(syncChannel && syncChannelFlags === realtimeFlags()) return;
@@ -1446,6 +1450,7 @@ function startRealtimeSync(){
   });
 
   if(toolsTableReady) registerToolsSync(channel);
+  if(timeBlocksReady) registerTimeBlocksSync(channel);
   if(winsTableReady) registerRealtimeSync(channel, 'wins', {
     onInsert(row){
       if(state.wins.some(w => w.id === row.id)) return;
@@ -2095,7 +2100,7 @@ async function toggleTaskDone(taskId, evt){
 const taskGoalTags = t => state.tags.filter(tag => t.tagIds.includes(tag.id) && state.tagGoals.some(g => g.tagId === tag.id && g.weeklyMinutes > 0));
 function askTaskMinutes(t){
   if(IN_TV_APP || IN_WIDGET_APP || !taskGoalTags(t).length) return;
-  state.taskCompletionModal = { taskId:t.id, minutes:null };
+  state.taskCompletionModal = { taskId:t.id, minutes:tbMinutesOf(t) }; // its blocks' length, if it had any (ui-blocks.js)
   render();
 }
 function completionSetMinutes(min){ state.taskCompletionModal.minutes = min; render(); }
@@ -4550,7 +4555,7 @@ const BACKUP_TABLE_LABELS = {
   home_repairs:'تعمیرات خونه', home_repair_parts:'قطعه‌های تعمیر', home_maintenance:'نگهداری دوره‌ای خونه',
   tv_settings:'تنظیمات تلویزیون',
   streak_settings:'تنظیمات زنجیره', notify_prefs:'تنظیمات اعلان‌ها',
-  tools:'ابزارها', tool_entries:'ثبت‌های ابزارها',
+  tools:'ابزارها', tool_entries:'ثبت‌های ابزارها', time_blocks:'بلوک‌های زمان',
 };
 const BACKUP_KIND_LABELS = { auto:'خودکار هفتگی', download:'دانلود دستی', 'pre-restore':'قبل از بازیابی' };
 const BACKUP_OVERDUE_DAYS = 30;
@@ -4681,7 +4686,7 @@ function currentBackupCounts(){
     home_repairs: n(state.homeRepairs), home_repair_parts: n(state.homeParts), home_maintenance: n(state.homeMaint),
     tv_settings: state.tvSettings ? 1 : 0,
     streak_settings: state.streakSettings ? 1 : 0, notify_prefs: state.notifyPrefs ? 1 : 0,
-    tools: n(state.tools), tool_entries: n(state.toolEntries),
+    tools: n(state.tools), tool_entries: n(state.toolEntries), time_blocks: n(state.timeBlocks),
     vault_keys: vault.row ? 1 : 0,
   };
 }

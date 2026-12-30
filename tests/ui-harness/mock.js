@@ -244,7 +244,7 @@
   window.__rtFire = (tbl, event, payload) => realtime.filter(h => h.table === tbl && h.event === event).forEach(h => h.cb(payload));
   function table(name){ return (window.FIXTURE.tables[name] || []); }
   // keep=1: a preview the user plays with — what is written to these tables stays, also after a reload
-  const KEPT = ['tools', 'tool_entries', 'tasks'], KEEP_KEY = 'madar-preview-v1';
+  const KEPT = ['tools', 'tool_entries', 'tasks', 'time_blocks'], KEEP_KEY = 'madar-preview-v1';
   function keepWrite(name, op, payload, filters){
     if(!KEPT.includes(name)) return;
     const t = window.FIXTURE.tables, hit = r => filters.every(([k, v]) => Array.isArray(v) ? v.includes(r[k]) : r[k] === v);

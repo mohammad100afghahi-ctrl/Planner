@@ -812,6 +812,7 @@ function renderOverlays(){
     state.streakPanel ? renderStreakPanel() : '',
     state.winSos && !vaultHides('wins') ? renderWinSos() : '',
     toolOverlays(),
+    tbOverlays(),
     lockOverlays(),
     !desk && state.moreMenuOpen ? renderMoreMenu() : '',
     state.undoToast ? renderUndoToast() : '',
@@ -855,6 +856,7 @@ function restoreScrolls(saved){
 }
 function render(){
   if(mfaWaiting) return; // the code screen (ui-security.js) stays until the code is right
+  if(tbDragging()) return; // a block is being drawn or moved (ui-blocks.js): tbDrop draws everything
   if(tabDragging()) return; // a «بخش‌ها» tile is being dragged: tabDrop draws everything once it lands
   if(realtimeHandling) return renderSoon(); // a burst of realtime changes is drawn once
   const ev = window.event;

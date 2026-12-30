@@ -309,10 +309,10 @@ function remindersCard(mob){
 /* ---------- desktop ---------- */
 function renderTodayDesktop(){
   const d = todayData();
-  const { wd, jalali } = fmtHeaderDate(state.today);
+  const { word, date } = tbTitle(), { wd, jalali } = fmtHeaderDate(date);
   const sk = computeStreak();
   const header = deskHeader({
-    title:`امروز، ${wd}`, sub:jalali,
+    title:`${word}، ${wd}`, sub:jalali,
     right: `
       <button type="button" onclick="openStreakPanel()" class="hidden md:flex items-center gap-3 bg-slate-900/50 border border-slate-800 px-4 py-2 rounded-2xl" aria-label="جزئیات زنجیره">
         <div class="flex flex-col items-end">
@@ -324,7 +324,7 @@ function renderTodayDesktop(){
       <div class="hidden md:flex items-center gap-3 bg-slate-900/50 border border-slate-800 px-4 py-2 rounded-2xl">
         <div class="flex flex-col items-end">
           <span class="text-[10px] font-black text-slate-500 uppercase tracking-widest leading-none mb-1">زمان برنامه‌ریزی شده</span>
-          <span class="text-sm font-black text-indigo-400 leading-none">${fmtMin(d.planned)}</span>
+          <span class="text-sm font-black text-indigo-400 leading-none">${fmtMin(tbOn() && !tasksLocked() ? tbPlanned() : d.planned)}</span>
         </div>
         ${fa('clock', 'text-indigo-400')}
       </div>`,
@@ -335,12 +335,13 @@ function renderTodayDesktop(){
     <div class="max-w-5xl mx-auto grid grid-cols-12 gap-8">
       <div class="col-span-8 space-y-8">
         <div class="space-y-6">
-          ${locked ? `<section id="today-tasks"><h3 class="text-sm font-black text-white uppercase tracking-widest mb-4">برنامه امروز</h3>${vaultLockCard('کارها')}</section>` : `
+          ${locked ? `<section id="today-tasks"><h3 class="text-sm font-black text-white uppercase tracking-widest mb-4">برنامه امروز</h3>${vaultLockCard('کارها')}</section>` : tbOn() ? tbPage(false) : `
           <section id="today-tasks">
             <div class="flex items-center justify-between mb-4">
               <h3 class="text-sm font-black text-white uppercase tracking-widest">برنامه امروز</h3>
               <div class="flex items-center gap-2">
                 ${todayFilterButton(d, 'text-xs')}
+                ${tbToggleBtn(false)}
                 <button type="button" onclick="window.print()" title="چاپ کارهای امروز" aria-label="چاپ" class="p-2 text-slate-600 hover:text-white transition-colors">${fa('print', 'text-xs')}</button>
               </div>
             </div>
@@ -383,12 +384,13 @@ function renderTodayDesktop(){
         </div>
       </div>
       <div class="col-span-4 space-y-8">
+        ${!locked && tbOn() ? tbWaitingCard() + motherTodayCard(false) + dueCard(false) : `
         ${locked ? '' : focusCard(false)}
         ${motherTodayCard(false)}
-        ${locked ? '' : remindersCard(false)}
+        ${locked ? '' : remindersCard(false)}`}
       </div>
     </div>`;
-  return deskMain({ header, body, fab: locked ? '' : deskFab('openTaskEditorNew()', 'indigo', 'تسک جدید') });
+  return deskMain({ header, body, fab: locked ? '' : deskFab('tbNewTask()', 'indigo', 'تسک جدید') });
 }
 
 /* ---------- phone ---------- */
@@ -428,11 +430,11 @@ function todayTaskMob(t){
 }
 function renderTodayMobile(){
   const d = todayData();
-  const { wd, jalali } = fmtHeaderDate(state.today);
+  const { word, date } = tbTitle(), { wd, jalali } = fmtHeaderDate(date);
   const sk = computeStreak();
   const header = mobHeader(`
     <div>
-      <h1 class="text-sm font-black text-white leading-none mb-1">امروز، ${wd}</h1>
+      <h1 class="text-sm font-black text-white leading-none mb-1">${word}، ${wd}</h1>
       <p class="text-[10px] text-slate-500 font-medium">${jalali}</p>
     </div>`, `
     <div class="flex items-center gap-2">
@@ -443,12 +445,13 @@ function renderTodayMobile(){
     </div>`, 'px-4 py-3 flex items-center justify-between');
   const total = d.raw.length, doneN = d.raw.filter(t => t.done).length;
   const locked = tasksLocked(); // صندوق رمزدار: the list is its lock card on this device
+  const blocks = !locked && tbOn(); // «زمان‌بندی بلوکی» (ui-blocks.js)
   return `
     ${header}
     <main class="safe-area-bottom">
       <div class="p-4 space-y-6">
         ${renderStatusBars()}
-        <div class="grid grid-cols-2 gap-3">
+        ${blocks ? '' : `<div class="grid grid-cols-2 gap-3">
           <div class="bg-indigo-600/10 border border-indigo-500/20 p-3 rounded-2xl">
             <p class="text-[9px] font-black text-indigo-400 uppercase tracking-widest mb-1">زمان برنامه‌ریزی</p>
             <div class="flex items-center justify-between"><span class="text-sm font-black text-white">${fmtMin(d.planned)}</span>${fa('clock', 'text-indigo-400 text-xs')}</div>
@@ -457,13 +460,14 @@ function renderTodayMobile(){
             <p class="text-[9px] font-black text-emerald-400 uppercase tracking-widest mb-1">تکمیل شده</p>
             <div class="flex items-center justify-between"><span class="text-sm font-black text-white">${fd(doneN)}/${fd(total)} مورد</span>${fa('circle-check', 'text-emerald-400 text-xs')}</div>
           </div>
-        </div>
-        ${locked ? `<section id="today-tasks"><h3 class="text-xs font-black text-white uppercase tracking-widest mb-3 px-1">برنامه امروز</h3>${vaultLockCard('کارها')}</section>` : `
+        </div>`}
+        ${locked ? `<section id="today-tasks"><h3 class="text-xs font-black text-white uppercase tracking-widest mb-3 px-1">برنامه امروز</h3>${vaultLockCard('کارها')}</section>` : blocks ? tbPage(true) : `
         <section id="today-tasks">
           <div class="flex items-center justify-between mb-3 px-1">
             <h3 class="text-xs font-black text-white uppercase tracking-widest">برنامه امروز</h3>
             <div class="flex items-center gap-1">
               ${todayFilterButton(d, 'text-[10px]')}
+              ${tbToggleBtn(true)}
             </div>
           </div>
           ${todayFilterPanel()}
@@ -497,10 +501,10 @@ function renderTodayMobile(){
         ${dueCard(true)}
         <div class="space-y-4">
           ${motherTodayCard(true)}
-          ${locked ? '' : focusCard(true)}
-          ${locked ? '' : remindersCard(true)}
+          ${locked || blocks ? '' : focusCard(true)}
+          ${locked || blocks ? '' : remindersCard(true)}
         </div>
-        ${d.done.length && !locked ? `
+        ${d.done.length && !locked && !blocks ? `
           <section id="done-tasks" class="pt-2">
             <button type="button" onclick="state.todayDoneOpen = !state.todayDoneOpen; render()" aria-expanded="${!!state.todayDoneOpen}" class="flex items-center gap-2 text-slate-600 mb-4">
               ${fa(state.todayDoneOpen ? 'chevron-down' : 'chevron-left', 'text-[10px]')}
@@ -514,12 +518,13 @@ function renderTodayMobile(){
           </section>` : ''}
       </div>
     </main>
-    ${locked ? '' : mobFab('openTaskEditorNew()', 'تسک جدید')}`;
+    ${locked ? '' : mobFab('tbNewTask()', 'تسک جدید')}`;
 }
 
 /* ---------- print (unchanged sheet, black on white) ---------- */
 function renderTodayPrintSheet(){
   if(tasksLocked()) return '';
+  if(tbOn()) return tbPrintSheet();
   const { raw } = todayData();
   const { wd, jalali } = fmtHeaderDate(state.today);
   return `
