@@ -257,9 +257,10 @@ async function widgetAdd(a){
     id:a.id, title:v.title, notes:'', done:false, completedAt:null, tagIds:[], priority:null, subtasks:[], date:v.date,
     durationMin:null, actualMin:null, recurringTemplateId:null, ...taskReminderFromRow(at ? { reminder_at:at, reminder_kind:'once' } : {}),
   };
-  state.tasks.unshift(t);
-  const row = { id:t.id, title:t.title, date:t.date, done:false };
+  state.tasks.unshift(taggerTag(t));
+  const row = { id:t.id, title:t.title, date:t.date, done:false, tags_auto:true };
   if(at) Object.assign(row, { reminder_at:at, reminder_kind:'once', reminder_lead_days:0 });
   const { error } = await sb.from('tasks').insert(row);
-  if(error) writeFailed('widget add task', error);
+  if(error) return writeFailed('widget add task', error);
+  await taggerStore(t);
 }

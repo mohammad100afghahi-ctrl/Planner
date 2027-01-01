@@ -1124,14 +1124,15 @@ async function tvVoiceSave(){
     id:uid(), title:v.title, notes:'', done:false, completedAt:null, tagIds:[], priority:null, subtasks:[], date:v.date,
     durationMin:null, actualMin:null, recurringTemplateId:null, ...taskReminderFromRow({ reminder_at:at, reminder_kind:'once' }),
   };
-  state.tasks.unshift(t);
+  state.tasks.unshift(taggerTag(t));
   state.tvVoice = null;
   tvFocusWant = 'voice';
   render();
   const when = [tvDayName(v.date), at ? `ساعت ${hhmm(new Date(at))}` : ''].filter(Boolean).join('، ');
   showInfoToast(`${v.title} — ${when}`, { icon:'check', tone:'ok', label:'کار تازه ثبت شد' });
-  const { error } = await sb.from('tasks').insert({ id:t.id, title:t.title, date:t.date, done:false, reminder_at:at, reminder_kind:'once', reminder_lead_days:0 });
-  if(error) writeFailed('tv voice task', error);
+  const { error } = await sb.from('tasks').insert({ id:t.id, title:t.title, date:t.date, done:false, reminder_at:at, reminder_kind:'once', reminder_lead_days:0, tags_auto:true });
+  if(error) return writeFailed('tv voice task', error);
+  await taggerStore(t);
 }
 function tvDayName(key){
   const today = dateKey(new Date());

@@ -334,12 +334,13 @@ async function tlToToday(id){
   if(linkedOpenTask(e.taskId)) return navigateTo('today');
   const task = { id:uid(), title:tlTitle(tool, e), notes:'', done:false, completedAt:null, tagIds:[], priority:'medium', subtasks:[],
     date:dateKey(new Date()), durationMin:null, actualMin:null, recurringTemplateId:null };
-  state.tasks.unshift(task);
+  state.tasks.unshift(taggerTag(task));
   tlChange(e, { taskId:task.id });
   showInfoToast('به کارهای امروز اضافه شد');
   render();
-  const { error } = await sb.from('tasks').insert({ id:task.id, title:task.title, notes:null, priority:'medium', date:task.date, done:false });
-  if(error) writeFailed('send tool entry to today', error);
+  const { error } = await sb.from('tasks').insert({ id:task.id, title:task.title, notes:null, priority:'medium', date:task.date, done:false, tags_auto:true });
+  if(error) return writeFailed('send tool entry to today', error);
+  await taggerStore(task);
 }
 // its امروز task was ticked (or un-ticked): the entry follows (index.html, syncHomeJobsFromTask)
 const tlBeforeTask = {};

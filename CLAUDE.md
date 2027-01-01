@@ -16,7 +16,7 @@ Chrome با بخش‌های بومی مثل «قفل»، ویجت‌ها و زن
 | کجا | چی |
 |---|---|
 | `index.html` | state، داده، Supabase، realtime، پشتیبان، push |
-| `ui-*.js` | صفحه‌ها: shell (ناوبری، ورود)، today (امروز و سررسیدها)، tasks، pages (اشتراک‌ها، مادر و…)، notes (دفتر)، projects، tools (ابزارها: بخش‌هایی که کاربر خودش می‌سازه)، system (تنظیمات؛ «اعلان و زنگ» توی `notify.js`)، security (ورود دومرحله‌ای)، lock، tv، widget، voice |
+| `ui-*.js` | صفحه‌ها: shell (ناوبری، ورود)، today (امروز و سررسیدها)، tasks، pages (اشتراک‌ها، مادر و…)، notes (دفتر)، projects، tools (ابزارها: بخش‌هایی که کاربر خودش می‌سازه)، system (تنظیمات؛ «اعلان و زنگ» توی `notify.js`)، security (ورود دومرحله‌ای)، lock، tv، widget، voice، tagger (تگ خودکار) |
 | `ui.css`، `themes.css`، `skins.css`، `tailwind.css` | ظاهر؛ `tailwind.css` ساخته می‌شه و دستی ویرایش نمی‌شه |
 | `sw.js` | service worker و کش |
 | `sql/` | شِمای هر بخش، برای مستندسازی (دوباره اجراش نکن) |

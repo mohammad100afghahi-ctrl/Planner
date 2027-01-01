@@ -345,17 +345,18 @@ const TASK_PANELS = {
   },
   notes(ed, d){ return `<textarea id="editor-notes" class="te-in" rows="5" placeholder="هرچی لازمه یادت بمونه…" aria-label="یادداشت" oninput="state.taskEditor.draft.notes=this.value">${esc(d.notes || '')}</textarea>`; },
 };
+function taskTile(ed, key){
+  const [icon, name] = TASK_TILES[key], value = taskTileValue(ed.draft, key);
+  return `<button type="button" data-tile="${key}" onclick="editorOpenTile('${key}')" aria-expanded="${ed.open === key}" aria-label="${name}${value ? ': ' + ea(value) : ''}" class="te-tile ${value ? 'is-set' : ''} ${ed.open === key ? 'is-open' : ''}">${fa(icon)}<span>${esc(value) || name}</span></button>`;
+}
 function taskEditorBody(){
+  taggerDraft(); // the title may have come from elsewhere: a microphone, a line of «دفتر»
   const ed = state.taskEditor, d = ed.draft;
   const mic = voiceMic('task', 'w-12 rounded-2xl bg-slate-900 border border-slate-800');
-  const tile = key => {
-    const [icon, name] = TASK_TILES[key], value = taskTileValue(d, key);
-    return `<button type="button" onclick="editorOpenTile('${key}')" aria-expanded="${ed.open === key}" aria-label="${name}${value ? ': ' + ea(value) : ''}" class="te-tile ${value ? 'is-set' : ''} ${ed.open === key ? 'is-open' : ''}">${fa(icon)}<span>${esc(value) || name}</span></button>`;
-  };
   return `${ed.taskId ? nbSourceBtn('task:' + ed.taskId) : ''}
     <div class="te">
-      <div class="flex gap-2"><input type="text" id="editor-title" value="${ea(d.title)}" placeholder="چی کار داری؟" aria-label="عنوان تسک" enterkeyhint="done" oninput="state.taskEditor.draft.title=this.value;" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault(); confirmTaskEditor();}" class="${titleInputCls()} te-title min-w-0">${mic}</div>
-      <div class="te-tiles">${Object.keys(TASK_TILES).map(tile).join('')}<button type="button" onclick="confirmTaskEditor()" class="te-save bg-indigo-600 hover:bg-indigo-500 text-white">${ed.mode === 'edit' ? 'ذخیره' : 'ثبت'}</button></div>
+      <div class="flex gap-2"><input type="text" id="editor-title" value="${ea(d.title)}" placeholder="چی کار داری؟" aria-label="عنوان تسک" enterkeyhint="done" oninput="state.taskEditor.draft.title=this.value; taggerTyped();" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault(); confirmTaskEditor();}" class="${titleInputCls()} te-title min-w-0">${mic}</div>
+      <div class="te-tiles">${Object.keys(TASK_TILES).map(k => taskTile(ed, k)).join('')}<button type="button" onclick="confirmTaskEditor()" class="te-save bg-indigo-600 hover:bg-indigo-500 text-white">${ed.mode === 'edit' ? 'ذخیره' : 'ثبت'}</button></div>
       ${ed.open ? `<div class="te-panel" role="group" aria-label="${TASK_TILES[ed.open][1]}">${TASK_PANELS[ed.open](ed, d)}</div>` : ''}
       ${ed.isRecurringInstance ? toggleRow(`${fa('rotate', 'text-indigo-400 ml-1')} بخشی از یک کار هفتگی`, 'این تغییرات برای تکرارهای بعدی هم اعمال شود', ed.applyToFutureRecurring, 'editorToggleApplyToFuture()') : ''}
     </div>`;

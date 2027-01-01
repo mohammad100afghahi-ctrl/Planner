@@ -415,6 +415,7 @@ window.addEventListener('unhandledrejection', e => noteError('promise', e.reason
 <script src="./ui-system.js"></script>
 <script src="./notify.js"></script>
 <script src="./ui-blocks.js"></script>
+<script src="./ui-tagger.js"></script>
 <script src="./ui-security.js"></script>
 <script src="./ui-lock.js"></script>
 <script src="./ui-tv.js"></script>
@@ -956,7 +957,7 @@ async function loadAll(attempt){
     state.tags = tags.map(t => ({ id:t.id, name:t.name, color:t.color }));
     const allTasks = tasks.map(t => ({
       id: t.id, title: t.title, notes: t.notes || '', done: !!t.done, completedAt: t.completed_at, shelvedAt: t.shelved_at || null,
-      tagIds: (t.task_tags||[]).map(tt => tt.tag_id),
+      tagIds: (t.task_tags||[]).map(tt => tt.tag_id), tagsAuto: t.tags_auto, // true = put by the model (ui-tagger.js), false = the user's word
       priority: t.priority,
       subtasks: (t.subtasks||[]).map(s => ({ id:s.id, title:s.title, done:!!s.done })),
       date: t.date || '',
@@ -972,7 +973,7 @@ async function loadAll(attempt){
     state.recurringTemplates = recurring.map(r => ({
       id: r.id, title: r.title, notes: r.notes || '', priority: r.priority, durationMin: r.duration_min,
       weekdays: r.weekdays || [], active: !!r.active, reminderTime:r.reminder_time, reminderDaysBefore:r.reminder_days_before || 0,
-      tagIds: (r.recurring_template_tags||[]).map(tt => tt.tag_id),
+      tagIds: (r.recurring_template_tags||[]).map(tt => tt.tag_id), tagsAuto: r.tags_auto,
     }));
 
     state.tagGoals = goals.map(g => ({ tagId: g.tag_id, weeklyMinutes: g.weekly_minutes, reason: g.reason || '' }));
@@ -1212,7 +1213,7 @@ function startRealtimeSync(){
       if(state.tasks.some(t => t.id === row.id) || state.shelvedTasks.some(t => t.id === row.id)) return;
       (row.shelved_at ? state.shelvedTasks : state.tasks).unshift({
         id:row.id, title:row.title, notes:row.notes || '', done:!!row.done, completedAt:row.completed_at, shelvedAt:row.shelved_at || null,
-        tagIds:[], priority:row.priority, subtasks:[], date:row.date || '', durationMin:row.duration_min, actualMin:row.actual_min, difficulty:row.difficulty,
+        tagIds:[], tagsAuto:row.tags_auto, priority:row.priority, subtasks:[], date:row.date || '', durationMin:row.duration_min, actualMin:row.actual_min, difficulty:row.difficulty,
         recurringTemplateId:row.recurring_template_id, ...taskReminderFromRow(row),
       });
       render();
@@ -1229,7 +1230,7 @@ function startRealtimeSync(){
       const doneChanged = t.done !== !!row.done;
       t.title = row.title; t.notes = row.notes || ''; t.done = !!row.done; t.completedAt = row.completed_at;
       Object.assign(t, taskReminderFromRow(row));
-      t.priority = row.priority; t.date = row.date || ''; t.durationMin = row.duration_min; t.actualMin = row.actual_min; t.difficulty = row.difficulty;
+      t.priority = row.priority; t.date = row.date || ''; t.durationMin = row.duration_min; t.actualMin = row.actual_min; t.difficulty = row.difficulty; t.tagsAuto = row.tags_auto;
       // only cascade to subtasks when the completion state itself flipped — a plain
       // title/date edit from another device must not wipe in-progress subtask ticks
       if(doneChanged) syncSubtaskDoneFromTask(t);
@@ -1245,7 +1246,7 @@ function startRealtimeSync(){
   registerRealtimeSync(channel, 'recurring_templates', {
     onInsert(row){
       if(state.recurringTemplates.some(t => t.id === row.id)) return;
-      state.recurringTemplates.push({ id:row.id, title:row.title, notes:row.notes || '', priority:row.priority, durationMin:row.duration_min, weekdays:row.weekdays||[], active:!!row.active, reminderTime:row.reminder_time, reminderDaysBefore:row.reminder_days_before || 0, tagIds:[] });
+      state.recurringTemplates.push({ id:row.id, title:row.title, notes:row.notes || '', priority:row.priority, durationMin:row.duration_min, weekdays:row.weekdays||[], active:!!row.active, reminderTime:row.reminder_time, reminderDaysBefore:row.reminder_days_before || 0, tagIds:[], tagsAuto:row.tags_auto });
       render();
       generateArrivedTemplate(row.id);
     },
@@ -1255,7 +1256,7 @@ function startRealtimeSync(){
       const weekday = new Date().getDay(), wasToday = t.active && t.weekdays.includes(weekday);
       if(!wasToday && row.active && (row.weekdays || []).includes(weekday)) generateArrivedTemplate(row.id);
       t.title = row.title; t.notes = row.notes || ''; t.priority = row.priority; t.durationMin = row.duration_min; t.weekdays = row.weekdays||[]; t.active = !!row.active;
-      t.reminderTime = row.reminder_time; t.reminderDaysBefore = row.reminder_days_before || 0;
+      t.reminderTime = row.reminder_time; t.reminderDaysBefore = row.reminder_days_before || 0; t.tagsAuto = row.tags_auto;
       render();
     },
     onDelete(old){
@@ -2136,13 +2137,14 @@ async function quickAddTodayTask(){
     id: uid(), title, notes:'', done:false, completedAt:null, tagIds:[], priority:null, subtasks:[],
     date: dateKey(new Date()), durationMin:null, actualMin:null, recurringTemplateId:null, ...taskReminderFromRow({}),
   };
-  state.tasks.unshift(t);
+  state.tasks.unshift(taggerTag(t));
   state.quickAddTitle = '';
   render();
   const again = document.getElementById('today-quick-add');
   if(again) again.focus();
-  const { error } = await sb.from('tasks').insert({ id:t.id, title:t.title, date:t.date, done:false });
-  if(error) writeFailed('quick add task', error);
+  const { error } = await sb.from('tasks').insert({ id:t.id, title:t.title, date:t.date, done:false, tags_auto:true });
+  if(error) return writeFailed('quick add task', error);
+  await taggerStore(t);
 }
 async function commitTaskTitle(taskId, value){
   const t = state.tasks.find(t => t.id === taskId);
@@ -2218,7 +2220,7 @@ function toggleTodayExpand(taskId){ state.todayExpanded[taskId] = !state.todayEx
 function openTaskEditorNew(){ openTaskEditorNewForDate(dateKey(new Date())); }
 function openTaskEditorNewForDate(dateStr){
   state.taskEditor = {
-    mode:'create', taskId:null, open:null, draft:{ title:'', notes:'', tagIds:[], priority:null, date:dateStr, durationMin:null, subtasks:[], ...newTaskReminderDraft(), recurring:{ enabled:false, weekdays:[] } },
+    mode:'create', taskId:null, open:null, draft:{ title:'', notes:'', tagIds:[], tagsAuto:true, priority:null, date:dateStr, durationMin:null, subtasks:[], ...newTaskReminderDraft(), recurring:{ enabled:false, weekdays:[] } },
     calendarOpen:false, calendarViewJY:null, calendarViewJM:null,
     isRecurringInstance:false, applyToFutureRecurring:false,
   };
@@ -2230,7 +2232,7 @@ function openTaskEditorEdit(taskId){
   state.taskEditor = {
     mode:'edit', taskId,
     draft: {
-      title: t.title, notes: t.notes || '', tagIds: [...t.tagIds], priority: t.priority, date: t.date, durationMin: t.durationMin, ...taskReminderDraft(t),
+      title: t.title, notes: t.notes || '', tagIds: [...t.tagIds], tagsAuto: t.tagsAuto, priority: t.priority, date: t.date, durationMin: t.durationMin, ...taskReminderDraft(t),
       subtasks: t.subtasks.map(s => ({ id:s.id, title:s.title, done:s.done })),
       recurring:{ enabled:false, weekdays:[] },
     },
@@ -2246,7 +2248,7 @@ function copyTaskToEditor(taskId){
   state.taskEditor = {
     mode:'create', taskId:null,
     draft: {
-      title: t.title, notes: t.notes || '', tagIds: [...t.tagIds], priority: t.priority, date: t.date, durationMin: t.durationMin, ...taskReminderDraft(t),
+      title: t.title, notes: t.notes || '', tagIds: [...t.tagIds], tagsAuto: t.tagsAuto === true || !t.tagIds.length, priority: t.priority, date: t.date, durationMin: t.durationMin, ...taskReminderDraft(t),
       subtasks: t.subtasks.map(s => ({ id:uid(), title:s.title, done:false })),
       recurring:{ enabled:false, weekdays:[] },
     },
@@ -2290,6 +2292,7 @@ function editorToggleApplyToFuture(){
 function editorToggleTag(tagId){
   const d = state.taskEditor.draft;
   d.tagIds = d.tagIds.includes(tagId) ? d.tagIds.filter(id => id !== tagId) : [...d.tagIds, tagId];
+  d.tagsAuto = false; // the user's word from here on (ui-tagger.js)
   render();
 }
 function editorSetPriority(level){
@@ -2439,6 +2442,7 @@ async function confirmTaskEditor(){
   if(!title){ titleInput.focus(); return; }
   const ed = state.taskEditor;
   ed.draft.title = title;
+  taggerDraft();
   ed.draft.notes = (ed.draft.notes || '').trim();
   editorTakeSubtask();
   ed.draft.subtasks = ed.draft.subtasks.filter(s => s.title.trim());
@@ -2455,13 +2459,13 @@ async function confirmTaskEditor(){
 
   const taskRow = {
     title: ed.draft.title, notes: ed.draft.notes || null, priority: ed.draft.priority,
-    date: ed.draft.date || null, duration_min: ed.draft.durationMin, ...reminderRow,
+    date: ed.draft.date || null, duration_min: ed.draft.durationMin, tags_auto: ed.draft.tagsAuto ?? null, ...reminderRow,
   };
 
   if(ed.mode === 'create'){
     const newTask = {
       id: uid(), title: ed.draft.title, notes: ed.draft.notes, done:false, completedAt:null,
-      tagIds: ed.draft.tagIds, priority: ed.draft.priority,
+      tagIds: ed.draft.tagIds, tagsAuto: ed.draft.tagsAuto, priority: ed.draft.priority,
       subtasks: ed.draft.subtasks, date: ed.draft.date, durationMin: ed.draft.durationMin, actualMin: null,
       recurringTemplateId: null, ...taskReminderFromRow(reminderRow),
     };
@@ -2486,7 +2490,7 @@ async function confirmTaskEditor(){
     if(!t){ state.taskEditor = null; render(); return; }
     const prevSubtasks = t.subtasks;
     const prevDate = t.date;
-    t.title = ed.draft.title; t.notes = ed.draft.notes; t.tagIds = ed.draft.tagIds; t.priority = ed.draft.priority;
+    t.title = ed.draft.title; t.notes = ed.draft.notes; t.tagIds = ed.draft.tagIds; t.tagsAuto = ed.draft.tagsAuto; t.priority = ed.draft.priority;
     Object.assign(t, taskReminderFromRow(reminderRow));
     t.date = ed.draft.date; t.durationMin = ed.draft.durationMin; t.subtasks = ed.draft.subtasks;
     const applyToFuture = ed.isRecurringInstance && ed.applyToFutureRecurring && ed.recurringTemplateId;
@@ -2538,7 +2542,7 @@ async function createRecurringTemplate(){
   const d = ed.draft;
   const tpl = {
     id: uid(), title: d.title, notes: d.notes, priority: d.priority, durationMin: d.durationMin,
-    weekdays: [...d.recurring.weekdays], active:true, tagIds: [...d.tagIds], reminderTime:d.reminderEnabled ? d.reminderTime : null, reminderDaysBefore:d.reminderDaysBefore || 0,
+    weekdays: [...d.recurring.weekdays], active:true, tagIds: [...d.tagIds], tagsAuto: d.tagsAuto, reminderTime:d.reminderEnabled ? d.reminderTime : null, reminderDaysBefore:d.reminderDaysBefore || 0,
   };
   state.recurringTemplates.push(tpl);
   state.taskEditor = null;
@@ -2547,7 +2551,7 @@ async function createRecurringTemplate(){
 
   const { error: tplErr } = await sb.from('recurring_templates').insert({
     id: tpl.id, title: tpl.title, notes: tpl.notes || null, priority: tpl.priority, duration_min: tpl.durationMin,
-    weekdays: tpl.weekdays, active: true, reminder_time:tpl.reminderTime, reminder_days_before:tpl.reminderDaysBefore,
+    weekdays: tpl.weekdays, active: true, reminder_time:tpl.reminderTime, reminder_days_before:tpl.reminderDaysBefore, tags_auto: tpl.tagsAuto ?? null,
   });
   if(tplErr){ writeFailed('create recurring template', tplErr); return; }
   if(tpl.tagIds.length){
@@ -2560,7 +2564,7 @@ async function createRecurringTemplate(){
 async function updateRecurringTemplateFromInstance(templateId, instance){
   const tpl = state.recurringTemplates.find(t => t.id === templateId);
   if(!tpl) return;
-  tpl.title = instance.title; tpl.notes = instance.notes || ''; tpl.priority = instance.priority; tpl.durationMin = instance.durationMin; tpl.tagIds = [...instance.tagIds];
+  tpl.title = instance.title; tpl.notes = instance.notes || ''; tpl.priority = instance.priority; tpl.durationMin = instance.durationMin; tpl.tagIds = [...instance.tagIds]; tpl.tagsAuto = instance.tagsAuto;
   tpl.reminderTime = null; tpl.reminderDaysBefore = 0;
   if(instance.reminderAt){
     const local = new Date(Date.parse(instance.reminderAt)+3*3600000).toISOString();
@@ -2570,7 +2574,7 @@ async function updateRecurringTemplateFromInstance(templateId, instance){
   render();
 
   const { error: tplErr } = await sb.from('recurring_templates')
-    .update({ title: tpl.title, notes: tpl.notes || null, priority: tpl.priority, duration_min: tpl.durationMin, reminder_time:tpl.reminderTime, reminder_days_before:tpl.reminderDaysBefore })
+    .update({ title: tpl.title, notes: tpl.notes || null, priority: tpl.priority, duration_min: tpl.durationMin, reminder_time:tpl.reminderTime, reminder_days_before:tpl.reminderDaysBefore, tags_auto: tpl.tagsAuto ?? null })
     .eq('id', templateId);
   if(tplErr) writeFailed('update recurring template', tplErr);
 
@@ -2605,7 +2609,7 @@ async function maybeGenerateTodayForTemplate(tpl){
 
   const newTask = {
     id: uid(), title: tpl.title, notes: tpl.notes || '', done:false, completedAt:null,
-    tagIds: [...tpl.tagIds], priority: tpl.priority, subtasks:[], date: todayStr,
+    tagIds: [...tpl.tagIds], tagsAuto: tpl.tagsAuto, priority: tpl.priority, subtasks:[], date: todayStr,
     durationMin: tpl.durationMin, actualMin: null, recurringTemplateId: tpl.id, reminderAt:recurringTaskReminderAt(tpl, todayStr), reminderKind:"once", reminderLeadDays:0,
   };
   state.tasks.unshift(newTask);
@@ -2613,7 +2617,7 @@ async function maybeGenerateTodayForTemplate(tpl){
 
   const { error: taskErr } = await sb.from('tasks').insert({
     id:newTask.id, title:newTask.title, notes:newTask.notes || null, priority:newTask.priority, date:newTask.date,
-    duration_min:newTask.durationMin, done:false, recurring_template_id:tpl.id, reminder_at:newTask.reminderAt,
+    duration_min:newTask.durationMin, done:false, recurring_template_id:tpl.id, reminder_at:newTask.reminderAt, tags_auto: tpl.tagsAuto ?? null,
   });
   if(taskErr){
     if(taskErr.code === '23505'){
@@ -2832,13 +2836,14 @@ async function confirmRecurringEditor(){
   const tpl = state.recurringTemplates.find(t => t.id === ed.templateId);
   if(!tpl){ state.recurringEditor = null; render(); return; }
   tpl.title = title; tpl.priority = ed.priority; tpl.durationMin = ed.durationMin;
+  if([...ed.tagIds].sort().join() !== [...tpl.tagIds].sort().join()) tpl.tagsAuto = false; // the user changed them (ui-tagger.js)
   tpl.weekdays = [...ed.weekdays]; tpl.tagIds = [...ed.tagIds];
   tpl.reminderTime=ed.reminderEnabled ? ed.reminderTime : null; tpl.reminderDaysBefore=ed.reminderDaysBefore || 0;
   state.recurringEditor = null;
   render();
 
   const { error } = await sb.from('recurring_templates')
-    .update({ title: tpl.title, priority: tpl.priority, duration_min: tpl.durationMin, weekdays: tpl.weekdays, reminder_time:tpl.reminderTime, reminder_days_before:tpl.reminderDaysBefore })
+    .update({ title: tpl.title, priority: tpl.priority, duration_min: tpl.durationMin, weekdays: tpl.weekdays, reminder_time:tpl.reminderTime, reminder_days_before:tpl.reminderDaysBefore, tags_auto: tpl.tagsAuto ?? null })
     .eq('id', tpl.id);
   if(error) writeFailed('update recurring template', error);
 

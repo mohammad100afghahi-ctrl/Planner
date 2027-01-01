@@ -240,8 +240,8 @@ function tbDone(){
   if(!pos) return tbNoRoom();
   if(e.asTask && !e.taskIds.length){
     const t = { id:uid(), title, notes:'', done:false, completedAt:null, tagIds:[], priority:null, subtasks:[], date:e.day, durationMin:e.len, actualMin:null, recurringTemplateId:null, ...taskReminderFromRow({}) };
-    state.tasks.unshift(t);
-    persist(sb.from('tasks').insert({ id:t.id, title, date:t.date, duration_min:t.durationMin, done:false }));
+    state.tasks.unshift(taggerTag(t));
+    persist(sb.from('tasks').insert({ id:t.id, title, date:t.date, duration_min:t.durationMin, done:false, tags_auto:true })).then(ok => ok && taggerStore(t));
     b.title = ''; b.taskIds = [t.id];
   }
   tbBringTasks(b.taskIds, e.day);

@@ -1125,7 +1125,7 @@ function nbCreateTasks(){
   const s = state.nbSend, pairs = [], made = [];
   s.rows.filter(r => r.title.trim()).forEach(r => {
     const t = { id:uid(), title:r.title.trim(), notes:'', done:false, completedAt:null, tagIds:[], priority:r.priority, subtasks:r.subs.map(x => ({ id:uid(), ...x })), date:r.date, durationMin:null, actualMin:null, recurringTemplateId:null, ...taskReminderFromRow({}) };
-    made.push(t); pairs.push([r.id, 'task:' + t.id]);
+    made.push(taggerTag(t)); pairs.push([r.id, 'task:' + t.id]);
   });
   if(!made.length) return;
   const ids = made.map(t => t.id), subs = made.flatMap(t => t.subtasks.map((x, position) => ({ id:x.id, task_id:t.id, title:x.title, done:x.done, position })));
@@ -1133,7 +1133,8 @@ function nbCreateTasks(){
   const off = nbAttach(s.noteId, pairs);
   state.nbSend = null; state.nbPick = null;
   const stored = nbStore('create tasks from a note', [
-    () => sb.from('tasks').insert(made.map(t => ({ id:t.id, title:t.title, priority:t.priority, date:t.date || null, done:false }))),
+    () => sb.from('tasks').insert(made.map(t => ({ id:t.id, title:t.title, priority:t.priority, date:t.date || null, done:false, tags_auto:true }))),
+    ...(taggerRows(made).length ? [() => sb.from('task_tags').insert(taggerRows(made))] : []),
     ...(subs.length ? [() => sb.from('subtasks').insert(subs)] : []),
   ]);
   showUndoToast(made.length === 1 ? 'رفت توی «تسک‌ها»' : `${fd(made.length)} خط رفت توی «تسک‌ها»`, () => { state.tasks = state.tasks.filter(t => !ids.includes(t.id)); off(); nbTakeBack(stored, 'tasks', ids); });
